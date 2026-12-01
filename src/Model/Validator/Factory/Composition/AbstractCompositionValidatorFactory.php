@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator\Factory\Composition;
 
 use Closure;
 use PHPModelGenerator\Draft\Draft;
+use PHPModelGenerator\Draft\Element\Type;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
 use PHPModelGenerator\Exception\Generic\DeniedPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
@@ -1303,9 +1304,12 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      *   stored type would depend on the order of the branches (`[number, integer]` gave 5.0,
      *   `[integer, number]` gave 5). Without any cast an int stays an int, a float a float.
      *
-     * An integer `default` of the retyped property is kept as the int the schema declares: the
-     * number type renders it as a float, which an int property rejects and an int | float property
-     * would hand out inconsistently with an int input.
+     * An integer `default` of the retyped property stays the int the schema declares: the draft
+     * runs DefaultValueModifier after the composition modifiers, so the property already accepts
+     * an int when its default is applied. Re-applying the default here was rejected: it only
+     * mattered for a composition which resolves after the default was applied, which only a
+     * recursive reference does, and a recursive scalar definition with a composition exhausts the
+     * memory before (a defect of its own).
      *
      * Rejected alternatives:
      * - Dropping the type check without a replacement: an anyOf narrowed to int by an `integer` and
@@ -1503,20 +1507,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         }
 
         self::applyIntegerTypeModifiers($schemaProcessor, $schema, $candidate);
-        self::keepAuthoredIntegerDefault($candidate);
-    }
-
-    /**
-     * Re-applies an integer `default` of $property as the int the schema declares, replacing the
-     * float the number type rendered it as.
-     */
-    private static function keepAuthoredIntegerDefault(PropertyInterface $property): void
-    {
-        $default = $property->getJsonSchema()->getJson()['default'] ?? null;
-
-        if (is_int($default) && $property->getDefaultValue() !== null) {
-            $property->setDefaultValue($default);
-        }
     }
 
     /**
@@ -1571,7 +1561,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         }
 
         self::applyIntegerTypeModifiers($schemaProcessor, $schema, $multiTypeProperty);
-        self::keepAuthoredIntegerDefault($multiTypeProperty);
     }
 
     /**
@@ -1583,13 +1572,14 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
     {
         $builtDraft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($property->getJsonSchema());
 
-        foreach ($builtDraft->getCoveredTypes('number') as $coveredType) {
-            if ($coveredType->getType() === 'number') {
-                return array_values(array_filter(array_keys($coveredType->getModifiers()), is_string(...)));
-            }
-        }
+        // getCoveredTypes() returns the requested type next to 'any', or throws for a draft which
+        // doesn't define it, so the number type is always found.
+        $numberTypes = array_filter(
+            $builtDraft->getCoveredTypes('number'),
+            static fn(Type $coveredType): bool => $coveredType->getType() === 'number',
+        );
 
-        return [];
+        return array_values(array_filter(array_keys(reset($numberTypes)->getModifiers()), is_string(...)));
     }
 
     private static function removeIntToFloatCast(PropertyInterface $property): void

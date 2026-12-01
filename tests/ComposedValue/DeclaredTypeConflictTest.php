@@ -23,6 +23,8 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[ApplicableDrafts]
 class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 {
+    protected const EXTERNAL_JSON_DIRECTORIES = ['../DeclaredTypeConflictTest_external'];
+
     private const string DEAD_BRANCH_WARNING = "{keyword} branch #{branch} for property '{property}' declares the type"
         . ' {branchType} which does not overlap the declared type {declaredType} and can never be satisfied';
 
@@ -1073,12 +1075,43 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A reference chain which leaves the file of the branch is not followed beyond the other file,
+     * and the declared type is passed down into the branch as for any other reference. This is
+     * correct as long as the type at the end of the chain overlaps the declared type: the branch
+     * validates like an inline integer branch. A disjoint type is the known gap below.
+     */
+    public function testAnyOfReferenceBranchChainedAcrossFilesToACompatibleTypeIsAccepted(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'PropertyLevelAnyOfCompatibleExternalReferenceChainBranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $this->assertFalse(
+            $this->hasLogEntry($recordingLogger->getEntries(), 'warning', self::DEAD_BRANCH_WARNING),
+            'Expected no dead branch warning for a compatible reference chain.',
+        );
+        $this->assertSame(5, (new $className(['property' => 5]))->getProperty());
+
+        try {
+            new $className(['property' => 'text']);
+            $this->fail('Expected a ValidationException for a string');
+        } catch (ValidationException $exception) {
+            $this->assertSame("Invalid type for 'property': requires 'int', got 'string'", $exception->getMessage());
+        }
+    }
+
+    /**
      * A reference into another file whose root is a reference to a definition of that file is
      * followed only up to the other file: its own references would be resolved against the file
-     * of the branch. The type of the definition is therefore not known, the declared type is
-     * passed down into the branch and conflicts with the referenced integer in the drafts which
-     * apply the siblings of a `$ref` ("$ref resolves to type 'integer' but sibling 'type' declares
-     * 'string'"); in Draft 07 the dead branch is not reported.
+     * of the branch. The type of the definition is therefore not known, and the declared type is
+     * passed down into the branch. In Draft 07 the passed down type is ignored next to the `$ref`
+     * and the dead branch is reported; the drafts which apply the siblings of a `$ref` merge it
+     * with the referenced integer and fail with "$ref resolves to type 'integer' but sibling 'type'
+     * declares 'string'". Only that error ends the test incomplete: catching every schema error
+     * hid a reference which couldn't be resolved at all.
      *
      * Known gap: the test turns green by itself as soon as the chain is followed across files.
      */
@@ -1091,22 +1124,25 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 'PropertyLevelAnyOfDeadExternalReferenceChainBranch.json',
                 (new GeneratorConfiguration())->setLogger($recordingLogger),
             );
-        } catch (SchemaException) {
+        } catch (SchemaException $exception) {
+            $knownGapMessage = "\$ref resolves to type 'integer' but sibling 'type' declares 'string'";
+
+            if (!str_contains($exception->getMessage(), $knownGapMessage)) {
+                throw $exception;
+            }
+
             $this->markTestIncomplete('Known gap: a reference chain across files is not followed.');
         }
 
-        $deadBranchReported = $this->hasLogEntry(
-            $recordingLogger->getEntries(),
-            'warning',
-            self::DEAD_BRANCH_WARNING,
-            ['keyword' => 'anyOf', 'branch' => 1, 'property' => 'property', 'branchType' => "'integer'"],
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $recordingLogger->getEntries(),
+                'warning',
+                self::DEAD_BRANCH_WARNING,
+                ['keyword' => 'anyOf', 'branch' => 1, 'property' => 'property', 'branchType' => "'integer'"],
+            ),
+            'Expected a warning for the dead branch at the end of the reference chain.',
         );
-
-        if (!$deadBranchReported) {
-            $this->markTestIncomplete('Known gap: a reference chain across files is not followed.');
-        }
-
-        $this->assertTrue($deadBranchReported);
     }
 
     /**
