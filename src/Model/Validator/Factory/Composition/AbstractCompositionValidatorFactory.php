@@ -1308,8 +1308,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      * runs DefaultValueModifier after the composition modifiers, so the property already accepts
      * an int when its default is applied. Re-applying the default here was rejected: it only
      * mattered for a composition which resolves after the default was applied, which only a
-     * recursive reference does, and a recursive scalar definition with a composition exhausts the
-     * memory before (a defect of its own).
+     * reference back to the schema of the composition does, and such a composition references
+     * itself without descending into the value, so it can never be validated in the first place.
      *
      * Rejected alternatives:
      * - Dropping the type check without a replacement: an anyOf narrowed to int by an `integer` and
