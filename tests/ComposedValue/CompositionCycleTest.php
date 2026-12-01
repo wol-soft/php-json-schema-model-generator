@@ -65,6 +65,7 @@ class CompositionCycleTest extends AbstractPHPModelGeneratorTestCase
             'array then branch' => ['ArrayThenBranchReferencingItself.json', 'value', "$node -> $node"],
             'array else branch' => ['ArrayElseBranchReferencingItself.json', 'value', "$node -> $node"],
             'string allOf' => ['StringAllOfReferencingItself.json', 'value', "$node -> $node"],
+            'number anyOf' => ['NumberAnyOfReferencingItself.json', 'value', "$node -> $node"],
             'untyped allOf' => ['UntypedAllOfReferencingItself.json', 'value', "$node -> $node"],
             'object allOf (class of its own)' => [
                 'ObjectAllOfReferencingItself.json',
