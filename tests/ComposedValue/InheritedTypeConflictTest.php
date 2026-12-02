@@ -20,9 +20,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[ApplicableDrafts]
 class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 {
-    private const string WARNING_MESSAGE = "Composition branch {branch} for '{property}' is forced to type {type} by"
-        . " the inherited parent type, but its 'enum'/'const' contains no value of that type - the branch can never"
-        . ' be satisfied';
+    private const string WARNING_MESSAGE = "Composition branch {branch} for '{property}' in file {file} is forced to"
+        . " type {type} by the inherited parent type, but its 'enum'/'const' contains no value of that type - the"
+        . ' branch can never be satisfied';
 
     /**
      * The root of the schema is an object and the enum of the second branch lists no object, so no instance can
@@ -187,7 +187,9 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     public function testEmptyEnumOfAnAllOfBranchKeepsItsOwnDiagnostic(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/^Empty enum property value in file .+\.json at line \d+, column \d+$/');
+        $this->expectExceptionMessageMatches(
+            "/^Empty enum property 'value' in file .+\\.json at line \\d+, column \\d+$/",
+        );
 
         $this->generateClassFromFileTemplate(
             'ListCompositionBranchUnderTypedProperty.json',
@@ -281,18 +283,26 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * Every warning names the schema file the branch is written in, which is the generated schema file of the test:
+     * its path is asserted here and left out of the returned context, as it is unique per test run.
+     *
      * @return array<int, array<string, mixed>> The context of every warning about a branch which can't satisfy the
      *                                          type it inherits, in the order the warnings were emitted.
      */
     private function collectInheritedTypeWarnings(RecordingLogger $logger): array
     {
-        return array_values(array_map(
-            static fn(array $entry): array => $entry['context'],
-            array_filter(
-                $logger->getEntries(),
-                static fn(array $entry): bool => $entry['level'] === 'warning'
-                    && $entry['message'] === self::WARNING_MESSAGE,
-            ),
-        ));
+        $contexts = [];
+
+        foreach ($logger->getEntries() as $entry) {
+            if ($entry['level'] !== 'warning' || $entry['message'] !== self::WARNING_MESSAGE) {
+                continue;
+            }
+
+            $this->assertSchemaFileOfThisTest($entry['context']['file'] ?? null);
+            unset($entry['context']['file']);
+            $contexts[] = $entry['context'];
+        }
+
+        return $contexts;
     }
 }

@@ -9,20 +9,16 @@ use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use PHPModelGenerator\Exception\ValidationException;
-use stdClass;
-use TypeError;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
+use TypeError;
 
 /**
  * TODO: test object level not
- *
- * Class ComposedNotTest
- *
- * @package PHPModelGenerator\Tests\ComposedValue
  */
 #[ApplicableDrafts]
 class ComposedNotTest extends AbstractPHPModelGeneratorTestCase

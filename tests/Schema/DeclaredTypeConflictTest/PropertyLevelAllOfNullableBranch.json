@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "properties": {
+    "requiredProperty": {
+      "type": "string",
+      "allOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ]
+    },
+    "optionalProperty": {
+      "type": "string",
+      "allOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ]
+    }
+  },
+  "required": [
+    "requiredProperty"
+  ]
+}

@@ -381,6 +381,7 @@ class PropertyMerger
 
         $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull);
         $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**

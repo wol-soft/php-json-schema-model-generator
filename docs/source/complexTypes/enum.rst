@@ -72,3 +72,17 @@ The thrown exception will be an *PHPModelGenerator\\Exception\\Generic\\EnumExce
     public function getProvidedValue()
     // get the JSON pointer to the schema keyword that rejected the value
     public function getJsonPointer(): JsonPointer
+
+Numbers
+-------
+
+Numbers are compared by their value, like JSON Schema compares them: ``1`` and ``1.0`` are the same enum value.
+
+* A ``number`` property compares the float it holds: ``{"type": "number", "enum": [1, 2.5]}`` accepts ``1`` and
+  stores ``1.0``. An ``integer`` property compares the int it holds: ``{"type": "integer", "enum": [1.0, 2]}``
+  accepts ``1``.
+* A property without a single numeric type (an untyped enum, or a ``number`` typed ``int | float`` by a composition,
+  see `Declared type and branch types <../combinedSchemas/crossTypedComposition.html#declared-type-and-branch-types>`__)
+  stores the enum value a provided number equals: ``{"enum": [1, 2.5]}`` stores ``1`` for the input ``1.0``, so the
+  value always matches the type hint generated from the enum values. The setter replaces the value the same way. The
+  raw model data keeps the provided value.

@@ -203,14 +203,17 @@ The check follows these rules:
   and ``-1.5``, and rejects ``5.5``. A schema which only inherits ``number`` keeps the ``float`` property.
 * ``null`` is a type like any other: a declared ``string`` and a ``null`` branch do not overlap. With
   `implicit null <../gettingStarted.html#implicit-null>`__ enabled an optional property additionally accepts
-  ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened.
+  ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened, and a branch
+  allowing ``null`` doesn't make its type hint nullable: ``{"type": "string", "anyOf": [{"type": "string"},
+  {"type": "null"}]}`` on a required property generates a ``string`` getter.
 * A branch without a ``type`` keyword, and the boolean ``true`` branch, constrain no type and never
   conflict.
 * A ``$ref`` branch is checked with the ``type`` of the referenced definition. A branch which declares no
   ``type`` usually inherits the declared type, but not a ``$ref`` branch whose definition declares a type
   which does not overlap it: such a branch is reported like an inline branch with that type. A reference to
-  a reference is followed to the definition at its end, as long as the chain stays within one file. This also
-  applies to the ``not``, ``if``, ``then`` and ``else`` schemas.
+  a reference is followed to the definition at its end, as long as the chain stays within one file; every
+  reference of the chain is resolved against the ``$id`` in effect where it is written. This also applies to
+  the ``not``, ``if``, ``then`` and ``else`` schemas.
 * A filter does not change the check. A branch ``type`` is validated against the raw input, so a
   ``{"type": "integer"}`` branch conflicts with a declared ``"type": "string"`` even if a filter
   transforms the string into another type.

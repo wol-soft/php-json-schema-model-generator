@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "$defs": {
+    "number": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "five": {
+      "type": "number",
+      "const": 5
+    }
+  },
+  "properties": {
+    "narrowedByReferenceSibling": {
+      "$ref": "#/$defs/number",
+      "type": "integer"
+    },
+    "constNarrowedByReferenceSibling": {
+      "$ref": "#/$defs/five",
+      "type": "integer"
+    }
+  }
+}

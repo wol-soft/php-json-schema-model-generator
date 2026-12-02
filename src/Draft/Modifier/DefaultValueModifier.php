@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\TypeConverter;
 
@@ -50,12 +51,15 @@ class DefaultValueModifier implements ModifierInterface
         foreach ($types as $jsonType) {
             $phpType = TypeConverter::jsonSchemaToPHP($jsonType);
 
-            // Allow integer literals as defaults for 'number' (float) properties. A number which a
-            // composition already typed to accept an int (int | float, or int when narrowed) keeps
-            // the int the schema declares: the float would be rejected by an int property, and an
-            // int | float property would hand out 5.0 for a default but 5 for the same input.
+            // Allow integer literals as defaults for 'number' (float) properties. A number whose type
+            // check a composition already made accept an int (int | float, or int when narrowed)
+            // keeps the int the schema declares: the float would be rejected by an int property, and
+            // an int | float property would hand out 5.0 for a default but 5 for the same input.
+            // The type check is consulted, not getType(): a transforming filter replaces the type
+            // with its output type, and an int output (e.g. a rounding filter) doesn't stop the
+            // number from casting its input, so its default has to be cast as well.
             if ($phpType === 'float' && is_int($default)) {
-                if (in_array('int', $property->getType()?->getNames() ?? [], true)) {
+                if ($this->typeCheckAcceptsInt($property)) {
                     $property->setDefaultValue($default);
                     return;
                 }
@@ -86,6 +90,19 @@ class DefaultValueModifier implements ModifierInterface
             ),
             $propertySchema,
         );
+    }
+
+    private function typeCheckAcceptsInt(PropertyInterface $property): bool
+    {
+        foreach ($property->getValidators() as $validator) {
+            $typeCheck = $validator->getValidator();
+
+            if ($typeCheck instanceof TypeCheckInterface && in_array('int', $typeCheck->getTypes(), true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

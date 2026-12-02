@@ -287,8 +287,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         ];
 
         $phpNames = array_map(
-            static fn(string $t): string => $phpTypeMap[$t] ?? $t,
-            array_filter($typeNames, static fn(string $t): bool => $t !== 'null'),
+            static fn(string $typeName): string => $phpTypeMap[$typeName] ?? $typeName,
+            array_filter($typeNames, static fn(string $typeName): bool => $typeName !== 'null'),
         );
 
         if (empty($phpNames)) {
@@ -335,7 +335,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
     private function assertNotFilteredYet(
         Schema $schema,
         PropertyInterface $property,
-        string|array $patternFilter,
+        string | array $patternFilter,
     ): void {
         $filterValidators = FilterValidator::of($property);
 

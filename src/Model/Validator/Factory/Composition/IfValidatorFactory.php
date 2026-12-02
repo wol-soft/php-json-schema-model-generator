@@ -437,8 +437,9 @@ class IfValidatorFactory
      *
      * This is stricter than unsatisfiability: with only one conflicting branch the values which
      * select the other branch are still valid, but the conflicting branch can never be satisfied,
-     * so the schema is rejected as contradictory all the same (pinned by
-     * ComposedIfTest::testIfThenElseDeadThenBranchWithNonNullTypeConflictThrowsSchemaException).
+     * so the schema is rejected as contradictory all the same. Rejecting only a schema whose then
+     * and else branch both conflict would be the unsatisfiability rule; the stricter rule is kept
+     * as the long-standing behaviour, and a test with a single dead then branch pins it.
      *
      * @throws SchemaException
      */

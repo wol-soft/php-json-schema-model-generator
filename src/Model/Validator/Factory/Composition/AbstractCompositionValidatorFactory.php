@@ -19,8 +19,8 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
-use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
@@ -31,6 +31,7 @@ use PHPModelGenerator\PropertyProcessor\Filter\CompositionCompatibilityChecker;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\BranchNameResolver;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeCheck;
 use PHPModelGenerator\Utils\TypeConverter;
 use PHPModelGenerator\Utils\TypeIntersection;
@@ -369,11 +370,13 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         }
 
         $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
-            "Composition branch {branch} for '{property}' is forced to type {type} by the inherited parent type,"
-                . " but its 'enum'/'const' contains no value of that type - the branch can never be satisfied",
+            "Composition branch {branch} for '{property}' in file {file} is forced to type {type} by the inherited"
+                . " parent type, but its 'enum'/'const' contains no value of that type - the branch can never be"
+                . ' satisfied',
             [
                 'branch' => $branchLabel,
                 'property' => $property->getName(),
+                'file' => $propertySchema->getFile(),
                 'type' => TypeNameFormatter::fromJsonTypes($branchJson['type']),
             ],
         );
@@ -449,7 +452,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             default => true,
         };
     }
-
 
     /**
      * Returns true when composition processing should be skipped for this property.
@@ -880,11 +882,15 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      * Not passing the declared type into any `$ref` branch was rejected: a reference to an untyped
      * definition with type-specific keywords (e.g. `maxLength`) relies on the inherited type for
      * them to apply. A reference to a reference is followed down to the first definition which
-     * declares a type, as the merge of the siblings conflicts with that type just the same. Each
-     * reference is resolved against the base of the branch, which is only right as long as the
-     * chain stays in the document of the branch: after a reference into another document the chain
-     * is not followed further. Such a chain, a reference which cannot be resolved yet
-     * (peekReference() returns null) and a cyclic chain keep the inherited type, as before.
+     * declares a type, as the merge of the siblings conflicts with that type just the same. Every
+     * reference of the chain is resolved against the base (the nearest enclosing $id) of the schema
+     * it is written in. Resolving every reference against the base of the branch was rejected: a
+     * relative reference below a definition with its own $id then named another file, so the chain
+     * ended in the wrong type. The chain is followed within the document of the branch only: the
+     * references written in another document would have to be resolved by the dictionary of that
+     * document, so the chain ends after a reference into another document. Such a chain, a
+     * reference which cannot be resolved yet (peekReferenceSchema() returns null) and a cyclic
+     * chain keep the inherited type, as before.
      */
     private function canInheritPropertyType(
         SchemaProcessor $schemaProcessor,
@@ -893,26 +899,34 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         string $branchPointer,
     ): bool {
         $branchSchema = $propertySchema->navigate($branchPointer);
+        $targetSchema = $branchSchema;
         $target = $branchSchema->getJson();
         $visitedReferences = [];
 
         while (!isset($target['type']) && is_string($target['$ref'] ?? null)) {
-            $leftTheDocument = $visitedReferences !== [] && !str_starts_with(array_key_last($visitedReferences), '#');
+            // A reference is identified by the base it is resolved against: the same relative
+            // reference below two different $id names two different schemas.
+            $referenceKey = $targetSchema->getBaseId() . ' ' . $target['$ref'];
 
-            if ($leftTheDocument || isset($visitedReferences[$target['$ref']])) {
+            if (
+                $targetSchema->getFile() !== $branchSchema->getFile()
+                || isset($visitedReferences[$referenceKey])
+            ) {
                 return true;
             }
 
-            $visitedReferences[$target['$ref']] = true;
-            $target = $schema->getSchemaDictionary()->peekReference(
+            $visitedReferences[$referenceKey] = true;
+            $targetSchema = $schema->getSchemaDictionary()->peekReferenceSchema(
                 $target['$ref'],
                 $schemaProcessor,
-                $branchSchema->getBaseId(),
+                $targetSchema->getBaseId(),
             );
 
-            if (!is_array($target)) {
+            if ($targetSchema === null || $targetSchema->isBooleanSchema()) {
                 return true;
             }
+
+            $target = $targetSchema->getJson();
         }
 
         if ($visitedReferences === [] || !isset($target['type'])) {
@@ -1124,12 +1138,14 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
 
         foreach ($disjointBranches as $index => $disjointBranch) {
             $generatorConfiguration->getLogger()->warning(
-                "{keyword} branch #{branch} for property '{property}' declares the type {branchType}"
-                    . ' which does not overlap the declared type {declaredType} and can never be satisfied',
+                "{keyword} branch #{branch} for property '{property}' in file {file} declares the type"
+                    . ' {branchType} which does not overlap the declared type {declaredType} and can never be'
+                    . ' satisfied',
                 [
                     'keyword' => $keyword,
                     'branch' => $index + 1,
                     'property' => $property->getName(),
+                    'file' => $property->getJsonSchema()->getFile(),
                     'branchType' => self::formatBranchType($disjointBranch),
                     'declaredType' => $declaredType,
                 ],
@@ -1231,7 +1247,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      *
      * @return string[]|null
      */
-    private static function normalizeTypeNames(string|array|null $jsonType): ?array
+    private static function normalizeTypeNames(string | array | null $jsonType): ?array
     {
         if ($jsonType === null) {
             return null;
@@ -1507,6 +1523,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         }
 
         self::applyIntegerTypeModifiers($schemaProcessor, $schema, $candidate);
+        NumericLiteral::rebuildLiteralValidators($candidate);
     }
 
     /**
@@ -1561,6 +1578,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         }
 
         self::applyIntegerTypeModifiers($schemaProcessor, $schema, $multiTypeProperty);
+        NumericLiteral::rebuildLiteralValidators($multiTypeProperty);
     }
 
     /**
@@ -1876,8 +1894,25 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             return;
         }
 
-        $nullable = ($allBranchesAllowNull || $hasBranchWithOptionalProperty) ? true : null;
+        $nullable = (($allBranchesAllowNull && !self::declaredTypeExcludesNull($property))
+            || $hasBranchWithOptionalProperty) ? true : null;
         $property->setType(new PropertyType($nonNullNames, $nullable));
+    }
+
+    /**
+     * Whether the property can never hold null whatever its branches allow: it declares a type
+     * without `null` and is required, so its own type check rejects null (implicit null only
+     * applies to optional properties) and it is never absent. A branch allowing null is then dead
+     * for the null and must not make the type hint nullable. An optional property is nullable
+     * anyway, as it is null whenever it is absent, so its null branches are kept.
+     */
+    private static function declaredTypeExcludesNull(PropertyInterface $property): bool
+    {
+        $declaredTypeNames = self::getDeclaredTypeNames($property);
+
+        return $declaredTypeNames !== null
+            && !in_array('null', $declaredTypeNames, true)
+            && $property->isRequired();
     }
 
     /**
@@ -1886,7 +1921,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      * Branches are partitioned into three categories:
      * - Typed (getType() !== null): contribute their names to the union.
      * - Explicit null-type ({type:null}): getType() is null but typeHint contains 'null';
-     *   contributes nullable=true to the result.
+     *   contributes nullable=true to the result, unless the declared type of the property
+     *   excludes null (see declaredTypeExcludesNull()), which makes the branch dead.
      * - Truly untyped ({}): getType() is null and typeHint does not contain 'null'; the branch
      *   accepts every value, so the composition is always satisfiable and no type hint applies.
      *
@@ -1934,7 +1970,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             $typedBranches,
         ));
 
-        $hasNull = $hasExplicitNullBranch || in_array('null', $allNames, true);
+        $hasNull = ($hasExplicitNullBranch || in_array('null', $allNames, true))
+            && !self::declaredTypeExcludesNull($property);
 
         // Every branch is narrowed to the declared type on its own before the union is built.
         // Building the union first and narrowing it afterwards was rejected: an integer and a

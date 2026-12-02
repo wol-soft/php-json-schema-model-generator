@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use Override;
 use PHPModelGenerator\Exception\FileSystemException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
-use stdClass;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Override;
+use stdClass;
 
 #[ApplicableDrafts]
 class IntegerPropertyTest extends AbstractNumericPropertyTestCase

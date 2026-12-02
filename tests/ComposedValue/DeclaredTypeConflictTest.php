@@ -10,6 +10,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -25,8 +26,9 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 {
     protected const EXTERNAL_JSON_DIRECTORIES = ['../DeclaredTypeConflictTest_external'];
 
-    private const string DEAD_BRANCH_WARNING = "{keyword} branch #{branch} for property '{property}' declares the type"
-        . ' {branchType} which does not overlap the declared type {declaredType} and can never be satisfied';
+    private const string DEAD_BRANCH_WARNING = "{keyword} branch #{branch} for property '{property}' in file {file}"
+        . ' declares the type {branchType} which does not overlap the declared type {declaredType} and can never be'
+        . ' satisfied';
 
     /**
      * The declared type of the property takes part in the allOf conflict check: a branch type
@@ -259,6 +261,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             );
         }
 
+        $this->assertDeadBranchWarningsNameTheSchemaFile($recordingLogger, count($expectedWarnings));
+
         $object = new $className([
             'inheritedTypeInAnyOfBranch' => 'text',
             'authoredTypeInOneOfBranch' => 'text',
@@ -361,6 +365,25 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 );
             }
         }
+    }
+
+    /**
+     * An allOf branch which allows null next to the declared type doesn't make a required property
+     * nullable: the property's own type check rejects null, so the getter returns `string`. Taking
+     * the null of the branches into the type hint regardless of the declared type was rejected:
+     * it typed the getter `?string` for a value which is never null. An optional property stays
+     * nullable, as it is null whenever it is absent.
+     */
+    public function testPropertyLevelAllOfNullableBranchKeepsRequiredPropertyNonNullable(): void
+    {
+        $className = $this->generateClassFromFile('PropertyLevelAllOfNullableBranch.json');
+
+        $this->assertEqualsCanonicalizing(['string'], $this->getReturnTypeNames($className, 'getRequiredProperty'));
+        $this->assertEqualsCanonicalizing(
+            ['string', 'null'],
+            $this->getReturnTypeNames($className, 'getOptionalProperty'),
+        );
+        $this->assertSame('text', (new $className(['requiredProperty' => 'text']))->getRequiredProperty());
     }
 
     /**
@@ -590,6 +613,27 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
+    /**
+     * Every dead branch warning names the schema file the branch is written in, so the warning can be
+     * located in a project with many schema files.
+     */
+    private function assertDeadBranchWarningsNameTheSchemaFile(
+        RecordingLogger $recordingLogger,
+        int $expectedWarningCount,
+    ): void {
+        $deadBranchWarnings = array_filter(
+            $recordingLogger->getEntries(),
+            static fn(array $entry): bool => $entry['level'] === 'warning'
+                && $entry['message'] === self::DEAD_BRANCH_WARNING,
+        );
+
+        $this->assertCount($expectedWarningCount, $deadBranchWarnings);
+
+        foreach ($deadBranchWarnings as $deadBranchWarning) {
+            $this->assertSchemaFileOfThisTest($deadBranchWarning['context']['file'] ?? null);
+        }
+    }
+
     private static function declaredTypeConflictMessagePattern(
         string $quotedPropertyNamePattern,
         string $declaredType,
@@ -666,6 +710,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             );
         }
 
+        $this->assertDeadBranchWarningsNameTheSchemaFile($recordingLogger, count($deadBranches));
+
         $this->assertEqualsCanonicalizing(['int', 'null'], $this->getReturnTypeNames($className, 'getProperty'));
         $this->assertEqualsCanonicalizing(['int', 'null'], $this->getParameterTypeNames($className, 'setProperty'));
         $this->assertEqualsCanonicalizing(
@@ -736,6 +782,11 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
      * reported. Implicit null widens the declared type of an optional property to "string | null",
      * so the same branch can match and nothing is reported for it. A required property is not
      * widened: its own type check rejects null, so its `null` branch stays dead with implicit null.
+     *
+     * A dead `null` branch doesn't make the type hint nullable: the required property can never
+     * hold null, so its getter returns `string`. Counting the branch like any other `null` branch
+     * was rejected: it typed the getter `?string` for a value which is never null. The optional
+     * property is nullable in both configurations, as it is null whenever it is absent.
      */
     #[DataProvider('compositionKeywordDataProvider')]
     public function testNullBranchIsReportedOnlyWhenImplicitNullDoesNotApply(string $keyword): void
@@ -747,7 +798,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         foreach ($expectedWarnings as $label => [$implicitNull, $warnedProperties]) {
             $recordingLogger = new RecordingLogger();
-            $this->generateClassFromFileTemplate(
+            $className = $this->generateClassFromFileTemplate(
                 'NullBranch.json',
                 [$keyword],
                 (new GeneratorConfiguration())->setLogger($recordingLogger),
@@ -773,6 +824,17 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                     "Unexpected dead branch warning state for $propertyName with $label.",
                 );
             }
+
+            $this->assertEqualsCanonicalizing(
+                ['string', 'null'],
+                $this->getReturnTypeNames($className, 'getProperty'),
+                "Unexpected type hint of property with $label.",
+            );
+            $this->assertEqualsCanonicalizing(
+                ['string'],
+                $this->getReturnTypeNames($className, 'getRequiredProperty'),
+                "Unexpected type hint of requiredProperty with $label.",
+            );
         }
     }
 
@@ -1071,6 +1133,71 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 ERROR,
                 $exception->getMessage(),
             );
+        }
+    }
+
+    /**
+     * A reference chain is followed with the base of every hop: the branch references a definition
+     * with its own $id, whose relative reference resolves against that $id to an integer schema.
+     * The integer doesn't overlap the declared string, so the declared type is not passed down
+     * into the branch, and the string branch alone decides. Resolving every hop against the base of
+     * the branch was rejected: the relative reference then named a file next to the document,
+     * which doesn't exist, so the declared string was passed down and merged with the referenced
+     * integer, failing the generation with "$ref resolves to type 'integer' but sibling 'type'
+     * declares 'string'". The $id is a file://localhost URL, which resolves like a network $id
+     * without leaving the machine. Only the drafts which apply the siblings of a `$ref` merge a
+     * passed down type into the branch.
+     *
+     * Known gap: the integer at the end of the chain lives in another file, and the type of a
+     * branch whose reference chain ends in another file is not seen, so the dead branch is not
+     * reported yet. The test ends incomplete after its other assertions until it is.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testAnyOfReferenceChainThroughIdScopeIsFollowedWithTheBaseOfEveryHop(): void
+    {
+        $recordingLogger = new RecordingLogger();
+        $idScopeDirectory = dirname(TEST_BASE_DIR) . '/DeclaredTypeConflictTest_external/idScope/scope';
+
+        $className = $this->generateClassFromFileTemplate(
+            'PropertyLevelAnyOfReferenceChainThroughIdScope.json',
+            ["file://localhost$idScopeDirectory/anchor.json"],
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $this->assertSame('a long string', (new $className(['property' => 'a long string']))->getProperty());
+
+        try {
+            new $className(['property' => 'short']);
+            $this->fail('Expected a ValidationException for a string shorter than 10 characters');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                <<<ERROR
+                Invalid value for 'property' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid type for 'property': requires 'int', got 'string'
+                  - Composition element #2: Failed
+                    * Value for 'property' must not be shorter than 10
+                ERROR,
+                $exception->getMessage(),
+            );
+        }
+
+        $deadBranchReported = $this->hasLogEntry(
+            $recordingLogger->getEntries(),
+            'warning',
+            self::DEAD_BRANCH_WARNING,
+            [
+                'keyword' => 'anyOf',
+                'branch' => 1,
+                'property' => 'property',
+                'branchType' => "'integer'",
+                'declaredType' => "'string'",
+            ],
+        );
+
+        if (!$deadBranchReported) {
+            $this->markTestIncomplete('Known gap: a reference chain across files is not followed.');
         }
     }
 

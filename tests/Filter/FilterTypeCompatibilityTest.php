@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Filter;
 
 use DateTime;
-use RuntimeException;
 use PHPModelGenerator\Exception\InvalidFilterException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use RuntimeException;
 
 /**
  * Tests for filter type-guard generation and callable reflection.

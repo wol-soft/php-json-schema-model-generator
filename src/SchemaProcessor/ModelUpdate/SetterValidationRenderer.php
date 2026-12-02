@@ -9,6 +9,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ObjectUpdateDependency;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\NumericLiteralNormalizationDecorator;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -96,6 +97,25 @@ class SetterValidationRenderer
             && $this->getObjectValidation($property, true)[1] !== '';
     }
 
+    /**
+     * A setter applies the value normalization of the numeric enum / const literals like the constructor does (see
+     * NumericLiteralNormalizationDecorator): the parameter type of the setter doesn't convert 1.0 to 1 for an
+     * `int | float` parameter, so the value would miss the literal it equals. The other property decorators stay
+     * constructor-only: they convert raw input (e.g. instantiate an object) the setter receives converted already.
+     */
+    private function renderNumericLiteralNormalization(PropertyInterface $property): string
+    {
+        $normalizedValue = '$value';
+
+        foreach ($property->getDecorators() as $decorator) {
+            if ($decorator instanceof NumericLiteralNormalizationDecorator) {
+                $normalizedValue = $decorator->decorate($normalizedValue, $property, true);
+            }
+        }
+
+        return $normalizedValue === '$value' ? '' : "\$value = $normalizedValue;";
+    }
+
     private function renderUpdateValidation(PropertyInterface $property, string $hookCode, bool $keyAdded): string
     {
         [$objectCode, $compositionCode, $dependencyCode, $postCompositionCode] = $this->getObjectValidation(
@@ -110,6 +130,7 @@ class SetterValidationRenderer
             $compositionCode,
             $hookCode,
             $dependencyCode,
+            $this->renderNumericLiteralNormalization($property),
             sprintf('$value = $this->_validate%s($value, $modelData);', ucfirst($property->getAttribute())),
             $postCompositionCode,
             $this->generatorConfiguration->collectErrors()

@@ -15,8 +15,8 @@ use PHPModelGenerator\Utils\FilterReflection;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
 use PHPModelGenerator\Utils\TypeConverter;
-use ReflectionException;
 use PHPModelGenerator\Utils\TypeNameFormatter;
+use ReflectionException;
 
 class FilterValidator extends PropertyTemplateValidator
 {

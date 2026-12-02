@@ -15,12 +15,12 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\EnumPostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\DraftRunContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionEnum;
 use TypeError;
 use UnitEnum;
-use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 #[ApplicableDrafts]
 class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase

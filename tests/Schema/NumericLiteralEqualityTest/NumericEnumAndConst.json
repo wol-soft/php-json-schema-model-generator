@@ -1,0 +1,134 @@
+{
+  "type": "object",
+  "properties": {
+    "numberEnum": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "integerEnum": {
+      "type": "integer",
+      "enum": [
+        1.0,
+        2
+      ]
+    },
+    "untypedEnum": {
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "untypedMixedEnum": {
+      "enum": [
+        1.0,
+        "a"
+      ]
+    },
+    "intOrFloatEnum": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.5
+      ],
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "narrowedEnum": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.5
+      ],
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "multiTypeEnum": {
+      "type": [
+        "number",
+        "string"
+      ],
+      "enum": [
+        1,
+        "a"
+      ]
+    },
+    "enumWithDefault": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.5
+      ],
+      "default": 1
+    },
+    "branchEnum": {
+      "anyOf": [
+        {
+          "enum": [
+            1.0
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "numberConst": {
+      "type": "number",
+      "const": 5
+    },
+    "integerConst": {
+      "type": "integer",
+      "const": 5.0
+    },
+    "untypedConst": {
+      "const": 5
+    },
+    "narrowedByAllOfBranch": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "constNarrowedByAllOfBranch": {
+      "type": "number",
+      "const": 5
+    },
+    "intOrFloatConst": {
+      "type": "number",
+      "const": 1.0,
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "narrowedByAllOfBranch": {
+          "type": "integer"
+        },
+        "constNarrowedByAllOfBranch": {
+          "type": "integer"
+        }
+      }
+    }
+  ]
+}
