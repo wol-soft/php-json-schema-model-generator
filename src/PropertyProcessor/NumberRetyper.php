@@ -59,12 +59,11 @@ class NumberRetyper
      *   stored type would depend on the order of the branches (`[number, integer]` gave 5.0,
      *   `[integer, number]` gave 5). Without any cast an int stays an int, a float a float.
      *
-     * An integer `default` of the retyped property stays the int the schema declares: the draft
-     * runs DefaultValueModifier after the composition modifiers, so the property already accepts
-     * an int when its default is applied. Re-applying the default here was rejected: it only
-     * mattered for a composition which resolves after the default was applied, which only a
-     * reference back to the schema of the composition does, and such a composition references
-     * itself without descending into the value, so it can never be validated in the first place.
+     * An integer `default` of the retyped property stays the int the schema declares. For a
+     * composition the draft runs DefaultValueModifier after the composition modifiers, so the
+     * property already accepts an int when its default is applied. A merge (PropertyMerger)
+     * narrows a property whose default was already cast to float, so a retyped property gets its
+     * integer default back (see restoreIntegerDefault()).
      *
      * Rejected alternatives:
      * - Dropping the type check without a replacement: an anyOf narrowed to int by an `integer` and
@@ -257,6 +256,7 @@ class NumberRetyper
 
         $this->applyIntegerTypeModifiers($candidate);
         NumericLiteral::rebuildLiteralValidators($candidate);
+        self::restoreIntegerDefault($candidate);
     }
 
     /**
@@ -310,6 +310,22 @@ class NumberRetyper
 
         $this->applyIntegerTypeModifiers($multiTypeProperty);
         NumericLiteral::rebuildLiteralValidators($multiTypeProperty);
+        self::restoreIntegerDefault($multiTypeProperty);
+    }
+
+    /**
+     * Gives a retyped property the integer default the schema declares back, after the number had
+     * cast it to float: an int property can't hold the float, and an int | float property hands
+     * out an int input as provided, so the default stays the int as well. A default the schema
+     * declares as a float is kept.
+     */
+    private static function restoreIntegerDefault(PropertyInterface $property): void
+    {
+        $json = $property->getJsonSchema()->getJson();
+
+        if ($property->getDefaultValue() !== null && is_int($json['default'] ?? null)) {
+            $property->setDefaultValue($json['default']);
+        }
     }
 
     /**

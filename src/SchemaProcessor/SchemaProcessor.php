@@ -874,7 +874,14 @@ class SchemaProcessor
                                     $branchProperty,
                                 );
 
-                                $schema->addProperty($transferredProperty, $validator->getCompositionProcessor());
+                                // The schema processor lets a merge with a property already registered
+                                // retype it (e.g. a number narrowed to int by an integer branch).
+                                $schema->addProperty(
+                                    $transferredProperty,
+                                    $validator->getCompositionProcessor(),
+                                    null,
+                                    $this,
+                                );
 
                                 if ($adoptFilters !== null) {
                                     $adoptFilters();

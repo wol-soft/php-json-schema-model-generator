@@ -421,27 +421,25 @@ class TransformingFilterTest extends AbstractFilterTestCase
     /**
      * Known gap: in the drafts which apply the siblings of a `$ref`, the filtered declaration of the
      * property merged with the unfiltered sibling declaration loses its filter. The merged property
-     * checks the output type of the filter (int) against the raw input, so it rejects its own
-     * default 5.0, which the generation reports, and at runtime it would reject 2.6 instead of
-     * rounding it to 3. The test turns green by itself once the merge keeps the filter.
+     * checks the output type of the filter (int) against the raw input, so 2.6 is rejected instead
+     * of being rounded to 3. The default 5 declared by both declarations is the same JSON value and
+     * the int of the merged property. The test turns green by itself once the merge keeps the filter.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     public function testFilteredNumberMergedWithReferenceSiblingKeepsItsFilter(): void
     {
+        $className = $this->generateClassFromFile(
+            'FilteredNumberMergedWithReferenceSibling.json',
+            $this->getRoundToIntConfiguration(),
+        );
+
+        $this->assertSame(5, (new $className([]))->getRounded());
+
         try {
-            $className = $this->generateClassFromFile(
-                'FilteredNumberMergedWithReferenceSibling.json',
-                $this->getRoundToIntConfiguration(),
-            );
-        } catch (SchemaException $exception) {
-            // Only the known failure ends the test incomplete; any other schema error is a new defect.
-            if (
-                !preg_match(
-                    "/^Invalid default value 5 for property 'rounded' in file \\S+\\.json: it violates 'type' 'integer'"
-                        . ' at line \\d+, column \\d+$/',
-                    $exception->getMessage(),
-                )
-            ) {
+            $object = new $className(['rounded' => 2.6]);
+        } catch (InvalidTypeException $exception) {
+            // Only the known failure ends the test incomplete; any other type error is a new defect.
+            if ($exception->getMessage() !== "Invalid type for 'rounded': requires 'int', got 'double'") {
                 throw $exception;
             }
 
@@ -450,8 +448,7 @@ class TransformingFilterTest extends AbstractFilterTestCase
             );
         }
 
-        $this->assertSame(3, (new $className(['rounded' => 2.6]))->getRounded());
-        $this->assertSame(5, (new $className([]))->getRounded());
+        $this->assertSame(3, $object->getRounded());
     }
 
     private function getRoundToIntConfiguration(): GeneratorConfiguration
