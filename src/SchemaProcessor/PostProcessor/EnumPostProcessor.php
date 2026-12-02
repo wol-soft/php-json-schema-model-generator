@@ -8,7 +8,6 @@ use Exception;
 use PHPMicroTemplate\Render;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
-use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -32,7 +31,6 @@ use PHPModelGenerator\Utils\NormalizedName;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
-use PHPModelGenerator\Utils\TypeNameFormatter;
 
 /**
  * Generates a PHP enum for enums from JSON schemas which are automatically mapped for properties holding the enum
@@ -96,7 +94,7 @@ class EnumPostProcessor extends PostProcessor
         if (isset($json['enum']) && !$this->hasEnumFilterAlreadyApplied($property)) {
             // Filter incompatible values before validation so that e.g. a string-typed enum
             // with a stray integer value is still valid (and the integer is removed with a warning).
-            $values = $this->filterValuesByDeclaredType($json, $property, $generatorConfiguration);
+            $values = $this->filterValuesByDeclaredType($json);
 
             if ($this->validateEnum($property, $values)) {
                 $this->convertEnumProperty($property, $schema, $generatorConfiguration, $json, $values);
@@ -337,11 +335,8 @@ class EnumPostProcessor extends PostProcessor
      * Removes values that can never satisfy the type constraint and emits a warning for each
      * removed value so the developer is aware at generation time.
      */
-    private function filterValuesByDeclaredType(
-        array $json,
-        PropertyInterface $property,
-        GeneratorConfiguration $generatorConfiguration,
-    ): array {
+    private function filterValuesByDeclaredType(array $json): array
+    {
         $values = $json['enum'];
 
         if (!isset($json['type'])) {
@@ -372,32 +367,12 @@ class EnumPostProcessor extends PostProcessor
             return $values;
         }
 
-        $compatibleValues = [];
-        $removedValues    = [];
-
-        foreach ($values as $value) {
-            if (in_array(gettype($value), $allowedPhpTypes, true)) {
-                $compatibleValues[] = $value;
-            } else {
-                $removedValues[] = $value;
-            }
-        }
-
-        if (!empty($removedValues)) {
-            $typeLabel   = TypeNameFormatter::fromJsonTypes($json['type']);
-            $removedList = implode(', ', array_map(MessageFormatter::format(...), $removedValues));
-
-            $generatorConfiguration->getLogger()->warning(
-                "Enum property '{property}' in file {file} declares type {type} but contains the incompatible"
-                    . ' values {removedValues}, which have been removed from the generated enum',
-                [
-                    'property' => $property->getName(),
-                    'file' => $property->getJsonSchema()->getFile(),
-                    'type' => $typeLabel,
-                    'removedValues' => $removedList,
-                ],
-            );
-        }
+        // The values which can't have a declared type are left out of the enum. They are not reported here:
+        // LiteralValueValidationPostProcessor already reported every enum value the property can never accept.
+        $compatibleValues = array_values(array_filter(
+            $values,
+            static fn(mixed $value): bool => in_array(gettype($value), $allowedPhpTypes, true),
+        ));
 
         return $compatibleValues;
     }

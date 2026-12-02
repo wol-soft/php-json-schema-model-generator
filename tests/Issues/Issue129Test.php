@@ -102,8 +102,10 @@ class Issue129Test extends AbstractPHPModelGeneratorTestCase
 
     /**
      * When "type": "string" is combined with an enum that contains non-string values, the
-     * incompatible values must be stripped from the generated PHP enum and a warning printed.
-     * The resulting enum only exposes the string cases.
+     * incompatible values must be stripped from the generated PHP enum. The warning comes from the
+     * generation-time validation of the enum values (LiteralValueValidationPostProcessor), which
+     * reports every enum value the property can never accept, once. The resulting enum only
+     * exposes the string cases.
      */
     public function testIncompatibleEnumValuesAreRemovedAndWarningIsEmitted(): void
     {
@@ -125,13 +127,14 @@ class Issue129Test extends AbstractPHPModelGeneratorTestCase
 
         $this->assertCount(1, $warnings);
         $this->assertSame(
-            "Enum property '{property}' in file {file} declares type {type} but contains the incompatible"
-                . ' values {removedValues}, which have been removed from the generated enum',
+            "Enum value {value} of property '{property}' in file {file} violates {violation} and can never be"
+                . ' accepted',
             $warnings[0]['message'],
         );
+        $this->assertSame('1234', $warnings[0]['context']['value']);
         $this->assertSame('property', $warnings[0]['context']['property']);
-        $this->assertSame("'string'", $warnings[0]['context']['type']);
-        $this->assertSame('1234', $warnings[0]['context']['removedValues']);
+        $this->assertSame("'type' 'string'", $warnings[0]['context']['violation']);
+        $this->assertSchemaFileOfThisTest($warnings[0]['context']['file']);
 
         // Only string cases must exist; 1234 must be absent
         $enumClass = $this->getReturnType(new $className(['property' => 'foo']), 'getProperty')->getName();

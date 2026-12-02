@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator\Factory\Any;
 
-use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -14,6 +13,7 @@ use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\JsonValue;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeConverter;
 
@@ -47,23 +47,9 @@ class EnumValidatorFactory extends AbstractValidatorFactory
             );
         }
 
-        $allowedValues = array_unique($allowedValues);
-
-        // Numbers are compared by their value like the generated check does: an integer default of a number enum
-        // listing the float (`enum: [1.0], default: 1`) is valid.
-        if (array_key_exists('default', $json)) {
-            if (!NumericLiteral::contains($allowedValues, $json['default'])) {
-                throw new SchemaException(
-                    sprintf(
-                        "Invalid default value %s for enum property '%s' in file %s",
-                        MessageFormatter::format($json['default']),
-                        $property->getName(),
-                        $propertySchema->getFile(),
-                    ),
-                    $propertySchema,
-                );
-            }
-        }
+        // Deduplicated by the JSON value: array_unique() compares strings, which turns every object and array value
+        // into "Array" (keeping only the first of them) and merges 1, "1" and true.
+        $allowedValues = JsonValue::unique($allowedValues);
 
         // no type information provided - inherit the types from the enum values
         if (!$property->getType()) {

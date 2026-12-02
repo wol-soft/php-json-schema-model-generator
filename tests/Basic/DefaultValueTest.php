@@ -119,10 +119,14 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
     public function testInvalidDefaultValueForTypedPropertyThrowsAnException(
         string $valueType,
         mixed $defaultValue,
+        string $renderedDefault,
+        string $typeName,
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/^Invalid type for default value of property 'property' in file \\S+\\.json at line \\d+, column \\d+$/",
+            '/^' . preg_quote("Invalid default value $renderedDefault for property 'property' in file ", '/')
+                . '\S+\.json' . preg_quote(": it violates 'type' $typeName", '/')
+                . ' at line \d+, column \d+$/',
         );
 
         $this->generateClassFromFileTemplate(
@@ -133,42 +137,53 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * The type, the default, the default as the message renders it and the type as the message names it.
+     */
     public static function invalidDefaultValueForTypedPropertyDataProvider(): array
     {
         return [
-            'int property float default' => ['"integer"', 10.5],
-            'int property numeric string default' => ['"integer"', '"123"'],
-            'int property string default' => ['"integer"', '"Hello"'],
-            'int property bool default' => ['"integer"', 'false'],
-            'int property array default' => ['"integer"', '[]'],
-            'float property numeric string default' => ['"number"', '"123"'],
-            'float property string default' => ['"number"', '"Hello"'],
-            'float property bool default' => ['"number"', 'false'],
-            'float property array default' => ['"number"', '[]'],
-            'string property int default' => ['"string"', 10],
-            'string property float default' => ['"string"', 123.5],
-            'string property bool default' => ['"string"', 'false'],
-            'string property array default' => ['"string"', '[]'],
-            'bool property int default' => ['"boolean"', 10],
-            'bool property float default' => ['"boolean"', 123.5],
-            'bool property string default' => ['"boolean"', '"Hello"'],
-            'bool property array default' => ['"boolean"', '[]'],
-            'array property int default' => ['"array"', 10],
-            'array property float default' => ['"array"', 123.5],
-            'array property string default' => ['"array"', '"Hello"'],
-            'array property bool default' => ['"array"', 'true'],
+            'int property float default' => ['"integer"', 10.5, '10.5', "'integer'"],
+            'int property numeric string default' => ['"integer"', '"123"', '"123"', "'integer'"],
+            'int property string default' => ['"integer"', '"Hello"', '"Hello"', "'integer'"],
+            'int property bool default' => ['"integer"', 'false', 'false', "'integer'"],
+            'int property array default' => ['"integer"', '[]', '[]', "'integer'"],
+            'float property numeric string default' => ['"number"', '"123"', '"123"', "'number'"],
+            'float property string default' => ['"number"', '"Hello"', '"Hello"', "'number'"],
+            'float property bool default' => ['"number"', 'false', 'false', "'number'"],
+            'float property array default' => ['"number"', '[]', '[]', "'number'"],
+            'string property int default' => ['"string"', 10, '10', "'string'"],
+            'string property float default' => ['"string"', 123.5, '123.5', "'string'"],
+            'string property bool default' => ['"string"', 'false', 'false', "'string'"],
+            'string property array default' => ['"string"', '[]', '[]', "'string'"],
+            'bool property int default' => ['"boolean"', 10, '10', "'boolean'"],
+            'bool property float default' => ['"boolean"', 123.5, '123.5', "'boolean'"],
+            'bool property string default' => ['"boolean"', '"Hello"', '"Hello"', "'boolean'"],
+            'bool property array default' => ['"boolean"', '[]', '[]', "'boolean'"],
+            'array property int default' => ['"array"', 10, '10', "'array'"],
+            'array property float default' => ['"array"', 123.5, '123.5', "'array'"],
+            'array property string default' => ['"array"', '"Hello"', '"Hello"', "'array'"],
+            'array property bool default' => ['"array"', 'true', 'true', "'array'"],
             // A JSON object and a JSON array both decode to a PHP array, so a JSON-object-
             // shaped default is invalid for "type": "array" regardless of its keys.
-            'array property numeric-index object default' => ['"array"', '{"3": "b", "4": "c"}'],
-            'array property associative object default' => ['"array"', '{"a": 2, "b": 3}'],
-            'multi type property bool default' => ['["string", "number"]', 'true'],
-            'multi type property array default' => ['["string", "number"]', '[]'],
+            'array property numeric-index object default' => [
+                '"array"',
+                '{"3": "b", "4": "c"}',
+                '{"3":"b","4":"c"}',
+                "'array'",
+            ],
+            'array property associative object default' => [
+                '"array"',
+                '{"a": 2, "b": 3}',
+                '{"a":2,"b":3}',
+                "'array'",
+            ],
+            'multi type property bool default' => ['["string", "number"]', 'true', 'true', "['string', 'number']"],
+            'multi type property array default' => ['["string", "number"]', '[]', '[]', "['string', 'number']"],
         ];
     }
 
     /**
-     *
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException

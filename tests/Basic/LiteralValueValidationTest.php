@@ -1,0 +1,214 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PHPModelGenerator\Tests\Basic;
+
+use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * The values a schema lists itself (`const`, `enum`, `default`) are validated at generation time against the validators
+ * of their property, the same validators the generated class runs. A value which can never be accepted is reported: an
+ * enum value with a warning, a const, a default or an enum without any acceptable value with a SchemaException (a
+ * warning inside a branch of an anyOf, oneOf, not, if, then or else, which only makes the branch dead).
+ *
+ * The existing validators are executed instead of re-implementing the keywords: a re-implementation would drift from
+ * the generated checks and miss the validators of custom drafts and formats. A validator which can't be executed on its
+ * own (one rendered from a template, one referencing a generated class, everything after a filter) leaves the value
+ * undecided, which is never reported.
+ */
+#[ApplicableDrafts]
+class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
+{
+    private const string ENUM_VALUE_WARNING = "Enum value {value} of property '{property}' in file {file} violates"
+        . ' {violation} and can never be accepted';
+
+    private const string BRANCH_WARNING = "Composition branch at '{pointer}' of property '{property}' in file {file}"
+        . ' can never be satisfied: {reason}';
+
+    #[DataProvider('unacceptableValueDataProvider')]
+    public function testValueWhichCanNeverBeAcceptedIsRejected(string $propertySchema, string $expectedMessage): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . str_replace(preg_quote('{file}', '/'), '\S+\.json', preg_quote($expectedMessage, '/'))
+                . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFileTemplate('PropertyTemplate.json', [$propertySchema], escape: false);
+    }
+
+    public static function unacceptableValueDataProvider(): array
+    {
+        $constViolation = "Property 'property' in file {file} can never be valid: its const %s violates %s";
+        $defaultViolation = "Invalid default value %s for property 'property' in file {file}: it violates %s";
+
+        return [
+            'const of another type' => [
+                '{"type": "integer", "const": "a"}',
+                sprintf($constViolation, '"a"', "'type' 'integer'"),
+            ],
+            'fractional const of an integer' => [
+                '{"type": "integer", "const": 5.5}',
+                sprintf($constViolation, '5.5', "'type' 'integer'"),
+            ],
+            'const too short' => [
+                '{"type": "string", "const": "ab", "minLength": 3}',
+                sprintf($constViolation, '"ab"', "'minLength' 3"),
+            ],
+            'const no multiple' => [
+                '{"type": "integer", "const": 6, "multipleOf": 4}',
+                sprintf($constViolation, '6', "'multipleOf' 4"),
+            ],
+            'const not matching the pattern' => [
+                '{"type": "string", "const": "abc", "pattern": "^x"}',
+                sprintf($constViolation, '"abc"', "'pattern' \"^x\""),
+            ],
+            'untyped const below the minimum' => [
+                '{"const": 5, "minimum": 10}',
+                sprintf($constViolation, '5', "'minimum' 10"),
+            ],
+            'const not listed by the enum' => [
+                '{"const": 5, "enum": [1, 2]}',
+                sprintf($constViolation, '5', "'enum' [1,2]"),
+            ],
+            'enum without a value of the type' => [
+                '{"type": "integer", "enum": ["a", "b"]}',
+                "Property 'property' in file {file} can never be valid: every enum value violates the schema of the"
+                    . " property: \"a\" ('type' 'integer'), \"b\" ('type' 'integer')",
+            ],
+            'default too short' => [
+                '{"type": "string", "minLength": 3, "default": "ab"}',
+                sprintf($defaultViolation, '"ab"', "'minLength' 3"),
+            ],
+            'default of another type' => [
+                '{"type": "integer", "default": "a"}',
+                sprintf($defaultViolation, '"a"', "'type' 'integer'"),
+            ],
+            'default not listed by the enum' => [
+                '{"type": "integer", "enum": [1, 2], "default": 3}',
+                sprintf($defaultViolation, '3', "'enum' [1,2]"),
+            ],
+            // Every allOf branch has to hold, so a branch which can't be satisfied fails the property.
+            'const in an allOf branch' => [
+                '{"type": "string", "allOf": [{"const": "a", "minLength": 2}]}',
+                "Composition branch at '/properties/property/allOf/0' of property 'property' in file {file} can"
+                    . " never be satisfied: its const \"a\" violates 'minLength' 2",
+            ],
+        ];
+    }
+
+    /**
+     * Every enum value which can never be accepted is reported, the acceptable ones are not, and a value whose
+     * validators can't all be executed is undecided and not reported:
+     *
+     * - integerEnumWithIntegralFloat: 1.0 is the JSON number 1, which the integer property accepts.
+     * - optionalEnumWithNull: implicit null makes null valid for an optional property, not for requiredEnumWithNull.
+     * - emailEnum: the format validator is executed like any other validator.
+     * - filteredEnum: the minLength after the trim filter is not executed, so " ab " is undecided (trimmed it is too
+     *   short); the type check before the filter rejects 5.
+     * - objectEnum: an object value becomes an instance of a generated class, which doesn't exist yet: undecided.
+     * - anyOfBranchConst: a branch which can't be satisfied is only dead, so it is reported with a warning.
+     * - firstSharedEnum / secondSharedEnum: a definition referenced twice is reported once.
+     * - filteredDefault: like filteredEnum, the default is only checked up to the filter, so it is accepted.
+     */
+    public function testEnumValuesWhichCanNeverBeAcceptedAreReported(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $this->generateClassFromFile(
+            'UnacceptableEnumValues.json',
+            (new GeneratorConfiguration())->setLogger($recordingLogger),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            [
+                ['"a"', 'integerEnumWithForeignValues', "'type' 'integer'"],
+                ['1.5', 'integerEnumWithForeignValues', "'type' 'integer'"],
+                ['"a"', 'stringEnumWithMinLength', "'minLength' 2"],
+                ['1', 'numberEnumWithRange', "'minimum' 2"],
+                ['3', 'numberEnumWithRange', "'maximum' 2.5"],
+                ['null', 'requiredEnumWithNull', "'type' 'string'"],
+                ['"x"', 'emailEnum', "'format' \"email\""],
+                ['5', 'filteredEnum', "'type' 'string'"],
+                ['"a"', 'anyOfEnum', "'anyOf' (no branch matches)"],
+                ['"xbb"', 'oneOfEnum', "'oneOf' (2 branches match)"],
+                ['"a"', 'notEnum', "'not'"],
+                ['20', 'conditionalEnum', "'maximum' 15 in the then branch"],
+                ['["a"]', 'arrayEnum', "'type' 'integer' of item #1"],
+                ['5', 'multiTypeEnum', "'type' ['object', 'string']"],
+                ['"a"', 'firstSharedEnum', "'type' 'integer'"],
+            ],
+            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
+        );
+
+        $this->assertSame(
+            [
+                [
+                    '/properties/anyOfBranchConst/anyOf/0',
+                    'anyOfBranchConst',
+                    "its const \"a\" violates 'minLength' 2",
+                ],
+            ],
+            $this->collectWarnings($recordingLogger, self::BRANCH_WARNING, ['pointer', 'property', 'reason']),
+        );
+    }
+
+    /**
+     * Without implicit null the type check of an optional property rejects null as well, so the null of its enum is
+     * reported like the one of the required property.
+     */
+    public function testNullEnumValueOfAnOptionalPropertyIsReportedWithoutImplicitNull(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $this->generateClassFromFile(
+            'UnacceptableEnumValues.json',
+            (new GeneratorConfiguration())->setLogger($recordingLogger),
+            implicitNull: false,
+        );
+
+        $nullWarnings = array_values(array_filter(
+            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
+            static fn(array $warning): bool => $warning[0] === 'null',
+        ));
+
+        $this->assertEqualsCanonicalizing(
+            [
+                ['null', 'optionalEnumWithNull', "'type' 'string'"],
+                ['null', 'requiredEnumWithNull', "'type' 'string'"],
+            ],
+            $nullWarnings,
+        );
+    }
+
+    /**
+     * @param string[] $contextKeys
+     *
+     * @return array<int, string[]> the given context values of every warning with the message template, after asserting
+     *                              that each names the schema file of the test
+     */
+    private function collectWarnings(RecordingLogger $recordingLogger, string $message, array $contextKeys): array
+    {
+        $warnings = [];
+
+        foreach ($recordingLogger->getEntries() as $entry) {
+            if ($entry['level'] !== 'warning' || $entry['message'] !== $message) {
+                continue;
+            }
+
+            $this->assertSchemaFileOfThisTest($entry['context']['file'] ?? null);
+            $warnings[] = array_map(
+                static fn(string $contextKey): mixed => $entry['context'][$contextKey] ?? null,
+                $contextKeys,
+            );
+        }
+
+        return $warnings;
+    }
+}

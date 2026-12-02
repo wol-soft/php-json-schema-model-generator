@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Draft\Modifier;
 
 use PHPModelGenerator\Draft\Modifier\DefaultValueModifier;
-use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -63,17 +62,19 @@ class DefaultValueModifierTest extends TestCase
         $this->assertNull($property->getDefaultValue());
     }
 
-    public function testThrowsForInvalidDefaultType(): void
+    /**
+     * A default of none of the declared types is kept as stated: the generated class rejects it like any other value,
+     * which LiteralValueValidationPostProcessor reports once every validator of the property is known (see
+     * DefaultValueTest for the generation-time rejection).
+     */
+    public function testKeepsDefaultOfAnotherTypeAsStated(): void
     {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/^Invalid type for default value of property 'name' in file test\\.json$/",
-        );
-
         $jsonSchema = new JsonSchema('test.json', ['type' => 'string', 'default' => 42]);
         $property = new Property('name', new PropertyType('string'), $jsonSchema);
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
+
+        $this->assertSame('42', $property->getDefaultValue());
     }
 
     public function testCoercesIntegerDefaultToFloatForNumberType(): void
@@ -86,14 +87,14 @@ class DefaultValueModifierTest extends TestCase
         $this->assertSame('5.0', $property->getDefaultValue());
     }
 
-    public function testThrowsForNonNumericDefaultOnNumberType(): void
+    public function testKeepsNonNumericDefaultOfANumberAsStated(): void
     {
-        $this->expectException(SchemaException::class);
-
         $jsonSchema = new JsonSchema('test.json', ['type' => 'number', 'default' => 'not-a-number']);
         $property = new Property('price', new PropertyType('float'), $jsonSchema);
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
+
+        $this->assertSame("'not-a-number'", $property->getDefaultValue());
     }
 
     public function testIntegerDefaultValue(): void

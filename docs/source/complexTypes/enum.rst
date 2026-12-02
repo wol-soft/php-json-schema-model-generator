@@ -86,3 +86,39 @@ Numbers are compared by their value, like JSON Schema compares them: ``1`` and `
   stores the enum value a provided number equals: ``{"enum": [1, 2.5]}`` stores ``1`` for the input ``1.0``, so the
   value always matches the type hint generated from the enum values. The setter replaces the value the same way. The
   raw model data keeps the provided value.
+
+Values checked at generation time
+---------------------------------
+
+The values a schema lists itself - the values of an ``enum``, a ``const`` and a ``default`` - are validated at
+generation time against the other keywords of their property, with the same validators the generated class runs
+(``type``, ``minLength``, ``pattern``, ``minimum``, ``multipleOf``, ``format``, ``enum``, compositions, array items,
+...):
+
+* An enum value which can never be accepted is reported with a warning; the other values stay valid:
+
+  .. code-block:: text
+
+      Enum value "a" of property 'example' in file ... violates 'minLength' 2 and can never be accepted
+
+* An enum without any acceptable value, a const or a default which can never be accepted fails the generation with a
+  ``SchemaException``:
+
+  .. code-block:: text
+
+      Property 'example' in file ... can never be valid: every enum value violates the schema of the property: "a" ('type' 'integer'), "b" ('type' 'integer')
+      Property 'example' in file ... can never be valid: its const 6 violates 'multipleOf' 4
+      Invalid default value "ab" for property 'example' in file ...: it violates 'minLength' 3
+
+* Inside a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` such a value only makes the branch
+  dead, so it is reported with a warning instead (``Composition branch at '/properties/example/anyOf/0' of property
+  'example' in file ... can never be satisfied: ...``). Inside an ``allOf`` branch it fails the generation, as every
+  branch has to hold.
+
+Numbers are compared by their value: ``1.0`` is an acceptable value of an ``integer`` property. Implicit null is
+applied like at runtime, so ``null`` in the enum of an optional property is acceptable with implicit null enabled.
+
+Only a value which is certain to be rejected is reported. A rule which can't be evaluated at generation time leaves the
+value unchecked: the rules applied after a `filter <../nonStandardExtensions/filter.html>`__ (the filter isn't executed
+at generation time), object values (they become instances of generated classes) and rules which depend on other
+properties.

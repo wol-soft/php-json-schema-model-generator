@@ -1,0 +1,204 @@
+{
+  "type": "object",
+  "definitions": {
+    "sharedEnum": {
+      "type": "integer",
+      "enum": [
+        1,
+        "a"
+      ]
+    }
+  },
+  "properties": {
+    "integerEnum": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "integerEnumWithForeignValues": {
+      "type": "integer",
+      "enum": [
+        1,
+        "a",
+        1.5
+      ]
+    },
+    "integerEnumWithIntegralFloat": {
+      "type": "integer",
+      "enum": [
+        1.0
+      ]
+    },
+    "stringEnumWithMinLength": {
+      "type": "string",
+      "enum": [
+        "a",
+        "abc"
+      ],
+      "minLength": 2
+    },
+    "numberEnumWithRange": {
+      "type": "number",
+      "enum": [
+        1,
+        2,
+        3
+      ],
+      "minimum": 2,
+      "maximum": 2.5
+    },
+    "optionalEnumWithNull": {
+      "type": "string",
+      "enum": [
+        "a",
+        null
+      ]
+    },
+    "requiredEnumWithNull": {
+      "type": "string",
+      "enum": [
+        "a",
+        null
+      ]
+    },
+    "emailEnum": {
+      "type": "string",
+      "format": "email",
+      "enum": [
+        "x",
+        "a@b.de"
+      ]
+    },
+    "filteredEnum": {
+      "type": "string",
+      "filter": "trim",
+      "minLength": 3,
+      "enum": [
+        " ab ",
+        5
+      ]
+    },
+    "anyOfEnum": {
+      "type": "string",
+      "enum": [
+        "a",
+        "bb",
+        "xc"
+      ],
+      "anyOf": [
+        {
+          "minLength": 2
+        },
+        {
+          "pattern": "^x"
+        }
+      ]
+    },
+    "oneOfEnum": {
+      "type": "string",
+      "enum": [
+        "bb",
+        "xbb"
+      ],
+      "oneOf": [
+        {
+          "minLength": 2
+        },
+        {
+          "pattern": "^x"
+        }
+      ]
+    },
+    "notEnum": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ],
+      "not": {
+        "const": "a"
+      }
+    },
+    "conditionalEnum": {
+      "type": "integer",
+      "enum": [
+        1,
+        12,
+        20
+      ],
+      "if": {
+        "minimum": 10
+      },
+      "then": {
+        "maximum": 15
+      }
+    },
+    "arrayEnum": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      },
+      "enum": [
+        [
+          1,
+          2
+        ],
+        [
+          "a"
+        ]
+      ]
+    },
+    "objectEnum": {
+      "type": "object",
+      "enum": [
+        {
+          "a": 1
+        }
+      ]
+    },
+    "multiTypeEnum": {
+      "type": [
+        "object",
+        "string"
+      ],
+      "enum": [
+        "a",
+        5
+      ]
+    },
+    "anyOfBranchConst": {
+      "type": "string",
+      "anyOf": [
+        {
+          "const": "a",
+          "minLength": 2
+        },
+        {
+          "maxLength": 5
+        }
+      ]
+    },
+    "firstSharedEnum": {
+      "$ref": "#/definitions/sharedEnum"
+    },
+    "secondSharedEnum": {
+      "$ref": "#/definitions/sharedEnum"
+    },
+    "filteredDefault": {
+      "type": "string",
+      "filter": "trim",
+      "minLength": 3,
+      "default": " ab "
+    },
+    "validDefault": {
+      "type": "string",
+      "minLength": 2,
+      "default": "ab"
+    }
+  },
+  "required": [
+    "requiredEnumWithNull"
+  ]
+}

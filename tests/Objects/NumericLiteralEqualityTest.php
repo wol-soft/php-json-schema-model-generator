@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use ReflectionProperty;
+use TypeError;
 
 /**
  * JSON Schema compares numbers by their value: 1 and 1.0 are the same number, so a value equal to an `enum` or
@@ -147,5 +151,404 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 $this->assertSame($expectedMessage, $exception->getMessage());
             }
         }
+    }
+
+    private const string REJECTED = 'rejected';
+    private const string TYPE_ERROR = 'TypeError';
+    private const array ENUM_INPUTS = [1, 1.0, 1.5, 2, 2.0, 2.5, 'a'];
+    private const array CONST_INPUTS = [5, 5.0, 5.5, 'a'];
+
+    /**
+     * Every combination of a property type (`integer`, `number`, `["integer", "number"]`, a `number` retyped to
+     * int | float by an integer and a number anyOf branch, untyped) with the value sets of an enum (only ints, only
+     * fractional floats, only floats equal to ints, ints and floats, a float equal to an int and a fractional float, no
+     * numbers) and a const (an int, a fractional float, a float equal to an int, a string). The combinations which can
+     * never be valid are rejected at generation time (see testNumericTypeCombinationWhichCanNeverBeValidIsRejected).
+     *
+     * Per property: the getter type, the setter parameter type, then for every input (ENUM_INPUTS or CONST_INPUTS) the
+     * value the getter returns after the constructor and after the setter received the input, REJECTED for a
+     * ValidationException and TYPE_ERROR for a setter parameter which doesn't accept the input (this file declares
+     * strict types). Implicit null is disabled, so the setters are not nullable, except the one of the retyped number,
+     * whose composition-typed setter is nullable (a known gap tracked separately).
+     *
+     * The rules the table follows: a `number` stores a float, an `integer` an int (it rejects 1.0, a known gap), and a
+     * property without a single numeric type stores the enum / const value the input equals.
+     */
+    public function testNumericTypeMatrix(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NumericTypeMatrix.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        foreach (self::numericTypeMatrix() as $propertyName => [$getterType, $setterType, $constructed, $set]) {
+            $getter = 'get' . ucfirst($propertyName);
+            $setter = 'set' . ucfirst($propertyName);
+            $inputs = str_contains($propertyName, 'Const') ? self::CONST_INPUTS : self::ENUM_INPUTS;
+
+            $this->assertSame($getterType, (string) (new ReflectionMethod($className, $getter))->getReturnType());
+            $this->assertSame(
+                $setterType,
+                (string) (new ReflectionMethod($className, $setter))->getParameters()[0]->getType(),
+            );
+
+            foreach ($inputs as $index => $input) {
+                $context = sprintf('%s with the input %s', $propertyName, var_export($input, true));
+
+                try {
+                    $constructedValue = (new $className([$propertyName => $input]))->$getter();
+                } catch (ValidationException) {
+                    $constructedValue = self::REJECTED;
+                }
+
+                try {
+                    $setValue = (new $className([]))->$setter($input)->$getter();
+                } catch (ValidationException) {
+                    $setValue = self::REJECTED;
+                } catch (TypeError) {
+                    $setValue = self::TYPE_ERROR;
+                }
+
+                $this->assertSame($constructed[$index], $constructedValue, "Constructor: $context");
+                $this->assertSame($set[$index], $setValue, "Setter: $context");
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string, 2: array, 3: array}>
+     */
+    private static function numericTypeMatrix(): array
+    {
+        return [
+            'integerOnlyInts' => [
+                '?int',
+                'int',
+                [1, self::REJECTED, self::REJECTED, 2, self::REJECTED, self::REJECTED, self::REJECTED],
+                [1, self::TYPE_ERROR, self::TYPE_ERROR, 2, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'integerIntegralFloats' => [
+                '?int',
+                'int',
+                [1, self::REJECTED, self::REJECTED, 2, self::REJECTED, self::REJECTED, self::REJECTED],
+                [1, self::TYPE_ERROR, self::TYPE_ERROR, 2, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'integerIntsAndFloats' => [
+                '?int',
+                'int',
+                [1, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED],
+                [
+                    1,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::REJECTED,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                ],
+            ],
+            'integerIntegralFloatAndFloat' => [
+                '?int',
+                'int',
+                [1, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED],
+                [
+                    1,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::REJECTED,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                ],
+            ],
+            'integerConstInt' => [
+                '?int',
+                'int',
+                [5, self::REJECTED, self::REJECTED, self::REJECTED],
+                [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'integerConstIntegralFloat' => [
+                '?int',
+                'int',
+                [5, self::REJECTED, self::REJECTED, self::REJECTED],
+                [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'numberOnlyInts' => [
+                '?float',
+                'float',
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'numberOnlyFloats' => [
+                '?float',
+                'float',
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'numberIntegralFloats' => [
+                '?float',
+                'float',
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'numberIntsAndFloats' => [
+                '?float',
+                'float',
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'numberIntegralFloatAndFloat' => [
+                '?float',
+                'float',
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'numberConstInt' => [
+                '?float',
+                'float',
+                [5.0, 5.0, self::REJECTED, self::REJECTED],
+                [5.0, 5.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'numberConstFloat' => [
+                '?float',
+                'float',
+                [self::REJECTED, self::REJECTED, 5.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 5.5, self::TYPE_ERROR],
+            ],
+            'numberConstIntegralFloat' => [
+                '?float',
+                'float',
+                [5.0, 5.0, self::REJECTED, self::REJECTED],
+                [5.0, 5.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'intOrNumberOnlyInts' => [
+                'int|float|null',
+                'int|float',
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'intOrNumberOnlyFloats' => [
+                'int|float|null',
+                'int|float',
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'intOrNumberIntegralFloats' => [
+                'int|float|null',
+                'int|float',
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'intOrNumberIntsAndFloats' => [
+                'int|float|null',
+                'int|float',
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'intOrNumberIntegralFloatAndFloat' => [
+                'int|float|null',
+                'int|float',
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'intOrNumberConstInt' => [
+                '?int',
+                'int',
+                [5, 5, self::REJECTED, self::REJECTED],
+                [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'intOrNumberConstFloat' => [
+                '?float',
+                'float',
+                [self::REJECTED, self::REJECTED, 5.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 5.5, self::TYPE_ERROR],
+            ],
+            'intOrNumberConstIntegralFloat' => [
+                '?float',
+                'float',
+                [5.0, 5.0, self::REJECTED, self::REJECTED],
+                [5.0, 5.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'numberRetypedOnlyInts' => [
+                'int|float|null',
+                'int|float|null',
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'numberRetypedOnlyFloats' => [
+                'int|float|null',
+                'int|float|null',
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'numberRetypedIntegralFloats' => [
+                'int|float|null',
+                'int|float|null',
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'numberRetypedIntsAndFloats' => [
+                'int|float|null',
+                'int|float|null',
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'numberRetypedIntegralFloatAndFloat' => [
+                'int|float|null',
+                'int|float|null',
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'numberRetypedConstInt' => [
+                '?int',
+                'int',
+                [5, 5, self::REJECTED, self::REJECTED],
+                [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'numberRetypedConstFloat' => [
+                '?float',
+                'float',
+                [self::REJECTED, self::REJECTED, 5.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 5.5, self::TYPE_ERROR],
+            ],
+            'numberRetypedConstIntegralFloat' => [
+                '?float',
+                'float',
+                [5.0, 5.0, self::REJECTED, self::REJECTED],
+                [5.0, 5.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'untypedNoNumbers' => [
+                '?string',
+                'string',
+                [self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, 'a'],
+                [
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    self::TYPE_ERROR,
+                    'a',
+                ],
+            ],
+            'untypedOnlyInts' => [
+                '?int',
+                'int',
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
+                [1, self::TYPE_ERROR, self::TYPE_ERROR, 2, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'untypedOnlyFloats' => [
+                '?float',
+                'float',
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 1.5, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'untypedIntegralFloats' => [
+                '?float',
+                'float',
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'untypedIntsAndFloats' => [
+                'int|float|null',
+                'int|float',
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'untypedIntegralFloatAndFloat' => [
+                '?float',
+                'float',
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+            ],
+            'untypedConstInt' => [
+                '?int',
+                'int',
+                [5, 5, self::REJECTED, self::REJECTED],
+                [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
+            ],
+            'untypedConstFloat' => [
+                '?float',
+                'float',
+                [self::REJECTED, self::REJECTED, 5.5, self::REJECTED],
+                [self::REJECTED, self::REJECTED, 5.5, self::TYPE_ERROR],
+            ],
+            'untypedConstIntegralFloat' => [
+                '?float',
+                'float',
+                [5.0, 5.0, self::REJECTED, self::REJECTED],
+                [5.0, 5.0, self::REJECTED, self::TYPE_ERROR],
+            ],
+            'untypedConstString' => [
+                '?string',
+                'string',
+                [self::REJECTED, self::REJECTED, self::REJECTED, 'a'],
+                [self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR, 'a'],
+            ],
+        ];
+    }
+
+    public static function numericTypeCombinationWhichCanNeverBeValidDataProvider(): array
+    {
+        $enumViolation = 'every enum value violates the schema of the property: ';
+
+        return [
+            'integer, no numbers' => [
+                '{"type": "integer", "enum": ["a", "b"]}',
+                $enumViolation . "\"a\" ('type' 'integer'), \"b\" ('type' 'integer')",
+            ],
+            'number, no numbers' => [
+                '{"type": "number", "enum": ["a", "b"]}',
+                $enumViolation . "\"a\" ('type' 'number'), \"b\" ('type' 'number')",
+            ],
+            'integer or number, no numbers' => [
+                '{"type": ["integer", "number"], "enum": ["a", "b"]}',
+                $enumViolation . "\"a\" ('type' ['integer', 'number']), \"b\" ('type' ['integer', 'number'])",
+            ],
+            'retyped number, no numbers' => [
+                '{"type": "number", "anyOf": [{"type": "integer"}, {"type": "number"}], "enum": ["a", "b"]}',
+                $enumViolation . "\"a\" ('type' ['integer', 'number']), \"b\" ('type' ['integer', 'number'])",
+            ],
+            'integer, only fractional floats' => [
+                '{"type": "integer", "enum": [1.5, 2.5]}',
+                $enumViolation . "1.5 ('type' 'integer'), 2.5 ('type' 'integer')",
+            ],
+            'integer, fractional const' => [
+                '{"type": "integer", "const": 5.5}',
+                "its const 5.5 violates 'type' 'integer'",
+            ],
+            'integer, string const' => [
+                '{"type": "integer", "const": "a"}',
+                "its const \"a\" violates 'type' 'integer'",
+            ],
+            'number, string const' => ['{"type": "number", "const": "a"}', "its const \"a\" violates 'type' 'number'"],
+            'integer or number, string const' => [
+                '{"type": ["integer", "number"], "const": "a"}',
+                "its const \"a\" violates 'type' ['integer', 'number']",
+            ],
+            'retyped number, string const' => [
+                '{"type": "number", "anyOf": [{"type": "integer"}, {"type": "number"}], "const": "a"}',
+                "its const \"a\" violates 'type' ['integer', 'number']",
+            ],
+        ];
+    }
+
+    /**
+     * The combinations of the matrix above which can never be valid: no enum value or the const has a type the
+     * property accepts.
+     */
+    #[DataProvider('numericTypeCombinationWhichCanNeverBeValidDataProvider')]
+    public function testNumericTypeCombinationWhichCanNeverBeValidIsRejected(
+        string $propertySchema,
+        string $reason,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote("Property 'property' in file ", '/') . '\S+\.json'
+                . preg_quote(" can never be valid: $reason", '/') . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFileTemplate('PropertyTemplate.json', [$propertySchema], escape: false);
     }
 }

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Draft\Modifier;
 
-use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -82,14 +81,11 @@ class DefaultValueModifier implements ModifierInterface
             }
         }
 
-        throw new SchemaException(
-            sprintf(
-                "Invalid type for default value of property '%s' in file %s",
-                $property->getName(),
-                $propertySchema->getFile(),
-            ),
-            $propertySchema,
-        );
+        // A default of none of the declared types is kept as stated: the generated class rejects it like any other
+        // value, which LiteralValueValidationPostProcessor reports once every validator of the property is known.
+        // Rejecting it here was rejected: a check by the declared type alone missed every other validator (e.g. a
+        // default shorter than the minLength) and duplicated the check of the type.
+        $property->setDefaultValue($default);
     }
 
     private function typeCheckAcceptsInt(PropertyInterface $property): bool

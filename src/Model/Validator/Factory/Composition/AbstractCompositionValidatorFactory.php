@@ -31,6 +31,7 @@ use PHPModelGenerator\PropertyProcessor\Filter\CompositionCompatibilityChecker;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\BranchNameResolver;
+use PHPModelGenerator\Utils\CompositionBranchPosition;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeCheck;
 use PHPModelGenerator\Utils\TypeConverter;
@@ -302,158 +303,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
     }
 
     /**
-     * Report a branch which inherited the type of its parent (see inheritPropertyType() and
-     * inheritIfPropertyType()) while its own 'enum' or 'const' lists no value of that type. The
-     * branch can never be satisfied: a value would have to be of the inherited type and one of the
-     * listed values at once.
-     *
-     * An allOf requires every branch to hold for the same value, so a branch like this makes the
-     * whole composition unsatisfiable and is rejected like the contradicting branch types
-     * assertNoAllOfConflict() rejects. For every other composition the branch is merely dead - the
-     * schema stays satisfiable through another branch of an anyOf/oneOf, a `not` of a dead branch
-     * holds for every value and an `if` which never matches selects `else` - so the generation
-     * proceeds with a warning.
-     *
-     * The inheritance doesn't create the contradiction: the parent's type is enforced on the very
-     * same value anyway (at a schema root the instance is always an object, a typed property has its
-     * own type check), so the branch is dead as written and injecting the type only changes the
-     * message it fails with. For the same reason removing the injection would not make the allOf
-     * satisfiable and is no substitute for the rejection.
-     *
-     * Deliberately limited to 'enum'/'const': the values they list are fixed and enumerable, so
-     * "no value has the inherited type" is a mechanical proof. Broadening the trigger to "any branch
-     * which cannot have the inherited type" was rejected, as proving that in general requires a
-     * full satisfiability analysis of arbitrary keyword combinations. The check also isn't deferred
-     * to assertNoAllOfConflict(), which runs on the resolved branches: by then the listed values
-     * only exist inside an EnumValidator, whereas the raw 'enum'/'const' is at hand where the type
-     * is injected.
-     *
-     * @param string               $branchLabel  Rendered into the warning as-is, so it arrives
-     *                                           pre-formatted: '#2' for a positional branch of an
-     *                                           allOf/anyOf/oneOf (1-based, matching both the
-     *                                           vacuous-branch warning and the runtime
-     *                                           "Composition element #N" numbering), or a quoted
-     *                                           keyword such as 'then' for the shapes whose
-     *                                           branches are named rather than numbered.
-     * @param array<string, mixed> $branchJson   The branch after the 'type' injection was applied.
-     * @param int|null             $branchIndex  Zero-based position of the branch within the
-     *                                           composition keyword; only allOf, which rejects the
-     *                                           branch instead of warning, is addressed by position.
-     *
-     * @throws SchemaException when the composition is an allOf
-     */
-    private function reportBranchWhichCannotSatisfyInheritedType(
-        SchemaProcessor $schemaProcessor,
-        PropertyInterface $property,
-        JsonSchema $propertySchema,
-        string $branchLabel,
-        array $branchJson,
-        ?int $branchIndex = null,
-    ): void {
-        if (!$this->enumOrConstExcludesType($branchJson)) {
-            return;
-        }
-
-        if ($this->key === 'allOf') {
-            throw new SchemaException(
-                sprintf(
-                    "Composition branch %s for '%s' in file %s is forced to type %s by the inherited parent type,"
-                        . " but its 'enum'/'const' contains no value of that type: the allOf composition can never"
-                        . ' be satisfied',
-                    $branchLabel,
-                    $property->getName(),
-                    $propertySchema->getFile(),
-                    TypeNameFormatter::fromJsonTypes($branchJson['type']),
-                ),
-                $propertySchema->navigate("$this->key/$branchIndex"),
-            );
-        }
-
-        $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
-            "Composition branch {branch} for '{property}' in file {file} is forced to type {type} by the inherited"
-                . " parent type, but its 'enum'/'const' contains no value of that type - the branch can never be"
-                . ' satisfied',
-            [
-                'branch' => $branchLabel,
-                'property' => $property->getName(),
-                'file' => $propertySchema->getFile(),
-                'type' => TypeNameFormatter::fromJsonTypes($branchJson['type']),
-            ],
-        );
-    }
-
-    /**
-     * Whether the 'enum' or the 'const' of a branch lists no value which the branch's 'type' admits.
-     *
-     * Both keywords are looked at on their own: a branch declaring both has to satisfy both, so one
-     * of them excluding the type is enough, even if the other one lists a matching value. An empty
-     * 'enum' is not judged here - it is a defect of its own, reported by EnumValidatorFactory with a
-     * message about the empty enum which this check must not pre-empt.
-     *
-     * @param array<string, mixed> $branchJson
-     */
-    private function enumOrConstExcludesType(array $branchJson): bool
-    {
-        $candidateLists = [];
-
-        if (isset($branchJson['enum']) && is_array($branchJson['enum']) && $branchJson['enum'] !== []) {
-            $candidateLists[] = $branchJson['enum'];
-        }
-
-        if (array_key_exists('const', $branchJson)) {
-            $candidateLists[] = [$branchJson['const']];
-        }
-
-        $admittedTypes = (array) $branchJson['type'];
-
-        foreach ($candidateLists as $candidateValues) {
-            $hasAdmittedValue = false;
-
-            foreach ($candidateValues as $candidateValue) {
-                foreach ($admittedTypes as $admittedType) {
-                    if (self::typeAdmitsValue($admittedType, $candidateValue)) {
-                        $hasAdmittedValue = true;
-                        break 2;
-                    }
-                }
-            }
-
-            if (!$hasAdmittedValue) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
-     * Whether a value decoded from a JSON schema is a valid instance of a JSON Schema type.
-     *
-     * The answer errs on the side of "admitted" wherever the decoded value is ambiguous or the type
-     * is unknown, as a wrong "excluded" rejects a schema that can be satisfied:
-     *
-     * - json_decode() turns a JSON object and a JSON array into a PHP array. A list is an array, a
-     *   non-list is an object, and the empty array may be either of them (the same carve-out
-     *   TypeCheck::buildNegatedJsonSchemaTypeCheck() applies).
-     * - A number without a fractional part is an integer in JSON Schema, so 2.0 is admitted by
-     *   'integer'. Testing for is_int() only was rejected: it would reject a schema the
-     *   specification considers satisfiable.
-     */
-    private static function typeAdmitsValue(mixed $typeName, mixed $value): bool
-    {
-        return match ($typeName) {
-            'string' => is_string($value),
-            'integer' => is_int($value) || (is_float($value) && floor($value) === $value),
-            'number' => is_int($value) || is_float($value),
-            'boolean' => is_bool($value),
-            'null' => $value === null,
-            'array' => is_array($value) && array_is_list($value),
-            'object' => is_array($value) && (!array_is_list($value) || $value === []),
-            default => true,
-        };
-    }
-
-    /**
      * Returns true when composition processing should be skipped for this property.
      *
      * For non-root object-typed properties, composition keywords are processed inside
@@ -606,6 +455,12 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             $compositionSchema = $ownerSchema
                 ->navigate("$this->key/$index")
                 ->withObjectAssertedByContext($ownerSchema->assertsObject());
+
+            // The single schema of a `not` is wrapped into a list for the iteration (see NotValidatorFactory), which
+            // the schema doesn't contain: its pointer is the `not` itself, not `/not/0`.
+            if ($this->key === 'not') {
+                $compositionSchema = $compositionSchema->withPointer($ownerSchema->getPointer() . '/not');
+            }
 
             $compositionProperty = new CompositionPropertyDecorator(
                 $property->getName(),
@@ -785,14 +640,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                 ) {
                     $json[$this->key]['type'] = $json['type'];
                     $injectedTypeBranchIndices[0] = true;
-
-                    $this->reportBranchWhichCannotSatisfyInheritedType(
-                        $schemaProcessor,
-                        $property,
-                        $propertySchema,
-                        "'not'",
-                        $json[$this->key],
-                    );
                 }
                 break;
             case 'if':
@@ -819,15 +666,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                     ) {
                         $composedElement['type'] = $json['type'];
                         $injectedTypeBranchIndices[$index] = true;
-
-                        $this->reportBranchWhichCannotSatisfyInheritedType(
-                            $schemaProcessor,
-                            $property,
-                            $propertySchema,
-                            '#' . ($index + 1),
-                            $composedElement,
-                            $index,
-                        );
                     }
                 }
         }
@@ -856,14 +694,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                 && $this->canInheritPropertyType($schemaProcessor, $schema, $propertySchema, $keyword)
             ) {
                 $json[$keyword]['type'] = $json['type'];
-
-                $this->reportBranchWhichCannotSatisfyInheritedType(
-                    $schemaProcessor,
-                    $property,
-                    $propertySchema,
-                    "'$keyword'",
-                    $json[$keyword],
-                );
             }
         }
 
@@ -1046,7 +876,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      * A composition which belongs to a branch of an anyOf, oneOf, not, if, then or else only makes
      * that branch dead (or the not always hold) while the schema stays satisfiable, so its
      * conflicts are reported with a warning for each disjoint branch instead of failing the
-     * generation - see isInsideNonAllOfBranch(). Failing the generation there was rejected:
+     * generation - see CompositionBranchPosition::isInsideNonAllOfBranch(). Failing the generation there was rejected:
      * `{"type": "string", "not": {"allOf": [{"type": "integer"}]}}` accepts every string. The
      * conflict of allOf branches with each other keeps failing the generation in every position.
      *
@@ -1101,7 +931,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         // The messages name the types as the author wrote them (`number`, not the PHP type `float`),
         // formatted like the other composition diagnostics.
         $declaredType = TypeNameFormatter::fromJsonTypes($property->getJsonSchema()->getJson()['type']);
-        $isFatal = !self::isInsideNonAllOfBranch($property->getJsonSchema()->getPointer());
+        $isFatal = !CompositionBranchPosition::isInsideNonAllOfBranch($property->getJsonSchema()->getPointer());
 
         if ($isFatal && $keyword === 'allOf') {
             throw new SchemaException(
@@ -1156,54 +986,6 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
     private static function formatBranchType(CompositionPropertyDecorator $branch): string
     {
         return TypeNameFormatter::fromJsonTypes($branch->getJsonSchema()->getJson()['type']);
-    }
-
-    /**
-     * Whether the schema at $pointer is a branch of an anyOf, oneOf, not, if, then or else, directly
-     * or through allOf branches, below the nearest property or definition. A value which fails such
-     * a branch can still be valid. The pointer is walked from the start and the keyword slots are
-     * consumed pairwise, like BranchNameResolver does, so a property named like a composition
-     * keyword (`/properties/anyOf/allOf/0`) is not mistaken for the keyword. An allOf branch alone
-     * doesn't count: whatever can't satisfy an allOf branch can't satisfy the allOf either.
-     */
-    private static function isInsideNonAllOfBranch(string $pointer): bool
-    {
-        $segments = array_values(array_filter(explode('/', $pointer), 'strlen'));
-        $segmentCount = count($segments);
-        $insideNonAllOfBranch = false;
-
-        for ($index = 0; $index < $segmentCount; $index++) {
-            $segment = $segments[$index];
-
-            if (in_array($segment, ['allOf', 'anyOf', 'oneOf', 'not', 'if', 'then', 'else'], true)) {
-                $insideNonAllOfBranch = $insideNonAllOfBranch || $segment !== 'allOf';
-
-                if ($index + 1 < $segmentCount && is_numeric($segments[$index + 1])) {
-                    $index++;
-                }
-
-                continue;
-            }
-
-            // Any other keyword leads to another value (a property, an item, a definition, ...);
-            // the keywords followed by a user chosen key consume that key as well.
-            $insideNonAllOfBranch = false;
-
-            $keyedKeywords = [
-                'properties',
-                'definitions',
-                '$defs',
-                'patternProperties',
-                'dependencies',
-                'dependentSchemas',
-            ];
-
-            if (in_array($segment, $keyedKeywords, true)) {
-                $index++;
-            }
-        }
-
-        return $insideNonAllOfBranch;
     }
 
     /**

@@ -403,40 +403,45 @@ class TransformingFilterTest extends AbstractFilterTestCase
      * float like the default of any other number: the int-to-float cast runs before the filter, so
      * the filter receives the float at runtime either way. Keeping the int because the output type
      * of the filter is int was rejected: the same default 5 of two declarations of the property then
-     * rendered differently ('5' next to '5.0'), and the merge of a `$ref` with a sibling declaration
-     * of the property failed with "Conflicting default values". Only a composition which makes the
-     * type check of the number accept an int keeps an integer default.
+     * rendered differently ('5' next to '5.0'), so merging the declarations (a `$ref` and its
+     * sibling) failed with "Conflicting default values". Only a composition which makes the type
+     * check of the number accept an int keeps an integer default.
      */
     public function testIntegerDefaultOfFilteredNumberIsCastToFloat(): void
     {
         $className = $this->generateClassFromFile(
-            'FilteredNumberMergedWithReferenceSibling.json',
+            'FilteredNumberWithIntegerDefault.json',
             $this->getRoundToIntConfiguration(),
         );
 
         $this->assertSame(5.0, (new ReflectionProperty($className, 'rounded'))->getDefaultValue());
+        $this->assertSame(5, (new $className([]))->getRounded());
     }
 
     /**
      * Known gap: in the drafts which apply the siblings of a `$ref`, the filtered declaration of the
      * property merged with the unfiltered sibling declaration loses its filter. The merged property
-     * checks the output type of the filter (int) against the raw input, so 2.6 is rejected instead
-     * of being rounded to 3, and the default 5.0 is rejected as well. The test turns green by itself
-     * once the merge keeps the filter.
+     * checks the output type of the filter (int) against the raw input, so it rejects its own
+     * default 5.0, which the generation reports, and at runtime it would reject 2.6 instead of
+     * rounding it to 3. The test turns green by itself once the merge keeps the filter.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     public function testFilteredNumberMergedWithReferenceSiblingKeepsItsFilter(): void
     {
-        $className = $this->generateClassFromFile(
-            'FilteredNumberMergedWithReferenceSibling.json',
-            $this->getRoundToIntConfiguration(),
-        );
-
         try {
-            $object = new $className(['rounded' => 2.6]);
-        } catch (InvalidTypeException $exception) {
-            // Only the known failure ends the test incomplete; any other type error is a new defect.
-            if ($exception->getMessage() !== "Invalid type for 'rounded': requires 'int', got 'double'") {
+            $className = $this->generateClassFromFile(
+                'FilteredNumberMergedWithReferenceSibling.json',
+                $this->getRoundToIntConfiguration(),
+            );
+        } catch (SchemaException $exception) {
+            // Only the known failure ends the test incomplete; any other schema error is a new defect.
+            if (
+                !preg_match(
+                    "/^Invalid default value 5 for property 'rounded' in file \\S+\\.json: it violates 'type' 'integer'"
+                        . ' at line \\d+, column \\d+$/',
+                    $exception->getMessage(),
+                )
+            ) {
                 throw $exception;
             }
 
@@ -445,7 +450,7 @@ class TransformingFilterTest extends AbstractFilterTestCase
             );
         }
 
-        $this->assertSame(3, $object->getRounded());
+        $this->assertSame(3, (new $className(['rounded' => 2.6]))->getRounded());
         $this->assertSame(5, (new $className([]))->getRounded());
     }
 

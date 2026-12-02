@@ -34,7 +34,7 @@ Behaviour with different inputs:
 
 .. hint::
 
-    If no value for a property with a default value is defined the default value will be validated against all rules defined in the schema. Consequently you may get a validation error if the default value doesn't match your constraints.
+    If no value for a property with a default value is defined the default value will be validated against all rules defined in the schema. A default which can never pass these rules is rejected at generation time with a ``SchemaException`` (e.g. ``Invalid default value "ab" for property 'example' in file ...: it violates 'minLength' 3``), see `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__. A rule the generator can't evaluate at generation time (e.g. one applied after a filter) is only checked when the model is created.
 
     If you use a `filter <../nonStandardExtensions/filter.html>`__ on a property with a default value the default value will be filtered if no value is provided for the property. If the filter is a `transforming filter <../nonStandardExtensions/filter.html#transforming-filter>`__ the default value will be transformed.
 

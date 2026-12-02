@@ -1,0 +1,324 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
+
+use PHPModelGenerator\Exception\MessageFormatter;
+use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Schema;
+use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
+use PHPModelGenerator\Model\Validator\ArrayItemValidator;
+use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
+use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
+use PHPModelGenerator\Model\Validator\Evaluation\PropertyValueEvaluator;
+use PHPModelGenerator\Model\Validator\Evaluation\ValueEvaluation;
+use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
+use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\CompositionBranchPosition;
+use Throwable;
+
+/**
+ * Validates the values a schema lists itself (`const`, `enum`, `default`) against the validators of their property
+ * (see PropertyValueEvaluator), so a schema which can never be satisfied fails the generation instead of producing a
+ * class which rejects every value:
+ *
+ * - every enum value which can never be accepted is reported with a warning;
+ * - an enum without any acceptable value, a const or a default which can never be accepted fails the generation;
+ *   inside a branch of an anyOf, oneOf, not, if, then or else it only makes that branch dead, so it is reported with a
+ *   warning instead (an allOf branch fails the generation like the property itself).
+ *
+ * A value is only reported when it is certain to be rejected: an undecided value (a validator which can't be executed
+ * at generation time) is accepted.
+ *
+ * Runs as a post processor, once every schema is processed: a property can still change after it is resolved (the
+ * merge of a `$ref` with its siblings, the merge of allOf branches narrow its type and rebuild its validators), so
+ * validating it at resolve time was rejected. It runs before the other post processors, so e.g. the EnumPostProcessor
+ * hasn't replaced the enum validator yet.
+ */
+class LiteralValueValidationPostProcessor extends PostProcessor
+{
+    private PropertyValueEvaluator $evaluator;
+
+    /** @var array<string, true> the schemas (file and pointer) which were validated already, a definition is validated once */
+    private array $validatedSchemas = [];
+
+    public function __construct()
+    {
+        $this->evaluator = new PropertyValueEvaluator();
+    }
+
+    public function preProcess(): void
+    {
+        $this->validatedSchemas = [];
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+    {
+        foreach ($schema->getProperties() as $property) {
+            $this->validateProperty($property, $generatorConfiguration);
+        }
+
+        foreach ($schema->getBaseValidators() as $validator) {
+            $this->validateNestedProperties($validator, $generatorConfiguration);
+        }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function validateProperty(PropertyInterface $property, GeneratorConfiguration $generatorConfiguration): void
+    {
+        $jsonSchema = $property->getJsonSchema();
+        $schemaKey = $jsonSchema->getFile() . '#' . $jsonSchema->getPointer();
+
+        if (isset($this->validatedSchemas[$schemaKey])) {
+            return;
+        }
+
+        $this->validatedSchemas[$schemaKey] = true;
+
+        $json = $jsonSchema->getJson();
+
+        if (array_key_exists('const', $json)) {
+            $this->validateConst($property, $json['const'], $generatorConfiguration);
+        }
+
+        if (isset($json['enum']) && is_array($json['enum']) && $json['enum'] !== []) {
+            $this->validateEnum($property, $json['enum'], $generatorConfiguration);
+        }
+
+        $this->validateDefault($property);
+
+        foreach ($property->getValidators() as $validator) {
+            $this->validateNestedProperties($validator->getValidator(), $generatorConfiguration);
+        }
+
+        if ($property->getNestedSchema() !== null) {
+            $this->process($property->getNestedSchema(), $generatorConfiguration);
+        }
+    }
+
+    /**
+     * Validates the properties a validator holds: the branches of a composition, the items of an array, the
+     * additional and pattern properties of an object.
+     *
+     * @throws SchemaException
+     */
+    private function validateNestedProperties(
+        PropertyValidatorInterface $validator,
+        GeneratorConfiguration $generatorConfiguration,
+    ): void {
+        $nestedProperties = match (true) {
+            $validator instanceof ConditionalPropertyValidator => array_filter([
+                $validator->getIfBranch(),
+                $validator->getThenBranch(),
+                $validator->getElseBranch(),
+            ]),
+            $validator instanceof AbstractComposedPropertyValidator => $validator->getComposedProperties(),
+            $validator instanceof ArrayItemValidator => [$validator->getNestedProperty()],
+            $validator instanceof ArrayTupleValidator => $validator->getTupleProperties(),
+            $validator instanceof AdditionalPropertiesValidator,
+                $validator instanceof PatternPropertiesValidator => [$validator->getValidationProperty()],
+            default => [],
+        };
+
+        foreach ($nestedProperties as $nestedProperty) {
+            $this->validateProperty($nestedProperty, $generatorConfiguration);
+        }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function validateConst(
+        PropertyInterface $property,
+        mixed $const,
+        GeneratorConfiguration $generatorConfiguration,
+    ): void {
+        $evaluation = $this->evaluateSchemaValue($property, $const);
+
+        if ($evaluation->isViolated()) {
+            $this->reportUnsatisfiable(
+                $property,
+                sprintf('its const %s violates %s', MessageFormatter::format($const), $evaluation->getViolation()),
+                $generatorConfiguration,
+            );
+        }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function validateEnum(
+        PropertyInterface $property,
+        array $enumValues,
+        GeneratorConfiguration $generatorConfiguration,
+    ): void {
+        $violations = [];
+
+        foreach ($enumValues as $enumValue) {
+            $evaluation = $this->evaluateSchemaValue($property, $enumValue);
+
+            if (!$evaluation->isViolated()) {
+                continue;
+            }
+
+            $violations[] = [$enumValue, $evaluation->getViolation()];
+        }
+
+        if ($violations === []) {
+            return;
+        }
+
+        if (count($violations) === count($enumValues)) {
+            $this->reportUnsatisfiable(
+                $property,
+                'every enum value violates the schema of the property: ' . implode(', ', array_map(
+                    static fn(array $violation): string => sprintf(
+                        '%s (%s)',
+                        MessageFormatter::format($violation[0]),
+                        $violation[1],
+                    ),
+                    $violations,
+                )),
+                $generatorConfiguration,
+            );
+
+            return;
+        }
+
+        foreach ($violations as [$enumValue, $violation]) {
+            $generatorConfiguration->getLogger()->warning(
+                "Enum value {value} of property '{property}' in file {file} violates {violation} and can never be"
+                    . ' accepted',
+                [
+                    'value' => MessageFormatter::format($enumValue),
+                    'property' => $property->getName(),
+                    'file' => $property->getJsonSchema()->getFile(),
+                    'violation' => $violation,
+                ],
+            );
+        }
+    }
+
+    /**
+     * The default is validated as the generated class assigns it (an int default of a number is the float the class
+     * holds), so it is read from the rendered default value. A default is never part of a composition branch (the
+     * default of a scalar branch is dropped by DefaultValueModifier), so it always fails the generation.
+     *
+     * @throws SchemaException
+     */
+    private function validateDefault(PropertyInterface $property): void
+    {
+        $renderedDefault = $property->getDefaultValue();
+
+        if ($renderedDefault === null) {
+            return;
+        }
+
+        try {
+            $default = eval("return $renderedDefault;");
+        } catch (Throwable) {
+            return;
+        }
+
+        $evaluation = $this->evaluator->evaluate($property, $default);
+
+        if (!$evaluation->isViolated()) {
+            return;
+        }
+
+        throw new SchemaException(
+            sprintf(
+                "Invalid default value %s for property '%s' in file %s: it violates %s",
+                MessageFormatter::format($default),
+                $property->getName(),
+                $property->getJsonSchema()->getFile(),
+                $evaluation->getViolation(),
+            ),
+            $property->getJsonSchema(),
+        );
+    }
+
+    /**
+     * A value of the schema is a JSON value: a number equal to an int (1 and 1.0) is one value, which the generated
+     * class accepts in either representation. It is only violated when every representation is.
+     */
+    private function evaluateSchemaValue(PropertyInterface $property, mixed $value): ValueEvaluation
+    {
+        $representations = [$value];
+
+        if (is_int($value)) {
+            $representations[] = (float) $value;
+        } elseif (is_float($value) && floor($value) === $value && abs($value) <= PHP_INT_MAX) {
+            $representations[] = (int) $value;
+        }
+
+        $firstEvaluation = null;
+
+        foreach ($representations as $representation) {
+            $evaluation = $this->evaluator->evaluate($property, $representation);
+
+            if (!$evaluation->isViolated()) {
+                return $evaluation;
+            }
+
+            $firstEvaluation ??= $evaluation;
+        }
+
+        return $firstEvaluation;
+    }
+
+    /**
+     * @throws SchemaException when the schema doesn't sit inside a branch of an anyOf, oneOf, not, if, then or else
+     */
+    private function reportUnsatisfiable(
+        PropertyInterface $property,
+        string $reason,
+        GeneratorConfiguration $generatorConfiguration,
+    ): void {
+        $jsonSchema = $property->getJsonSchema();
+        $pointer = $jsonSchema->getPointer();
+
+        if (CompositionBranchPosition::isInsideNonAllOfBranch($pointer)) {
+            $generatorConfiguration->getLogger()->warning(
+                "Composition branch at '{pointer}' of property '{property}' in file {file} can never be satisfied:"
+                    . ' {reason}',
+                [
+                    'pointer' => $pointer,
+                    'property' => $property->getName(),
+                    'file' => $jsonSchema->getFile(),
+                    'reason' => $reason,
+                ],
+            );
+
+            return;
+        }
+
+        throw new SchemaException(
+            CompositionBranchPosition::isInsideBranch($pointer)
+                ? sprintf(
+                    "Composition branch at '%s' of property '%s' in file %s can never be satisfied: %s",
+                    $pointer,
+                    $property->getName(),
+                    $jsonSchema->getFile(),
+                    $reason,
+                )
+                : sprintf(
+                    "Property '%s' in file %s can never be valid: %s",
+                    $property->getName(),
+                    $jsonSchema->getFile(),
+                    $reason,
+                ),
+            $jsonSchema,
+        );
+    }
+}

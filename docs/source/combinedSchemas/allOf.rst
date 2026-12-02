@@ -124,6 +124,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\All
     The generator treats the contradiction as a mistake rather than as a way to forbid a value and throws a
     ``SchemaException`` at generation time; use the schema ``false`` to forbid a property explicitly. The branches of
     the other composition keywords are only dead in this case, so the generator emits a warning for them instead.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. note::
 

@@ -27,6 +27,11 @@ the ``int`` the typehint requires (the raw model data keeps the provided ``42.0`
 compared as the float the property holds, so ``{"type": "number", "const": 42}`` accepts ``42`` and generates a
 ``float`` typehint; a const of an ``integer`` property is compared as an int.
 
+A const which the other keywords of the property can never accept (``{"type": "string", "const": "ab", "minLength": 3}``,
+``{"type": "integer", "const": "a"}``) is rejected at generation time with a ``SchemaException``, e.g. ``Property 'example'
+in file ... can never be valid: its const "ab" violates 'minLength' 3``. See
+`values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
+
 Possible exceptions:
 
 * Value for 'example' must be 42, got 41
