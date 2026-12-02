@@ -112,28 +112,6 @@ class NumericLiteral
     }
 
     /**
-     * Whether $value is one of $literals, comparing numbers by their value
-     */
-    public static function contains(array $literals, mixed $value): bool
-    {
-        if (in_array($value, $literals, true)) {
-            return true;
-        }
-
-        if (!is_int($value) && !is_float($value)) {
-            return false;
-        }
-
-        foreach ($literals as $literal) {
-            if ((is_int($literal) || is_float($literal)) && $literal == $value) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * The numeric PHP types ('int', 'float') the type checks of $property admit, or null when the property has no
      * type check, so a value of any type reaches the following validators.
      *

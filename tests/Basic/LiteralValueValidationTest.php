@@ -160,6 +160,32 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * Compositions and array items are evaluated through their branch and item properties, combined like the keyword
+     * combines them: a value violating an allOf branch, matching no oneOf branch or failing the else branch selected by
+     * a failing if is reported. A branch which can't be evaluated (a `contains`, rendered from a template) leaves the
+     * value undecided, so an allOf, anyOf, oneOf, not, if or array item depending on it reports nothing. A value which
+     * is no list is no business of `items` (untypedItems): only the type check could reject it.
+     */
+    public function testCompositionsAndArrayItemsAreEvaluatedThroughTheirBranches(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $this->generateClassFromFile(
+            'EvaluatedCompositions.json',
+            (new GeneratorConfiguration())->setLogger($recordingLogger),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            [
+                ['"a"', 'allOfViolated', "'minLength' 2 in allOf branch #1"],
+                ['"a"', 'oneOfNoMatch', "'oneOf' (no branch matches)"],
+                ['1', 'elseViolated', "'minimum' 5 in the else branch"],
+            ],
+            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
+        );
+    }
+
+    /**
      * Without implicit null the type check of an optional property rejects null as well, so the null of its enum is
      * reported like the one of the required property.
      */

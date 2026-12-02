@@ -236,17 +236,12 @@ class PropertyValueEvaluator
 
     private function compile(string $expression): ?Closure
     {
-        set_error_handler(static function (int $severity, string $message, string $file, int $line): bool {
-            throw new ErrorException($message, 0, $severity, $file, $line);
-        });
-
         try {
-            // Static, so an expression using $this fails instead of reaching into this evaluator.
+            // Static, so an expression using $this fails instead of reaching into this evaluator. An expression which
+            // isn't valid PHP on its own throws a ParseError.
             return eval("return static function (\$value, array \$modelData) { return ($expression); };");
         } catch (Throwable) {
             return null;
-        } finally {
-            restore_error_handler();
         }
     }
 

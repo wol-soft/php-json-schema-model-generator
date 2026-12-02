@@ -133,7 +133,12 @@ This library generates PHP model classes from JSON Schema files. The process is 
 `SchemaProcessor` (`src/SchemaProcessor/SchemaProcessor.php`) orchestrates property parsing:
 - Uses `PropertyFactory` (`src/PropertyProcessor/PropertyFactory.php`) to create and configure each property
 - `PropertyFactory` resolves `$ref` references, delegates `object` types to `processSchema`, and for all other types constructs a `Property` directly and applies Draft modifiers
-- `ComposedValueProcessorFactory` handles `allOf`, `anyOf`, `oneOf`, `if/then/else`, `not`
+- The composition validator factories (`src/Model/Validator/Factory/Composition/`, `AllOf`/`AnyOf`/`OneOf`/`Not`/`If`
+  on top of `AbstractCompositionValidatorFactory`) build the branches of `allOf`, `anyOf`, `oneOf`, `not` and
+  `if/then/else` and their diagnostics. The type handling of a composition lives in services in
+  `Composition/Type/`: `BranchTypeInheritance` (passes the declared type down into untyped branches),
+  `BranchTypeConflictChecker` (generation-time type conflicts), `CompositionTypeTransfer` (derives the property type
+  from the branches) and the shared `DeclaredTypeNames` helpers
 - `SchemaDefinitionDictionary` tracks `$ref` definitions to avoid duplicate processing
 
 ### Draft System (`src/Draft/`)
@@ -149,15 +154,23 @@ The Draft system defines per-type modifier and validator registrations:
 
 ### Property Processors (`src/PropertyProcessor/`)
 
-- `ComposedValue/` — Processors for composition keywords (`allOf`, `anyOf`, `oneOf`, `if/then/else`, `not`)
+- `NumberRetyper` — the single place which retypes a `number` narrowed to `int` or `int | float` (by its
+  compositions or by a merge in `PropertyMerger`): removes the int-to-float cast, rebuilds the type check and the
+  range keywords for the int via the draft's `integer` modifiers, rebuilds enum/const comparisons and restores an
+  integer default
 - `Filter/` — Custom filter processing
 - `Decorator/` — Property decorators (ObjectInstantiation, PropertyTransfer, IntToFloatCast, etc.)
 
 ### Post Processors (`src/SchemaProcessor/PostProcessor/`)
 
 Post processors modify the `Schema` model after initial processing. They are split into:
-- **Internal (always applied):** `CompositionValidationPostProcessor`, `AdditionalPropertiesPostProcessor`, `PatternPropertiesPostProcessor`, `ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor`
-- **Optional (user-configured):** `BuilderClassPostProcessor`, `EnumPostProcessor`, `PopulatePostProcessor`, `SerializationPostProcessor`, `AdditionalPropertiesAccessorPostProcessor`, `PatternPropertiesAccessorPostProcessor`
+- **Internal (always applied):** `LiteralValueValidationPostProcessor` (runs first: validates `enum`/`const`/`default`
+  values against their property with `PropertyValueEvaluator`, which executes the property's own generated checks),
+  `CompositionValidationPostProcessor`, `UnevaluatedPropertiesPostProcessor`, `AdditionalPropertiesPostProcessor`,
+  `PatternPropertiesPostProcessor`, `ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor`,
+  `CompositionRequiredPromotionPostProcessor`, `TransformingFilterOutputTypePostProcessor` (`SerializationPostProcessor`
+  is added when serialization is enabled)
+- **Optional (user-configured):** `BuilderClassPostProcessor`, `EnumPostProcessor`, `PopulatePostProcessor`, `AdditionalPropertiesAccessorPostProcessor`, `PatternPropertiesAccessorPostProcessor`, `UnevaluatedPropertiesAccessorPostProcessor`
 
 ### Templates
 
@@ -254,9 +267,9 @@ exception message:
   pass today only because `"int"` is a text-prefix of `"integer"` and the assertion uses substring
   containment — that's a latent bug in the test, not a sign the abbreviated form is correct; fix
   the test to the full `gettype()` word instead of copying the abbreviation forward.
-- **Enum/const values** render through `PHPModelGenerator\Exception\ValueFormatter::format()`
+- **Enum/const values** render through `PHPModelGenerator\Exception\MessageFormatter::format()`
   (json_encode-based, `var_export` fallback for non-encodable values) — never hand-roll formatting
-  for a provided/expected/allowed value; add a case to `ValueFormatter` if a new value shape needs
+  for a provided/expected/allowed value; add a case to `MessageFormatter` if a new value shape needs
   special handling.
 - **Watch for message-prefix collisions with unrelated exceptions.** More than one
   generation-time `SchemaException` in this repo's `src/` builds a message that shares an exact

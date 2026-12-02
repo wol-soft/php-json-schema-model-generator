@@ -23,14 +23,6 @@ class NumericLiteralNormalizationDecorator implements PropertyDecoratorInterface
     {}
 
     /**
-     * @return array<int|float>
-     */
-    public function getLiterals(): array
-    {
-        return $this->literals;
-    }
-
-    /**
      * @inheritdoc
      */
     public function decorate(string $input, PropertyInterface $property, bool $nestedProperty): string
