@@ -216,7 +216,7 @@ class FilterValidator extends PropertyTemplateValidator
      *
      * Type source: only an explicit 'type' key in the schema JSON is used for the check,
      * not $property->getType() — the resolved type may be widened by composition modifiers
-     * (allOf, anyOf, oneOf) via deferred transferPropertyType callbacks, making it unreliable
+     * (allOf, anyOf, oneOf) via deferred CompositionTypeTransfer callbacks, making it unreliable
      * at FilterValidator construction time. When no direct 'type' is declared, the effective
      * input type space would require full composition branch analysis to determine; the
      * filter's runtime type guard handles non-matching types, so the static check is skipped.
@@ -239,7 +239,7 @@ class FilterValidator extends PropertyTemplateValidator
         } else {
             // Prefer the schema-declared type for the overlap check rather than $property->getType():
             // composition modifiers widen the resolved type with branch types via deferred
-            // transferPropertyType callbacks — reading getType() here may return a wider type than
+            // CompositionTypeTransfer callbacks — reading getType() here may return a wider type than
             // the schema-declared input type, producing false-positive compatibility results.
             $schemaJson  = $property->getJsonSchema()->getJson();
             $schemaType  = $schemaJson['type'] ?? null;

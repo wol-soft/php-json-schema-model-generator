@@ -14,11 +14,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInte
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
 use PHPModelGenerator\Utils\ResolvableInterface;
 
-/**
- * Interface PropertyInterface
- *
- * @package PHPModelGenerator\Model
- */
 interface PropertyInterface extends ResolvableInterface
 {
     public function getName(): string;
@@ -180,7 +175,7 @@ interface PropertyInterface extends ResolvableInterface
      * object-ness, while an asserting branch (an explicit `type: object` schema, or a
      * composition that asserts object-ness) carries both a nested schema and a non-null,
      * object-only type. Consumers that need the "definitively an object" guarantee - e.g.
-     * assertNoObjectScalarTypeConflict() in AbstractCompositionValidatorFactory - must check
+     * assertNoObjectScalarTypeConflict() in BranchTypeConflictChecker - must check
      * both signals together, not `getNestedSchema() !== null` alone.
      *
      * @return PropertyInterface

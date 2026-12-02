@@ -244,7 +244,7 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
             // Same reasoning as for allOf: boolean schemas carry no type-space keywords; checker skips.
             'root-level if with boolean false constraint on filtered subproperty' =>
                 ['FilterCompositionRootIfBooleanConstraint.json'],
-            // allOf branch sets the parent type to string via synchronous transferPropertyType.
+            // allOf branch sets the parent type to string via synchronous CompositionTypeTransfer.
             // if/then/else branches have no type keyword so getBranchTypeNames returns null —
             // they cannot conflict with the parent type and the schema is accepted without error.
             'allOf-derived parent type with if\/then\/else untyped branches' =>

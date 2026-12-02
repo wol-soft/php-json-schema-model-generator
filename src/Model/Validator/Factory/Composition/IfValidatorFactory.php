@@ -13,8 +13,11 @@ use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Filter\CompositionCompatibilityChecker;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\ArrayItemFilterScope;
@@ -66,12 +69,8 @@ class IfValidatorFactory
         // that sub-schemas that inherit 'object' are correctly recognised as object-typed.
         // Object-typed sub-schemas create nested schemas whose properties are processed
         // independently and are not subject to ComposedItem $value reset.
-        [$propertySchema] = $this->inheritPropertyType(
-            $schemaProcessor,
-            $schema,
-            $property,
-            $propertySchema->withJson($json),
-        );
+        [$propertySchema] = (new BranchTypeInheritance($schemaProcessor, $schema, $this->key))
+            ->inherit($propertySchema->withJson($json));
         $json = $propertySchema->getJson();
 
         // Check for filter keywords in if/then/else sub-schemas after type inheritance.
@@ -172,12 +171,8 @@ class IfValidatorFactory
                 $property,
             ): void {
                 if (++$resolvedConditionalSchemas === count($conditionalSchemas)) {
-                    self::retypeNumberPropertyForIntegerSchemas(
-                        $schemaProcessor,
-                        $schema,
-                        $property,
-                        $conditionalSchemas,
-                    );
+                    (new NumberRetyper($schemaProcessor, $schema))
+                        ->retypeForIntegerSchemas($property, $conditionalSchemas);
                 }
             });
         }
@@ -424,7 +419,7 @@ class IfValidatorFactory
             }
 
             // No parent type: widen to the union of then and else types (anyOf-like semantics).
-            $this->transferPropertyType($property, [$thenProperty, $elseProperty], false);
+            (new CompositionTypeTransfer())->transfer($property, [$thenProperty, $elseProperty], false);
         };
 
         $thenProperty->onResolve($onBothResolved);

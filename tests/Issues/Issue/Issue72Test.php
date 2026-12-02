@@ -1208,7 +1208,7 @@ class Issue72Test extends AbstractIssueTestCase
      * What this test adds is the other half: an explicit `"type": "object"` on the root
      * short-circuits the representability check to ObjectAsserting regardless of what its branches
      * declare (the explicit type is the assertion), so the vacuous branch - which
-     * inheritPropertyType() deliberately never injects a type into, unlike a `{}` branch - still
+     * BranchTypeInheritance deliberately never injects a type into, unlike a `{}` branch - still
      * reaches transferComposedPropertiesToSchema()'s "neither a nested schema nor an explicit type"
      * handling. It contributes no properties and does not throw, but is not deduplicated during
      * validation: a value matching the object branch also vacuously matches the `true` branch, so

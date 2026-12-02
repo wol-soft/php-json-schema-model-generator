@@ -19,9 +19,9 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
-use PHPModelGenerator\Model\Validator\Factory\Composition\AbstractCompositionValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\ModelGenerator;
@@ -115,7 +115,7 @@ class EnumPostProcessor extends PostProcessor
                     $this->processProperty($branch, $schema, $generatorConfiguration);
                 }
 
-                AbstractCompositionValidatorFactory::transferPropertyType(
+                (new CompositionTypeTransfer())->transfer(
                     $property,
                     $validator->getComposedProperties(),
                     $validator->getCompositionProcessor() === AllOfValidatorFactory::class,

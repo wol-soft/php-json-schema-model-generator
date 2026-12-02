@@ -10,6 +10,10 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeConflictChecker;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -38,12 +42,8 @@ class AllOfValidatorFactory
         }
 
         $this->warnIfEmpty($schemaProcessor, $property, $propertySchema);
-        [$propertySchema, $injectedTypeBranchIndices] = $this->inheritPropertyType(
-            $schemaProcessor,
-            $schema,
-            $property,
-            $propertySchema,
-        );
+        $branchTypeInheritance = new BranchTypeInheritance($schemaProcessor, $schema, $this->key);
+        [$propertySchema, $injectedTypeBranchIndices] = $branchTypeInheritance->inherit($propertySchema);
         $this->checkForFilterInBranches($property, $propertySchema);
 
         $wrappedSchema = $propertySchema->withJson([
@@ -75,19 +75,11 @@ class AllOfValidatorFactory
                     $schema,
                 ): void {
                     if (++$resolvedCompositions === count($compositionProperties)) {
-                        self::assertBranchTypesAreSatisfiable(
-                            $schemaProcessor->getGeneratorConfiguration(),
-                            $property,
-                            $compositionProperties,
-                            $this->key,
-                        );
-                        self::transferPropertyType($property, $compositionProperties, true);
-                        self::retypeNumberPropertiesForNarrowedType(
-                            $schemaProcessor,
-                            $schema,
-                            $property,
-                            $compositionProperties,
-                        );
+                        (new BranchTypeConflictChecker($schemaProcessor->getGeneratorConfiguration()))
+                            ->assertSatisfiable($property, $compositionProperties, $this->key);
+                        (new CompositionTypeTransfer())->transfer($property, $compositionProperties, true);
+                        (new NumberRetyper($schemaProcessor, $schema))
+                            ->retypeForNarrowedType($property, $compositionProperties);
 
                         $mergedProperty = !($property instanceof BaseProperty)
                             ? $schemaProcessor->createMergedProperty(
