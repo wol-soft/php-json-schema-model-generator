@@ -1,7 +1,7 @@
 Numeric types
 =============
 
-Used for properties containing numeric values. Properties with the type `integer` are converted to the PHP type `int`, Properties with the type `number` to the type `float` (even if an integral number is provided).
+Used for properties containing numeric values. Properties with the type `integer` are converted to the PHP type `int`, Properties with the type `number` to the type `float` (even if an integral number is provided). JSON Schema treats integers and numbers differently from PHP, see `Integers and numbers`_ below.
 
 .. code-block:: json
 
@@ -31,8 +31,8 @@ Generated interface:
 
 Possible exceptions:
 
-* Invalid type for 'example': requires 'int', got '__TYPE__'
-* Invalid type for 'example': requires 'double', got '__TYPE__'
+* Invalid type for 'example1': requires 'int', got '__TYPE__'
+* Invalid type for 'example2': requires 'float', got '__TYPE__'
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Generic\\InvalidTypeException* which provides the following methods to get further error details:
 
@@ -46,6 +46,100 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\Generic\\InvalidTy
     public function getProvidedValue()
     // get the JSON pointer to the schema keyword that rejected the value
     public function getJsonPointer(): JsonPointer
+
+Integers and numbers
+--------------------
+
+JSON Schema knows only one kind of number: ``1`` and ``1.0`` are the same value, every integer is a ``number``, and
+a number without a fractional part is an ``integer``. PHP distinguishes ``int`` and ``float``, and so does the decoded
+JSON input (``json_decode('1')`` is an ``int``, ``json_decode('1.0')`` a ``float``). The generator bridges the two as
+follows.
+
+**Property types**
+
+.. list-table::
+    :header-rows: 1
+
+    * - Schema
+      - PHP type
+      - Provided ``1`` / ``1.0`` / ``1.5``
+    * - ``{"type": "integer"}``
+      - ``int``
+      - ``1`` / rejected / rejected
+    * - ``{"type": "number"}``
+      - ``float``
+      - ``1.0`` (the int is cast to float) / ``1.0`` / ``1.5``
+    * - ``{"type": ["integer", "number"]}``
+      - ``int | float``
+      - ``1`` / ``1.0`` / ``1.5`` (stored as provided)
+
+.. note::
+
+    An ``integer`` property currently rejects a float without a fractional part (``1.0``), which JSON Schema counts
+    as an integer.
+
+The raw model data always keeps the provided value; the cast of a ``number`` only applies to the value the model
+holds.
+
+**Compositions narrowing a number**
+
+A ``number`` whose composition only admits integers becomes an ``int`` property: ``{"type": "number", "allOf":
+[{"type": "integer"}]}`` generates an ``int`` getter, and ``minimum``, ``maximum``, ``exclusiveMinimum``,
+``exclusiveMaximum`` and ``multipleOf`` keep validating the int. A ``number`` with an ``integer`` and a ``number``
+``anyOf`` / ``oneOf`` branch, or with an ``if`` / ``then`` / ``else`` / ``not`` schema declaring ``integer``, becomes
+``int | float`` and casts nothing, so an int is stored as an int and a float as a float. Details:
+`Declared type and branch types <../combinedSchemas/crossTypedComposition.html#declared-type-and-branch-types>`__.
+
+**Enum and const values**
+
+The values of an ``enum`` or a ``const`` are compared by their number value, not by their PHP type:
+
+* A property with a single numeric type compares the type it holds: a ``number`` compares floats
+  (``{"type": "number", "enum": [1, 2.5]}`` accepts ``1`` and stores ``1.0``; ``{"type": "number", "const": 5}`` is
+  typed ``float``), an ``integer`` compares ints (``{"type": "integer", "enum": [1.0, 2]}`` accepts ``1``).
+* A property without a single numeric type (untyped, ``["integer", "number"]``, a ``number`` typed ``int | float``
+  by a composition) stores the enum / const value the provided number equals, so the value always matches the type
+  hint derived from the values: ``{"const": 5}`` is typed ``int`` and stores ``5`` for the input ``5.0``,
+  ``{"enum": [1.0, "a"]}`` is typed ``float | string`` and stores ``1.0`` for the input ``1``. The setter replaces
+  the value the same way.
+
+.. list-table:: Enum values and the stored value of the provided ``1``
+    :header-rows: 1
+
+    * - Enum
+      - ``integer``
+      - ``number``
+      - ``["integer", "number"]``
+      - untyped
+    * - ``[1, 2]``
+      - ``1`` (``int``)
+      - ``1.0`` (``float``)
+      - ``1`` (``int | float``)
+      - ``1`` (``int``)
+    * - ``[1.0, 2.0]``
+      - ``1`` (``int``)
+      - ``1.0`` (``float``)
+      - ``1.0`` (``int | float``)
+      - ``1.0`` (``float``)
+    * - ``[1, 2.5]``
+      - ``1`` (``int``)
+      - ``1.0`` (``float``)
+      - ``1`` (``int | float``)
+      - ``1`` (``int | float``)
+    * - ``[1.5, 2.5]``
+      - rejected at generation time
+      - rejected (``1.5`` accepted)
+      - rejected (``1.5`` accepted)
+      - rejected (``1.5`` accepted)
+
+An enum or a const whose values the property can never accept, e.g. ``{"type": "integer", "const": 5.5}`` or
+``{"type": "integer", "enum": [1.5, 2.5]}``, is rejected at generation time, see
+`values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
+
+**Default values**
+
+An integer ``default`` of a ``number`` is cast to float like a provided value (``{"type": "number", "default": 5}``
+holds ``5.0``). A ``number`` typed ``int`` or ``int | float`` by a composition keeps the int.
 
 Range validation
 -----------------

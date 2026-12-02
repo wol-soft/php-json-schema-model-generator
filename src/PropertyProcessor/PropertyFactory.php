@@ -32,6 +32,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
@@ -1263,6 +1264,8 @@ class PropertyFactory
             || isset($json['allOf'])
             || isset($json['if']);
 
+        $holdsIntOrFloat = in_array('integer', $types, true) && in_array('number', $types, true);
+
         foreach ($types as $type) {
             $this->checkType($type, $schema);
 
@@ -1298,6 +1301,7 @@ class PropertyFactory
                 $totalSubCount,
                 $type,
                 $hasSchemaLevelComposition,
+                $holdsIntOrFloat,
                 &$collectedTypes,
                 &$typeHints,
                 &$resolvedSubCount,
@@ -1324,6 +1328,17 @@ class PropertyFactory
                     $subProperty->filterDecorators(
                         static fn(PropertyDecoratorInterface $decorator): bool =>
                             !($decorator instanceof ObjectInstantiationDecorator),
+                    );
+                }
+
+                if ($type === 'number' && $holdsIntOrFloat) {
+                    // Next to `integer` the property holds int | float, so an int stays an int, like a `number`
+                    // retyped to int | float by its compositions. Keeping the cast of the number variant was rejected:
+                    // it stored 1.0 for the input 1 behind an int | float type hint. The range keywords of both
+                    // variants are guarded by their type, so each applies to its own kind of number.
+                    $subProperty->filterDecorators(
+                        static fn(PropertyDecoratorInterface $decorator): bool =>
+                            !($decorator instanceof IntToFloatCastDecorator),
                     );
                 }
 

@@ -10,12 +10,12 @@ use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use PHPModelGenerator\Exception\ValidationException;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
 #[ApplicableDrafts]
 class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -439,5 +439,36 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         );
 
         new $className(['property' => 'ab']);
+    }
+
+    /**
+     * A property declaring both `integer` and `number` accepts an int and a float and stores each as provided, like a
+     * `number` typed int | float by an integer and a number anyOf branch. Casting an int to float (as a plain
+     * `number` does) was rejected: the getter is typed int | float, and the same input was stored as 1.0 here but as 1
+     * for the equivalent composition. The range keywords of both types keep applying: minimum rejects the int 1 and
+     * the float 1.5.
+     */
+    public function testIntegerAndNumberTypesStoreTheProvidedNumericType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'IntegerOrNumberProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
+        );
+
+        $this->assertSame(3, (new $className(['value' => 3]))->getValue());
+        $this->assertSame(2.5, (new $className(['value' => 2.5]))->getValue());
+        $this->assertSame(3.0, (new $className(['value' => 3.0]))->getValue());
+        $this->assertSame(1, (new $className(['nullableValue' => 1]))->getNullableValue());
+        $this->assertNull((new $className(['nullableValue' => null]))->getNullableValue());
+        $this->assertSame(4, (new $className([]))->setValue(4)->getValue());
+
+        foreach ([1, 1.5] as $tooSmallValue) {
+            try {
+                new $className(['value' => $tooSmallValue]);
+                $this->fail('Expected a ValidationException for ' . var_export($tooSmallValue, true));
+            } catch (ValidationException $exception) {
+                $this->assertSame("Value for 'value' must not be smaller than 2", $exception->getMessage());
+            }
+        }
     }
 }
