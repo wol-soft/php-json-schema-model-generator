@@ -29,20 +29,21 @@ class NumericLiteralNormalizationDecorator implements PropertyDecoratorInterface
     {
         $arms = array_map(
             static fn(int | float $literal): string => sprintf(
-                '(%s) == %s => %s',
-                $input,
-                var_export($literal, true),
+                '$value == %1$s => %1$s',
                 var_export($literal, true),
             ),
             $this->literals,
         );
 
-        // Parenthesized as a whole: a further decorator wraps this expression, and an unparenthesized nested
-        // ternary is a parse error.
+        // The input is evaluated once and bound to the parameter of an immediately invoked function. Repeating the
+        // input in the type check and in every arm was rejected: an input which builds a nested object built it once
+        // per occurrence, and reported an invalid one as often. Parenthesized as a whole, as a further decorator wraps
+        // this expression.
         return sprintf(
-            '((is_int(%1$s) || is_float(%1$s)) ? match (true) { %2$s, default => (%1$s) } : (%1$s))',
-            $input,
+            '((static fn(mixed $value): mixed => (is_int($value) || is_float($value))'
+                . ' ? match (true) { %s, default => $value } : $value)(%s))',
             implode(', ', $arms),
+            $input,
         );
     }
 }
