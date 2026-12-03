@@ -15,7 +15,9 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\RequiredPropertyValidator;
+use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
@@ -94,8 +96,11 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
 
         foreach ($compositionProperties as $compositionProperty) {
             $compositionProperty->onResolve(
-                static fn() => (new NumberRetyper($schemaProcessor, $schema))
-                    ->retypeForIntegerSchemas($property, $compositionProperties),
+                static fn() => (new NumberRetyper($schemaProcessor, $schema))->retypeForIntegerSchemas(
+                    $property,
+                    $compositionProperties,
+                    self::acceptsEveryInteger($compositionProperty),
+                ),
             );
         }
 
@@ -203,5 +208,21 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
             ))->withJsonPointer($propertySchema->getPointer() . '/not'),
             100,
         );
+    }
+
+    /**
+     * Whether the negated schema accepts every int: it validates nothing but a type which admits an int (e.g.
+     * `{"type": "integer"}`), so the `not` rejects every int and the property never holds one. A schema with any
+     * other validator (e.g. a `minimum`) may reject an int, which the `not` then accepts.
+     */
+    private static function acceptsEveryInteger(PropertyInterface $negatedSchema): bool
+    {
+        $validators = $negatedSchema->getOrderedValidators();
+
+        return $validators !== [] && array_filter(
+            $validators,
+            static fn(PropertyValidatorInterface $validator): bool => !$validator instanceof TypeCheckInterface
+                || !in_array('int', $validator->getTypes(), true),
+        ) === [];
     }
 }

@@ -210,7 +210,9 @@ The check follows these rules:
 * The same applies to a ``number`` property whose ``if``, ``then``, ``else`` or ``not`` schema declares
   ``"type": "integer"``: the property is typed ``int | float`` and the ``int`` reaches the schema uncast.
   ``{"type": "number", "if": {"minimum": 0}, "then": {"type": "integer"}}`` accepts ``5`` (stored as an ``int``)
-  and ``-1.5``, and rejects ``5.5``. A schema which only inherits ``number`` keeps the ``float`` property.
+  and ``-1.5``, and rejects ``5.5``. A schema which only inherits ``number`` keeps the ``float`` property. A ``not``
+  whose schema accepts every ``int`` (``{"type": "number", "not": {"type": "integer"}}``) rejects every ``int``, so
+  its getter returns a ``float`` only, while its setter still accepts an ``int`` (which the ``not`` rejects).
 * ``null`` is a type like any other: a declared ``string`` and a ``null`` branch do not overlap. With
   `implicit null <../gettingStarted.html#implicit-null>`__ enabled an optional property additionally accepts
   ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened, and a branch

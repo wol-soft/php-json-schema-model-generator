@@ -175,13 +175,20 @@ class NumberRetyper
      * changes every integer property, and an int property would then have to store the float as
      * an int.
      *
+     * A `not` whose schema accepts every int rejects every int, so the property hands out a float
+     * only: the output type leaves the int out, while the input type keeps it, so an int reaches the
+     * `not` and is rejected. Typing the input float as well was rejected: a caller without strict
+     * types would pass 5 to the setter as 5.0, which the `not` accepts.
+     *
      * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param bool $integersRejected whether the schemas reject every int (a `not` of a schema accepting every int)
      *
      * @throws SchemaException
      */
     public function retypeForIntegerSchemas(
         PropertyInterface $property,
         array $compositionProperties,
+        bool $integersRejected = false,
     ): void {
         $declaredTypeNames = DeclaredTypeNames::ofProperty($property) ?? [];
         $type = $property->getType();
@@ -205,10 +212,15 @@ class NumberRetyper
             return;
         }
 
-        $typeNames = array_merge(['int'], $type->getNames());
+        $typeNames = array_values(array_unique(array_merge(['int'], $type->getNames())));
         $property->setType(
             new PropertyType($typeNames, $type->isNullable()),
-            new PropertyType($typeNames, $type->isNullable()),
+            new PropertyType(
+                $integersRejected
+                    ? array_values(array_diff($typeNames, ['int']))
+                    : $typeNames,
+                $type->isNullable(),
+            ),
         );
 
         $this->retypeForNarrowedType($property, $compositionProperties);

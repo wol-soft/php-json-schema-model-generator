@@ -1434,6 +1434,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
      * next to an anyOf which narrows to int | float itself (anyOfAndNotInteger). The range keywords
      * of the property apply to an int as well. A conditional which only inherits the number type
      * (plainConditional) keeps the float property.
+     *
+     * A `not` whose schema accepts every int (notInteger, anyOfAndNotInteger) rejects every int, so
+     * the getter returns a float only, while the setter keeps accepting an int: typing the setter
+     * float was rejected, a caller without strict types would pass 5 as 5.0, which the `not` lets
+     * through. A `not` whose schema rejects some ints (notRangedInteger: below the minimum) keeps
+     * the int | float getter.
      */
     public function testNumberPropertyWithIntegerConditionalOrNotIsTypedIntOrFloat(): void
     {
@@ -1452,12 +1458,22 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         foreach ($intOrFloatGetters as $getter) {
             $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
         }
-        // Only int and float: whether the getter of a property with a `not` is nullable is
-        // pinned by ComposedNotTest::testNotProvidedOptionalTypedPropertyWithNotIsValid.
-        foreach (['getNotInteger', 'getAnyOfAndNotInteger'] as $getter) {
+        // Without null: whether the getter of a property with a `not` is nullable is pinned by
+        // ComposedNotTest::testNotProvidedOptionalTypedPropertyWithNotIsValid.
+        $notGetterTypes = [
+            'NotInteger' => ['float'],
+            'AnyOfAndNotInteger' => ['float'],
+            'NotRangedInteger' => ['int', 'float'],
+        ];
+
+        foreach ($notGetterTypes as $name => $getterTypes) {
+            $this->assertEqualsCanonicalizing(
+                $getterTypes,
+                array_values(array_diff($this->getReturnTypeNames($className, "get$name"), ['null'])),
+            );
             $this->assertEqualsCanonicalizing(
                 ['int', 'float'],
-                array_values(array_diff($this->getReturnTypeNames($className, $getter), ['null'])),
+                array_values(array_diff($this->getParameterTypeNames($className, "set$name"), ['null'])),
             );
         }
         $this->assertEqualsCanonicalizing(
@@ -1466,7 +1482,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         );
 
         // The properties with a `not` are always provided: a `not` marks its property as required.
-        $requiredInput = ['notInteger' => 5.5, 'anyOfAndNotInteger' => 5.5];
+        $requiredInput = ['notInteger' => 5.5, 'anyOfAndNotInteger' => 5.5, 'notRangedInteger' => 5.5];
 
         $object = new $className([
             ...$requiredInput,
@@ -1487,6 +1503,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(5, $object->getMultiTypeThenInteger());
         $this->assertSame(5.5, $object->getNotInteger());
         $this->assertSame(5.5, $object->getAnyOfAndNotInteger());
+        $this->assertSame(5.5, $object->getNotRangedInteger());
+        $this->assertSame(3, (new $className([...$requiredInput, 'notRangedInteger' => 3]))->getNotRangedInteger());
         $this->assertSame(5.0, $object->getPlainConditional());
 
         $object = new $className([
@@ -1543,6 +1561,14 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 ['notInteger' => 5],
                 <<<ERROR
                 Invalid value for 'notInteger' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                ERROR,
+            ],
+            [
+                ['notRangedInteger' => 5],
+                <<<ERROR
+                Invalid value for 'notRangedInteger' declined by composition constraint
                   Requires to match none composition element but matched 1 element
                   - Composition element #1: Valid
                 ERROR,

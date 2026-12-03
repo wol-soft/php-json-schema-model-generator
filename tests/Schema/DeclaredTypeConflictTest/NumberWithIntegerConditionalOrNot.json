@@ -26,6 +26,13 @@
         "type": "integer"
       }
     },
+    "notRangedInteger": {
+      "type": "number",
+      "not": {
+        "type": "integer",
+        "minimum": 5
+      }
+    },
     "plainConditional": {
       "type": "number",
       "if": {
