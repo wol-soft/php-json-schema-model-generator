@@ -336,19 +336,47 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A branch type which overlaps the declared type is not a conflict: integer is a subtype of
-     * number in both directions, a multi-type declaration overlaps a branch naming one of its
-     * types, and untyped / `true` branches impose no type constraint. A number property narrowed
-     * to int by an integer branch checks for an int and no longer casts int input to float:
-     * floats and strings are rejected by the property itself with the narrowed type.
+     * An allOf branch narrows the declared type of the property to the overlap:
+     *
+     * - A branch type which overlaps the declared type is not a conflict: integer is a subtype of number in both
+     *   directions, a multi-type declaration overlaps a branch naming one of its types, and untyped / `true` branches
+     *   impose no type constraint. A number property narrowed to int by an integer branch checks for an int and no
+     *   longer casts int input to float: floats and strings are rejected by the property itself with the narrowed
+     *   type (narrowedToInteger, keptInteger, keptString, untypedBranch).
+     * - A branch which allows null next to the declared type doesn't make a required property nullable: the
+     *   property's own type check rejects null, so the getter returns `string` (requiredProperty). Taking the null of
+     *   the branches into the type hint regardless of the declared type was rejected: it typed the getter `?string`
+     *   for a value which is never null. An optional property stays nullable, as it is null whenever it is absent
+     *   (optionalProperty).
+     * - Narrowing a `number` to `int` retypes it to `integer`, so its keywords keep applying to the int value: the
+     *   number type registers the range keywords behind an `is_float` guard, which never holds once the int-to-float
+     *   cast is gone, and they are rebuilt for the integer type. This holds for the property itself
+     *   (narrowedProperty), for a number branch of an integer property (narrowedBranch), and for the number of a
+     *   multi-type declaration (nullableNumber, numberOrString): its int-to-float cast is dropped as well (otherwise 42
+     *   reaches the integer branch as 42.0 and is rejected), and its type check accepts an int instead of a float next
+     *   to the other declared types. A multi-type branch of an integer property is retyped the same way
+     *   (multiTypeBranch).
+     * - A `$ref` branch narrowed to int is retyped on a copy of the referenced definition: in the drafts which ignore
+     *   the siblings of a `$ref`, the branch is the property of the definition itself, which every other reference to
+     *   the definition shares. Retyping it in place turned the plain references (plain, plainMultiType) and the
+     *   branches of other compositions (otherComposition) into int properties which rejected 4.5. A reference to a
+     *   reference (narrowedAlias, plainAlias) is copied down to the definition at the end of the chain.
+     * - A `$ref` branch to a number definition with a keyword, under a number property, inherits the declared type as
+     *   a sibling of the reference. In the drafts which apply the siblings of a `$ref` the merge of the sibling with
+     *   the definition ran the number modifiers twice, and the int-to-float cast was rendered nested into itself: the
+     *   generated class didn't even parse (property). A `type` the author writes next to the reference
+     *   (referenceWithType) took the same path.
      */
-    public function testPropertyLevelAllOfBranchTypeOverlappingPropertyTypeIsAccepted(): void
+    public function testPropertyLevelAllOfBranchNarrowsTheDeclaredType(): void
     {
         $className = $this->generateClassFromFile(
-            'PropertyLevelAllOfBranchTypeNarrowsPropertyType.json',
+            'PropertyLevelAllOfNarrowing.json',
             (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
         );
 
+        $requiredInput = ['requiredProperty' => 'text'];
+
+        // Branch types overlapping the declared type.
         $this->assertEqualsCanonicalizing(
             ['int', 'null'],
             $this->getReturnTypeNames($className, 'getNarrowedToInteger'),
@@ -359,6 +387,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         );
 
         $object = new $className([
+            ...$requiredInput,
             'narrowedToInteger' => 42,
             'keptInteger' => 7,
             'keptString' => 'text',
@@ -370,84 +399,17 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('text', $object->getKeptString());
         $this->assertSame('ab', $object->getUntypedBranch());
 
-        foreach ([[4.5, 'double'], ['text', 'string']] as [$invalidValue, $providedType]) {
-            $this->assertInstantiationFailsWithMessage(
-                $className,
-                ['narrowedToInteger' => $invalidValue],
-                ValidationException::class,
-                "Invalid type for 'narrowedToInteger': requires 'int', got '$providedType'",
-            );
-        }
-    }
-
-    /**
-     * An allOf branch which allows null next to the declared type doesn't make a required property
-     * nullable: the property's own type check rejects null, so the getter returns `string`. Taking
-     * the null of the branches into the type hint regardless of the declared type was rejected:
-     * it typed the getter `?string` for a value which is never null. An optional property stays
-     * nullable, as it is null whenever it is absent.
-     */
-    public function testPropertyLevelAllOfNullableBranchKeepsRequiredPropertyNonNullable(): void
-    {
-        $className = $this->generateClassFromFile('PropertyLevelAllOfNullableBranch.json');
-
+        // Nullable branches.
         $this->assertEqualsCanonicalizing(['string'], $this->getReturnTypeNames($className, 'getRequiredProperty'));
         $this->assertEqualsCanonicalizing(
             ['string', 'null'],
             $this->getReturnTypeNames($className, 'getOptionalProperty'),
         );
-        $this->assertSame('text', (new $className(['requiredProperty' => 'text']))->getRequiredProperty());
-    }
+        $this->assertSame('text', $object->getRequiredProperty());
 
-    /**
-     * Implicit null widens the declared type of a property it applies to (optional property with
-     * implicit null enabled): the property's own type check accepts null, so a `null` branch
-     * can be satisfied and the schema is not a contradiction.
-     */
-    public function testPropertyLevelAllOfNullBranchWithImplicitNullOnOptionalPropertyIsAccepted(): void
-    {
-        $className = $this->generateClassFromFile(
-            'PropertyLevelAllOfNullBranchOptionalProperty.json',
-            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
-            implicitNull: true,
-        );
-
-        $this->assertNull((new $className([]))->getProperty());
-        $this->assertNull((new $className(['property' => null]))->getProperty());
-
-        // Only null satisfies both the declared string and the null branch.
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['property' => 'text'],
-            ValidationException::class,
-            <<<ERROR
-            Invalid value for 'property' declined by composition constraint
-              Requires to match all composition elements but matched 0 elements
-              - Composition element #1: Failed
-                * Invalid type for 'property': requires 'null', got 'string'
-            ERROR,
-        );
-    }
-
-    /**
-     * Narrowing a `number` to `int` retypes it to `integer`, so its keywords keep applying to the
-     * int value: the number type registers the range keywords behind an `is_float` guard, which
-     * never holds once the int-to-float cast is gone, and they are rebuilt for the integer type.
-     * This holds for the property itself (narrowedProperty), for a number branch of an integer
-     * property (narrowedBranch), and for the number of a multi-type declaration (nullableNumber,
-     * numberOrString): its int-to-float cast is dropped as well (otherwise 42 reaches the integer
-     * branch as 42.0 and is rejected), and its type check accepts an int instead of a float next
-     * to the other declared types. A multi-type branch of an integer property is retyped the same
-     * way (multiTypeBranch).
-     */
-    public function testPropertyLevelAllOfNumberNarrowedToIntegerKeepsItsConstraints(): void
-    {
-        $className = $this->generateClassFromFile(
-            'PropertyLevelAllOfNumberNarrowedToInteger.json',
-            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
-        );
-
+        // A number narrowed to integer.
         $object = new $className([
+            ...$requiredInput,
             'narrowedProperty' => 12,
             'narrowedBranch' => 15,
             'nullableNumber' => 42,
@@ -458,7 +420,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ]);
         // An integer default stays the int the schema declares (it was rendered as the float 5.0,
         // which the int check of the narrowed property rejected).
-        $this->assertSame(5, (new $className([]))->getNarrowedWithDefault());
+        $this->assertSame(5, (new $className($requiredInput))->getNarrowedWithDefault());
         $this->assertSame(12, $object->getNarrowedProperty());
         $this->assertSame(15, $object->getNarrowedBranch());
         $this->assertSame(42, $object->getNullableNumber());
@@ -466,7 +428,30 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(3, $object->getFractionalMultipleOfProperty());
         $this->assertSame(-6, $object->getFractionalMultipleOfBranch());
         $this->assertSame(15, $object->getMultiTypeBranch());
-        $this->assertNull((new $className(['nullableNumber' => null]))->getNullableNumber());
+        $this->assertNull((new $className([...$requiredInput, 'nullableNumber' => null]))->getNullableNumber());
+
+        // Reference branches.
+        $object = new $className([
+            ...$requiredInput,
+            'narrowed' => 3,
+            'narrowedMultiType' => 3,
+            'plain' => 4.5,
+            'plainMultiType' => 4.5,
+            'otherComposition' => 4.5,
+            'narrowedAlias' => 3,
+            'plainAlias' => 4.5,
+            'property' => 5,
+            'referenceWithType' => 5,
+        ]);
+        $this->assertSame(3, $object->getNarrowedMultiType());
+        $this->assertSame(3, $object->getNarrowed());
+        $this->assertSame(4.5, $object->getPlain());
+        $this->assertSame(4.5, $object->getPlainMultiType());
+        $this->assertSame(4.5, $object->getOtherComposition());
+        $this->assertSame(3, $object->getNarrowedAlias());
+        $this->assertSame(4.5, $object->getPlainAlias());
+        $this->assertSame(5.0, $object->getProperty());
+        $this->assertSame(5.0, $object->getReferenceWithType());
 
         $invalidInputs = [
             [['narrowedProperty' => 4], "Value for 'narrowedProperty' must not be smaller than 10"],
@@ -526,12 +511,41 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                     * Invalid type for 'numberOrString': requires 'int', got 'string'
                 ERROR,
             ],
+            [
+                ['property' => 0.5],
+                <<<ERROR
+                Invalid value for 'property' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for 'property' must not be smaller than 1
+                ERROR,
+            ],
         ];
+
+        foreach ([[4.5, 'double'], ['text', 'string']] as [$invalidValue, $providedType]) {
+            $invalidInputs[] = [
+                ['narrowedToInteger' => $invalidValue],
+                "Invalid type for 'narrowedToInteger': requires 'int', got '$providedType'",
+            ];
+        }
+
+        // The narrowed reference branches keep the range keywords of the definition.
+        foreach (['narrowed', 'narrowedMultiType', 'narrowedAlias'] as $propertyName) {
+            $invalidInputs[] = [
+                [$propertyName => 0],
+                <<<ERROR
+                Invalid value for '$propertyName' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for '$propertyName' must not be smaller than 1
+                ERROR,
+            ];
+        }
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
             $this->assertInstantiationFailsWithMessage(
                 $className,
-                $input,
+                [...$requiredInput, ...$input],
                 ValidationException::class,
                 $expectedMessage,
             );
@@ -539,80 +553,31 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A `$ref` branch narrowed to int is retyped on a copy of the referenced definition: in the
-     * drafts which ignore the siblings of a `$ref`, the branch is the property of the definition
-     * itself, which every other reference to the definition shares. Retyping it in place turned
-     * the plain references (plain, plainMultiType) and the branches of other compositions
-     * (otherComposition) into int properties which rejected 4.5. A reference to a reference
-     * (narrowedAlias, plainAlias) is copied down to the definition at the end of the chain.
+     * Implicit null widens the declared type of a property it applies to (optional property with
+     * implicit null enabled): the property's own type check accepts null, so a `null` branch
+     * can be satisfied and the schema is not a contradiction.
      */
-    public function testPropertyLevelAllOfReferenceBranchIsNarrowedWithoutChangingTheDefinition(): void
+    public function testPropertyLevelAllOfNullBranchWithImplicitNullOnOptionalPropertyIsAccepted(): void
     {
         $className = $this->generateClassFromFile(
-            'PropertyLevelAllOfReferencedNumberNarrowedToInteger.json',
+            'PropertyLevelAllOfNullBranchOptionalProperty.json',
             (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
+            implicitNull: true,
         );
 
-        $object = new $className([
-            'narrowed' => 3,
-            'narrowedMultiType' => 3,
-            'plain' => 4.5,
-            'plainMultiType' => 4.5,
-            'otherComposition' => 4.5,
-            'narrowedAlias' => 3,
-            'plainAlias' => 4.5,
-        ]);
-        $this->assertSame(3, $object->getNarrowedMultiType());
-        $this->assertSame(3, $object->getNarrowed());
-        $this->assertSame(4.5, $object->getPlain());
-        $this->assertSame(4.5, $object->getPlainMultiType());
-        $this->assertSame(4.5, $object->getOtherComposition());
-        $this->assertSame(3, $object->getNarrowedAlias());
-        $this->assertSame(4.5, $object->getPlainAlias());
+        $this->assertNull((new $className([]))->getProperty());
+        $this->assertNull((new $className(['property' => null]))->getProperty());
 
-        // The narrowed branches keep the range keywords of the definition.
-        foreach (['narrowed', 'narrowedMultiType', 'narrowedAlias'] as $propertyName) {
-            $this->assertInstantiationFailsWithMessage(
-                $className,
-                [$propertyName => 0],
-                ValidationException::class,
-                <<<ERROR
-                Invalid value for '$propertyName' declined by composition constraint
-                  Requires to match all composition elements but matched 0 elements
-                  - Composition element #1: Failed
-                    * Value for '$propertyName' must not be smaller than 1
-                ERROR,
-            );
-        }
-    }
-
-    /**
-     * A `$ref` branch to a number definition with a keyword, under a number property, inherits the
-     * declared type as a sibling of the reference. In the drafts which apply the siblings of a
-     * `$ref` the merge of the sibling with the definition ran the number modifiers twice, and the
-     * int-to-float cast was rendered nested into itself: the generated class didn't even parse.
-     * A `type` the author writes next to the reference (referenceWithType) took the same path.
-     */
-    public function testPropertyLevelAllOfReferenceToNumberDefinitionCastsOnce(): void
-    {
-        $className = $this->generateClassFromFile(
-            'PropertyLevelAllOfReferenceToNumberDefinitionWithKeyword.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
-        );
-
-        $object = new $className(['property' => 5, 'referenceWithType' => 5]);
-        $this->assertSame(5.0, $object->getProperty());
-        $this->assertSame(5.0, $object->getReferenceWithType());
-
+        // Only null satisfies both the declared string and the null branch.
         $this->assertInstantiationFailsWithMessage(
             $className,
-            ['property' => 0.5],
+            ['property' => 'text'],
             ValidationException::class,
             <<<ERROR
             Invalid value for 'property' declined by composition constraint
               Requires to match all composition elements but matched 0 elements
               - Composition element #1: Failed
-                * Value for 'property' must not be smaller than 1
+                * Invalid type for 'property': requires 'null', got 'string'
             ERROR,
         );
     }
