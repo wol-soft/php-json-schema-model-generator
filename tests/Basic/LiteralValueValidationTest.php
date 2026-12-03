@@ -9,6 +9,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -136,6 +137,59 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 '{"anyOf": [{"type": "object", "properties": {"kind": {"type": "string", "const": 5}}},'
                     . ' {"type": "string"}]}',
                 "Property 'kind' in file {file} can never be valid: its const 5 violates 'type' 'string'",
+            ],
+        ];
+    }
+
+    /**
+     * From Draft 2019-09 on, the keywords beside a `$ref` apply together with the referenced definition, so the
+     * literals of the definition are checked against the keywords beside the reference and a literal beside the
+     * reference against the keywords of the definition. A violated keyword of the definition is named with its value
+     * from the definition, as the schema of the referencing property doesn't contain it.
+     */
+    #[DataProvider('unacceptableLiteralOfAReferenceDataProvider')]
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testLiteralOfAReferenceWhichCanNeverBeAcceptedIsRejected(
+        string $definitionSchema,
+        string $propertySchema,
+        string $expectedMessage,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . str_replace(preg_quote('{file}', '/'), '\S+\.json', preg_quote($expectedMessage, '/'))
+                . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFileTemplate(
+            'ReferenceWithSiblingKeywordsTemplate.json',
+            [$definitionSchema, $propertySchema],
+            escape: false,
+        );
+    }
+
+    public static function unacceptableLiteralOfAReferenceDataProvider(): array
+    {
+        return [
+            'const of the definition violating a sibling keyword' => [
+                '{"type": "string", "const": "a"}',
+                '{"$ref": "#/$defs/definition", "minLength": 2}',
+                "Property 'property' in file {file} can never be valid: its const \"a\" violates 'minLength' 2",
+            ],
+            'enum of the definition violating a sibling keyword' => [
+                '{"type": "string", "enum": ["a", "b"]}',
+                '{"$ref": "#/$defs/definition", "minLength": 2}',
+                "Property 'property' in file {file} can never be valid: every enum value violates the schema of the"
+                    . " property: \"a\" ('minLength' 2), \"b\" ('minLength' 2)",
+            ],
+            'sibling const violating a keyword of the definition' => [
+                '{"type": "string", "minLength": 2}',
+                '{"$ref": "#/$defs/definition", "const": "a"}',
+                "Property 'property' in file {file} can never be valid: its const \"a\" violates 'minLength' 2",
+            ],
+            'sibling default violating a keyword of the definition' => [
+                '{"type": "string", "minLength": 2}',
+                '{"$ref": "#/$defs/definition", "default": "a"}',
+                "Invalid default value \"a\" for property 'property' in file {file}: it violates 'minLength' 2",
             ],
         ];
     }

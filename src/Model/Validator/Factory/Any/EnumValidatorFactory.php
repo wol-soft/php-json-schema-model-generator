@@ -79,7 +79,9 @@ class EnumValidatorFactory extends AbstractValidatorFactory
         $implicitNullAllowed = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
             && !$property->isRequired();
 
-        if ($implicitNullAllowed && !in_array(null, $allowedValues, true)) {
+        $implicitNullAdded = $implicitNullAllowed && !in_array(null, $allowedValues, true);
+
+        if ($implicitNullAdded) {
             $allowedValues[] = null;
         }
 
@@ -88,6 +90,7 @@ class EnumValidatorFactory extends AbstractValidatorFactory
                 $property,
                 $allowedValues,
                 NumericLiteral::prepareLiterals($property, $allowedValues),
+                $implicitNullAdded,
             ))->withJsonPointer($propertySchema->getPointer() . '/enum'),
             3,
         );

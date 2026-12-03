@@ -257,8 +257,8 @@ class PropertyValueEvaluator
     }
 
     /**
-     * Names the keyword of the validator with its value in the schema of the property, e.g. `'minLength' 2`. The
-     * keyword is the last token of the JSON pointer of the validator.
+     * Names the keyword of the validator with its value in the schema the validator was built from, e.g.
+     * `'minLength' 2`. The keyword is the last token of the JSON pointer of the validator.
      */
     private function describeViolation(PropertyInterface $property, PropertyValidatorInterface $validator): string
     {
@@ -268,19 +268,23 @@ class PropertyValueEvaluator
             return "'type' " . TypeNameFormatter::fromPhpTypes($validator->getTypes());
         }
 
-        $pointer = $validator instanceof AbstractPropertyValidator ? $validator->getJsonPointer() : '';
-        $tokens = explode('/', $pointer);
-        $keyword = JsonSchemaUtil::decodePointer((string) end($tokens));
-        $json = $property->getJsonSchema()->getJson();
-
-        if ($keyword === '' || !array_key_exists($keyword, $json)) {
-            return $keyword === '' ? 'the schema of the property' : "'$keyword'";
+        if (!$validator instanceof AbstractPropertyValidator || $validator->getJsonPointer() === '') {
+            return 'the schema of the property';
         }
 
-        return sprintf(
-            "'%s' %s",
-            $keyword,
-            MessageFormatter::format($json[$keyword]),
-        );
+        $tokens = explode('/', $validator->getJsonPointer());
+        $keyword = JsonSchemaUtil::decodePointer((string) end($tokens));
+
+        // The keyword is read from the schema the validator was built from, falling back to the schema of the evaluated
+        // property for a validator not built by a draft modifier. Reading it from the evaluated property only was
+        // rejected: a `$ref` with sibling keywords holds the siblings only, so a keyword of the definition was named
+        // without its value, and one of the same name among the siblings would have lent it the value of the sibling.
+        $json = ($validator->getKeywordSchema() ?? $property->getJsonSchema())->getJson();
+
+        if (array_key_exists($keyword, $json)) {
+            return sprintf("'%s' %s", $keyword, MessageFormatter::format($json[$keyword]));
+        }
+
+        return "'$keyword'";
     }
 }

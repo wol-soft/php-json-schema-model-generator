@@ -1563,7 +1563,7 @@ class PropertyFactory
 
         if ($modifier instanceof AbstractValidatorFactory && ($modifierKey = $modifier->getKey()) !== null) {
             foreach (array_slice($property->getValidators(), $countBefore) as $validatorWrapper) {
-                $validatorWrapper->setSourceKey($modifierKey);
+                $validatorWrapper->setSource($modifierKey, $propertySchema);
             }
         }
     }

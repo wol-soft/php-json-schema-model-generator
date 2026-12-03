@@ -604,7 +604,7 @@ class PropertyMerger
 
                 if ($modifier instanceof AbstractValidatorFactory && ($modifierKey = $modifier->getKey()) !== null) {
                     foreach (array_slice($existing->getValidators(), $countBefore) as $validatorWrapper) {
-                        $validatorWrapper->setSourceKey($modifierKey);
+                        $validatorWrapper->setSource($modifierKey, $rebuildFromWithEffectiveType);
                     }
                 }
             }

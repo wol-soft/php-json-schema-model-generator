@@ -110,6 +110,10 @@ generation time against the other keywords of their property, with the same vali
       Property 'example' in file ... can never be valid: its const 6 violates 'multipleOf' 4
       Invalid default value "ab" for property 'example' in file ...: it violates 'minLength' 3
 
+* From Draft 2019-09 on the keywords next to a ``$ref`` apply together with the referenced definition, so the values
+  of the definition are checked against the keywords next to the reference and vice versa:
+  ``{"$ref": "#/$defs/letter", "minLength": 2}`` with ``"letter": {"type": "string", "const": "a"}`` fails with
+  ``Property 'example' in file ... can never be valid: its const "a" violates 'minLength' 2``.
 * Inside a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` such a value only makes the branch
   dead, so it is reported with a warning instead (``Composition branch at '/properties/example/anyOf/0' of property
   'example' in file ... can never be satisfied: ...``). Inside an ``allOf`` branch it fails the generation, as every

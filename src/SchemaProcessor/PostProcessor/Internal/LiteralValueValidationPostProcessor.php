@@ -9,11 +9,14 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
+use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
+use PHPModelGenerator\Model\Validator\ConstValidator;
+use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Evaluation\PropertyValueEvaluator;
 use PHPModelGenerator\Model\Validator\Evaluation\ValueEvaluation;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
@@ -87,14 +90,26 @@ class LiteralValueValidationPostProcessor extends PostProcessor
 
         $this->validatedSchemas[$schemaKey] = true;
 
-        $json = $jsonSchema->getJson();
+        // The literals are read from the validators of the property instead of its schema: a `$ref` with sibling
+        // keywords (Draft 2019-09 on) holds the validators of the definition together with the ones of the siblings,
+        // while its schema holds the siblings only, so a const of the definition violating a sibling keyword was
+        // never checked.
+        // The consts are validated before the enums: an unsatisfiable const is the more specific report.
+        $validators = array_map(
+            static fn(Validator $validatorWrapper): PropertyValidatorInterface => $validatorWrapper->getValidator(),
+            $property->getValidators(),
+        );
 
-        if (array_key_exists('const', $json)) {
-            $this->validateConst($property, $json['const'], $generatorConfiguration);
+        foreach ($validators as $validator) {
+            if ($validator instanceof ConstValidator) {
+                $this->validateConst($property, $validator->getConst(), $generatorConfiguration);
+            }
         }
 
-        if (isset($json['enum']) && is_array($json['enum']) && $json['enum'] !== []) {
-            $this->validateEnum($property, $json['enum'], $generatorConfiguration);
+        foreach ($validators as $validator) {
+            if ($validator instanceof EnumValidator && $validator->getSchemaValues() !== []) {
+                $this->validateEnum($property, $validator->getSchemaValues(), $generatorConfiguration);
+            }
         }
 
         $this->validateDefault($property);

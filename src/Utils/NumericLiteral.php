@@ -95,6 +95,7 @@ class NumericLiteral
                     $property,
                     $validator->getAllowedValues(),
                     self::prepareLiterals($property, $validator->getAllowedValues()),
+                    $validator->isImplicitNullAdded(),
                 )
                 : new ConstValidator(
                     $property,
