@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\ComposedValue;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 
@@ -109,6 +110,49 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(
             "Invalid type for 'ranged': requires 'int', got 'double'",
             $this->getValidationMessage($className, ['ranged' => 8.5]),
+        );
+    }
+
+    /**
+     * A pattern property matching a declared property applies to it like an allOf branch, so its `integer` narrows the
+     * number like the merges above. Only removing the cast was rejected (it was all a pattern property did): the range
+     * keywords guarded by is_float stopped applying (3 was accepted), and the enum literals the number cast to float
+     * no longer matched the int (1 was rejected as not one of [1, 2.5]).
+     *
+     * The enum value 2.5 can never be accepted by the int property. It is reported as the values are validated once the
+     * pattern property narrowed the type: validating them before was rejected, against the number 2.5 looked valid.
+     */
+    public function testNumberNarrowedToIntByAPatternPropertyIsRetyped(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'PatternPropertyNarrowsNumber.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $recordingLogger->getEntries(),
+                'warning',
+                "Enum value {value} of property '{property}' in file {file} violates {violation} and can never be"
+                    . ' accepted',
+                ['value' => '2.5', 'property' => 'enumerated', 'violation' => "'type' 'integer'"],
+            ),
+            'Expected the enum value 2.5 of the narrowed property to be reported',
+        );
+
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getRanged'));
+        $this->assertSame(8, (new $className(['ranged' => 8]))->getRanged());
+        $this->assertSame(1, (new $className(['enumerated' => 1]))->getEnumerated());
+        $this->assertSame(6, (new $className([]))->getDefaulted());
+        $this->assertSame(
+            "Value for 'ranged' must not be smaller than 5",
+            $this->getValidationMessage($className, ['ranged' => 4]),
+        );
+        $this->assertSame(
+            "Value for 'ranged' must be a multiple of 2",
+            $this->getValidationMessage($className, ['ranged' => 7]),
         );
     }
 

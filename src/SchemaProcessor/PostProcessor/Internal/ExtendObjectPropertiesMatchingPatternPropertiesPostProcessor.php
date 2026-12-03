@@ -138,12 +138,12 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from multiple"
-                            . " patternProperties patterns in file %s: %s.",
+                            . ' patternProperties patterns in file %s: %s',
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
                         implode(', ', array_map(
                             static fn(string $patternKey, string $defaultRepr): string =>
-                                "'" . $patternKey . "'=" . var_export($defaultRepr, true),
+                                "'" . $patternKey . "'=" . $defaultRepr,
                             array_keys($matchingPatternDefaults),
                             array_values($matchingPatternDefaults),
                         )),
@@ -159,12 +159,12 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from patternProperties"
-                            . " in file %s: root=%s, pattern '%s'=%s.",
+                            . " in file %s: root=%s, pattern '%s'=%s",
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
-                        var_export($existingDefault, true),
+                        $existingDefault,
                         array_key_first($matchingPatternDefaults),
-                        var_export($agreedPatternDefault, true),
+                        $agreedPatternDefault,
                     ),
                     $property->getJsonSchema(),
                 );
@@ -246,6 +246,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                         $patternPropertiesValidator->getPattern(),
                         TypeNameFormatter::fromPhpTypes($patternType->getNames()),
                     ),
+                    $patternPropertiesValidator->getSchemaProcessor(),
+                    $schema,
                 );
             }
         }

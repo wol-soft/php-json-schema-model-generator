@@ -37,8 +37,10 @@ use Throwable;
  *
  * Runs as a post processor, once every schema is processed: a property can still change after it is resolved (the
  * merge of a `$ref` with its siblings, the merge of allOf branches narrow its type and rebuild its validators), so
- * validating it at resolve time was rejected. It runs before the other post processors, so e.g. the EnumPostProcessor
- * hasn't replaced the enum validator yet.
+ * validating it at resolve time was rejected. A declared property matching a pattern property is narrowed by the
+ * ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor, which runs before; validating before it was rejected:
+ * an enum value 2.5 of a number narrowed to integer would look valid. It runs before the other post processors, so e.g.
+ * the EnumPostProcessor hasn't replaced the enum validator yet.
  */
 class LiteralValueValidationPostProcessor extends PostProcessor
 {

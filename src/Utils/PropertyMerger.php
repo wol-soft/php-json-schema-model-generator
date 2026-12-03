@@ -126,8 +126,8 @@ class PropertyMerger
                 $existing,
                 $incoming,
                 sprintf(
-                    "Property '%s' is defined with conflicting types across allOf branches. " .
-                    "allOf requires all constraints to hold simultaneously, making this schema unsatisfiable.",
+                    "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
+                        . ' constraints to hold simultaneously, making this schema unsatisfiable',
                     $incoming->getName(),
                 ),
                 $rebuildFrom,
@@ -417,12 +417,17 @@ class PropertyMerger
      * Throws SchemaException with $conflictMessage when the declared intersection is empty
      * (the schema is unsatisfiable).
      *
+     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor and
+     * $schema are required.
+     *
      * @throws SchemaException
      */
     public function applyTypeConstraint(
         PropertyInterface $existing,
         PropertyType $constraintType,
         string $conflictMessage,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
     ): void {
         $existingOutput = $existing->getType(true);
 
@@ -439,7 +444,15 @@ class PropertyMerger
             return;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, in_array('null', $intersection, true));
+        $this->applyNarrowedType(
+            $existing,
+            $existingOutput,
+            $intersection,
+            in_array('null', $intersection, true),
+            $schemaProcessor,
+            $schema,
+        );
+        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**
@@ -486,7 +499,7 @@ class PropertyMerger
      * Only removing the cast was rejected: the range keywords of the number are guarded by
      * is_float, so they silently stopped applying to the int, and the default stayed the float the
      * cast produced, which the getter of the int property can't return. Without a schema processor
-     * (a type constraint of a pattern property) only the cast is removed.
+     * (a merge() caller which passes none) only the cast is removed.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
      *

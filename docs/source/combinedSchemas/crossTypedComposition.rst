@@ -197,7 +197,9 @@ The check follows these rules:
   and generates an ``int`` property. The ``number`` keywords of the property and of its branches are then
   applied as ``integer`` keywords: the ``int`` to ``float`` cast is dropped, and ``minimum``, ``maximum``,
   ``exclusiveMinimum``, ``exclusiveMaximum`` and ``multipleOf`` keep validating the ``int`` value. The same
-  applies to a ``number`` within a multi-type declaration such as ``["number", "null"]``.
+  applies to a ``number`` within a multi-type declaration such as ``["number", "null"]``, and to a ``number``
+  property narrowed by an ``integer`` declaration of the same property (an ``allOf`` branch of the object, the
+  sibling of a ``$ref`` or a matching ``patternProperties`` entry).
 * ``anyOf`` / ``oneOf`` narrow every branch to the declared type on its own. A ``number`` property with an
   ``integer`` and a ``number`` branch generates an ``int | float`` property: neither the property nor its
   ``number`` branches cast an ``int`` to ``float``, so the ``integer`` branch sees the ``int``, and an ``int`` is

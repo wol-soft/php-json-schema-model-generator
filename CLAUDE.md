@@ -164,11 +164,12 @@ The Draft system defines per-type modifier and validator registrations:
 ### Post Processors (`src/SchemaProcessor/PostProcessor/`)
 
 Post processors modify the `Schema` model after initial processing. They are split into:
-- **Internal (always applied):** `LiteralValueValidationPostProcessor` (runs first: validates `enum`/`const`/`default`
-  values against their property with `PropertyValueEvaluator`, which executes the property's own generated checks),
+- **Internal (always applied):** `ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor` (runs first: applies
+  a matching pattern property to a declared property, so the property is final),
+  `LiteralValueValidationPostProcessor` (validates `enum`/`const`/`default` values against their property with
+  `PropertyValueEvaluator`, which executes the property's own generated checks),
   `CompositionValidationPostProcessor`, `UnevaluatedPropertiesPostProcessor`, `AdditionalPropertiesPostProcessor`,
-  `PatternPropertiesPostProcessor`, `ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor`,
-  `CompositionRequiredPromotionPostProcessor`, `TransformingFilterOutputTypePostProcessor` (`SerializationPostProcessor`
+  `PatternPropertiesPostProcessor`, `CompositionRequiredPromotionPostProcessor`, `TransformingFilterOutputTypePostProcessor` (`SerializationPostProcessor`
   is added when serialization is enabled)
 - **Optional (user-configured):** `BuilderClassPostProcessor`, `EnumPostProcessor`, `PopulatePostProcessor`, `AdditionalPropertiesAccessorPostProcessor`, `PatternPropertiesAccessorPostProcessor`, `UnevaluatedPropertiesAccessorPostProcessor`
 
