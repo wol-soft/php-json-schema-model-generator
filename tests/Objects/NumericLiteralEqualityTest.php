@@ -32,96 +32,6 @@ use TypeError;
 #[ApplicableDrafts]
 class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
 {
-    public function testValueEqualToANumericLiteralOfTheOtherNumericTypeMatchesTheLiteral(): void
-    {
-        $className = $this->generateClassFromFile(
-            'NumericEnumAndConst.json',
-            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
-        );
-
-        // property => [[input, expected stored value], ...]
-        $acceptedValues = [
-            'numberEnum' => [[1, 1.0], [2.5, 2.5]],
-            'integerEnum' => [[1, 1], [2, 2]],
-            'untypedEnum' => [[1.0, 1], [1, 1], [2.5, 2.5]],
-            'untypedMixedEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
-            // number with an integer and a number branch: an int | float property without a cast
-            'intOrFloatEnum' => [[1, 1.0], [1.0, 1.0], [2.5, 2.5]],
-            // number narrowed to int by the allOf
-            'narrowedEnum' => [[1, 1]],
-            // number narrowed to int by an allOf branch of the object declaring the property again
-            'narrowedByAllOfBranch' => [[1, 1]],
-            'constNarrowedByAllOfBranch' => [[5, 5]],
-            'multiTypeEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
-            'numberConst' => [[5, 5.0], [5.0, 5.0]],
-            'integerConst' => [[5, 5]],
-            'untypedConst' => [[5.0, 5], [5, 5]],
-            'intOrFloatConst' => [[1, 1.0], [1.0, 1.0]],
-        ];
-
-        foreach ($acceptedValues as $propertyName => $cases) {
-            foreach ($cases as [$input, $expectedValue]) {
-                $object = new $className([$propertyName => $input]);
-
-                $this->assertSame(
-                    $expectedValue,
-                    $object->{'get' . ucfirst($propertyName)}(),
-                    sprintf('Unexpected value of %s for the input %s', $propertyName, var_export($input, true)),
-                );
-                $this->assertSame(
-                    [$propertyName => $input],
-                    (new ReflectionProperty($object, '_rawModelDataInput'))->getValue($object),
-                    "The raw model data of $propertyName keeps the input",
-                );
-            }
-        }
-
-        // A branch compares its own literals: 1 matches the 1.0 of the enum branch.
-        $this->assertNotNull(new $className(['branchEnum' => 1]));
-
-        // The setter replaces the value like the constructor. The setters of the number and integer properties need
-        // nothing beyond their parameter type, which PHP converts the value to.
-        $object = new $className([]);
-        $this->assertSame(1, $object->setUntypedEnum(1.0)->getUntypedEnum());
-        $this->assertSame(1.0, $object->setIntOrFloatEnum(1)->getIntOrFloatEnum());
-        $this->assertSame(1.0, $object->setIntOrFloatConst(1)->getIntOrFloatConst());
-
-        // An integer default of an enum listing the float is valid and cast like the input.
-        $this->assertSame(1.0, $object->getEnumWithDefault());
-        // The integral float default of an integer is the int, like a const or an enum value of an integer. Keeping
-        // the float was rejected: the generated class rejected its own default as no integer.
-        $this->assertSame(5, $object->getIntegerWithFloatDefault());
-        // The same holds for a number narrowed to int by its allOf or by an allOf branch of the object, while an
-        // int | float keeps the float it hands out for the input 5.0 as well.
-        $this->assertSame(5, $object->getNarrowedWithFloatDefault());
-        $this->assertSame(5, $object->getNarrowedByAllOfBranchWithFloatDefault());
-        $this->assertSame(5.0, $object->getIntOrFloatWithFloatDefault());
-
-        // A const of a number is typed by the number, not by the int literal.
-        $this->assertEqualsCanonicalizing(['float', 'null'], $this->getReturnTypeNames($className, 'getNumberConst'));
-        $this->assertEqualsCanonicalizing(['int', 'null'], $this->getReturnTypeNames($className, 'getIntegerConst'));
-        $this->assertEqualsCanonicalizing(['int', 'null'], $this->getReturnTypeNames($className, 'getUntypedConst'));
-
-        // property => [input, expected message]
-        $rejectedValues = [
-            'numberEnum' => [2, "Value for 'numberEnum' must be one of [1,2.5,null], got 2"],
-            'untypedEnum' => [2.0, "Value for 'untypedEnum' must be one of [1,2.5,null], got 2"],
-            'intOrFloatEnum' => [2, "Value for 'intOrFloatEnum' must be one of [1,2.5,null], got 2"],
-            'narrowedByAllOfBranch' => [2, "Value for 'narrowedByAllOfBranch' must be one of [1,2.5,null], got 2"],
-            'numberConst' => [6, "Value for 'numberConst' must be 5, got 6"],
-            'untypedConst' => [6.0, "Value for 'untypedConst' must be 5, got 6"],
-        ];
-
-        foreach ($rejectedValues as $propertyName => [$input, $expectedMessage]) {
-            try {
-                new $className([$propertyName => $input]);
-                $this->fail("Expected a ValidationException for $propertyName");
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
-        }
-    }
-
     /**
      * The value normalization is applied to the value the property holds, here the instance of the nested object built
      * from an array input. The input is evaluated once: repeating it in every arm of the normalization was rejected,
@@ -175,7 +85,12 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
      * whose composition-typed setter is nullable (a known gap tracked separately).
      *
      * The rules the table follows: a `number` stores a float, an `integer` an int (it rejects 1.0, a known gap), and a
-     * property without a single numeric type stores the enum / const value the input equals.
+     * property without a single numeric type stores the enum / const value the input equals. The constructor keeps the
+     * input in the raw model data.
+     *
+     * Beyond the table: an untyped enum and a ["number", "string"] enum mixing numbers and strings, a number narrowed
+     * to int by its allOf or by an allOf branch of the object, an enum branch, the numeric defaults, and the messages
+     * of rejected values.
      */
     public function testNumericTypeMatrix(): void
     {
@@ -200,7 +115,14 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 $context = sprintf('%s with the input %s', $propertyName, var_export($input, true));
 
                 try {
-                    $constructedValue = (new $className([$propertyName => $input]))->$getter();
+                    $object = new $className([$propertyName => $input]);
+                    $constructedValue = $object->$getter();
+
+                    $this->assertSame(
+                        [$propertyName => $input],
+                        (new ReflectionProperty($object, '_rawModelDataInput'))->getValue($object),
+                        "The raw model data keeps the input: $context",
+                    );
                 } catch (ValidationException) {
                     $constructedValue = self::REJECTED;
                 }
@@ -216,6 +138,64 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 $this->assertSame($constructed[$index], $constructedValue, "Constructor: $context");
                 $this->assertSame($set[$index], $setValue, "Setter: $context");
             }
+        }
+
+        // property => [[input, expected stored value], ...]
+        $acceptedValues = [
+            'untypedMixedEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
+            'multiTypeEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
+            // number narrowed to int by the allOf
+            'narrowedEnum' => [[1, 1]],
+            // number narrowed to int by an allOf branch of the object declaring the property again
+            'narrowedByAllOfBranch' => [[1, 1]],
+            'constNarrowedByAllOfBranch' => [[5, 5]],
+        ];
+
+        foreach ($acceptedValues as $propertyName => $cases) {
+            foreach ($cases as [$input, $expectedValue]) {
+                $this->assertSame(
+                    $expectedValue,
+                    (new $className([$propertyName => $input]))->{'get' . ucfirst($propertyName)}(),
+                    sprintf('Unexpected value of %s for the input %s', $propertyName, var_export($input, true)),
+                );
+            }
+        }
+
+        // A branch compares its own literals: 1 matches the 1.0 of the enum branch.
+        $this->assertNotNull(new $className(['branchEnum' => 1]));
+
+        $object = new $className([]);
+        // An integer default of an enum listing the float is valid and cast like the input.
+        $this->assertSame(1.0, $object->getEnumWithDefault());
+        // The integral float default of an integer is the int, like a const or an enum value of an integer. Keeping
+        // the float was rejected: the generated class rejected its own default as no integer.
+        $this->assertSame(5, $object->getIntegerWithFloatDefault());
+        // The same holds for a number narrowed to int by its allOf or by an allOf branch of the object, while an
+        // int | float keeps the float it hands out for the input 5.0 as well.
+        $this->assertSame(5, $object->getNarrowedWithFloatDefault());
+        $this->assertSame(5, $object->getNarrowedByAllOfBranchWithFloatDefault());
+        $this->assertSame(5.0, $object->getIntOrFloatWithFloatDefault());
+
+        // property => [input, expected message]
+        $rejectedValues = [
+            'numberIntsAndFloats' => [2, "Value for 'numberIntsAndFloats' must be one of [1,2.5], got 2"],
+            'untypedIntsAndFloats' => [2.0, "Value for 'untypedIntsAndFloats' must be one of [1,2.5], got 2"],
+            'numberRetypedIntegralFloatAndFloat' => [
+                2,
+                "Value for 'numberRetypedIntegralFloatAndFloat' must be one of [1,2.5], got 2",
+            ],
+            'narrowedByAllOfBranch' => [2, "Value for 'narrowedByAllOfBranch' must be one of [1,2.5], got 2"],
+            'numberConstInt' => [6, "Value for 'numberConstInt' must be 5, got 6"],
+            'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6"],
+        ];
+
+        foreach ($rejectedValues as $propertyName => [$input, $expectedMessage]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => $input],
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 
