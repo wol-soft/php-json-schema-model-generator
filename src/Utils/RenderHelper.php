@@ -152,8 +152,10 @@ class RenderHelper
             return implode(' | ', array_unique($names));
         }
 
-        // Single type — preserve ?Type shorthand
-        return ($nullable ? '?' : '') . $names[0];
+        // Single type — preserve ?Type shorthand. `null` and `mixed` contain null already, and PHP rejects them
+        // marked as nullable (`?null` is a fatal error when the class is loaded), e.g. the optional property of a
+        // null const.
+        return ($nullable && !in_array($names[0], ['null', 'mixed'], true) ? '?' : '') . $names[0];
     }
 
     public function getTypeHintAnnotation(
@@ -218,8 +220,8 @@ class RenderHelper
         $renderedMethods = '';
 
         // don't change to a foreach loop as the render process of a method might add additional methods
-        for ($i = 0; $i < count($schema->getMethods()); $i++) {
-            $code = $schema->getMethods()[array_keys($schema->getMethods())[$i]]->getCode();
+        for ($methodIndex = 0; $methodIndex < count($schema->getMethods()); $methodIndex++) {
+            $code = $schema->getMethods()[array_keys($schema->getMethods())[$methodIndex]]->getCode();
 
             $renderedMethods .= '    ' . self::indent($code, 1) . "\n\n";
         }
