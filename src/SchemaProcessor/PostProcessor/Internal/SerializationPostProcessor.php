@@ -779,9 +779,12 @@ class SerializationPostProcessor extends PostProcessor
             static fn(PropertyInterface $property): string => $property->getName(),
             array_filter(
                 $schema->getProperties(),
-                // A null default isn't assigned, so a property with a null default which isn't provided is skipped
+                // Every stated default is serialized, the null default as well: the schema states the value of a
+                // property which isn't provided. Skipping the null default like a missing one (it isn't assigned by
+                // the class, see DefaultValue::assignedTo()) was rejected: its property was left out of the output
+                // while the property of every other default is serialized.
                 static fn(PropertyInterface $property): bool =>
-                    !$property->isRequired() && DefaultValue::assignedTo($property) === null,
+                    !$property->isRequired() && $property->getDefaultValue() === null,
             )
         );
 

@@ -17,6 +17,13 @@
       "type": "string",
       "default": ""
     },
+    "nullDefault": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
     "withoutDefault": {
       "type": "string"
     }

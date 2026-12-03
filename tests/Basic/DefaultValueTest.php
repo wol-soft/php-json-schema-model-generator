@@ -227,8 +227,10 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
             implicitNull: false,
         );
 
+        // Every stated default is serialized, the null default as well although the class doesn't assign it. Only
+        // the property without a default is skipped.
         $this->assertSame(
-            ['zero' => 0, 'one' => 1, 'disabled' => false, 'empty' => ''],
+            ['zero' => 0, 'one' => 1, 'disabled' => false, 'empty' => '', 'nullDefault' => null],
             (new $className([]))->toArray(),
         );
     }

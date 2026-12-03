@@ -395,6 +395,11 @@ The keys in the serialized output are the **original JSON Schema property names*
 
 The ``$except`` parameter must also contain **schema names** (not PHP property names). Passing the PHP-normalized form will not exclude the property.
 
+Not provided properties
+"""""""""""""""""""""""
+
+With the `implicit null <#implicit-null>`_ setting disabled, an optional property which isn't provided is left out of the serialized output, as it holds no value of its type. An optional property with a ``default`` is always serialized: when it isn't provided, its default is serialized. This includes a falsy default like ``0``, ``false`` or ``""`` and an explicit ``"default": null``, which is serialized as ``null``. With implicit null enabled every property is serialized, a not provided one without a default as ``null``.
+
 If a generated model contains nested objects that also have serialization enabled, the ``$depth`` budget is now correctly shared across all nesting levels. A ``$depth`` of 1 serializes only the top-level properties; nested objects are replaced with ``null`` when the budget is exhausted.
 
 .. warning::
