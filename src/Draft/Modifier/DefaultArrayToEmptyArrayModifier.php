@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Draft\Modifier;
 
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -35,8 +36,9 @@ class DefaultArrayToEmptyArrayModifier implements ModifierInterface
             );
         }
 
-        if (!$property->getDefaultValue()) {
-            $property->setDefaultValue([]);
+        // A null default isn't assigned by the generated class, so the empty array replaces it like a missing default
+        if (DefaultValue::assignedTo($property) === null) {
+            $property->setDefaultValue(DefaultValue::fromValue([]));
         }
     }
 }

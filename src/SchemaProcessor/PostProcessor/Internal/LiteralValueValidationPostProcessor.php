@@ -24,8 +24,6 @@ use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\CompositionBranchPosition;
-use PHPModelGenerator\Utils\RenderedDefault;
-use Throwable;
 use WeakMap;
 
 /**
@@ -239,32 +237,22 @@ class LiteralValueValidationPostProcessor extends PostProcessor
 
     /**
      * The default is validated as the generated class assigns it (an int default of a number is the float the class
-     * holds), so it is read from the rendered default value. A default is never part of a composition branch (the
+     * holds), which is the value of the default of the property. A null default is validated as well, although the
+     * class doesn't assign it: the schema states it. A default built from code (e.g. a case of a generated enum) has
+     * no value known at generation time and is not validated. A default is never part of a composition branch (the
      * default of a scalar branch is dropped by DefaultValueModifier), so it always fails the generation.
      *
      * @throws SchemaException
      */
     private function validateDefault(PropertyInterface $property): void
     {
-        $renderedDefault = $property->getDefaultValue();
+        $defaultValue = $property->getDefaultValue();
 
-        if ($renderedDefault !== null) {
-            try {
-                $default = RenderedDefault::evaluate($renderedDefault);
-            } catch (Throwable) {
-                return;
-            }
-        } elseif ($property->isNullDefaultDeclared()) {
-            // A null default isn't rendered (it is the value of an unset property), so the property records it
-            // separately. Treating the missing rendered default as "no default" was rejected: an explicit
-            // `default: null` of a property which rejects null would never be checked. Reading it from the schema of
-            // the property was rejected: a property merged from several declarations (a `$ref` with sibling keywords)
-            // holds the schema of one of them only.
-            $default = null;
-        } else {
+        if ($defaultValue === null || !$defaultValue->hasValue()) {
             return;
         }
 
+        $default = $defaultValue->getValue();
         $evaluation = $this->evaluator->evaluate($property, $default);
 
         if (!$evaluation->isViolated()) {

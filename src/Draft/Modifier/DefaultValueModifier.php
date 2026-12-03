@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Draft\Modifier;
 
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -42,14 +43,14 @@ class DefaultValueModifier implements ModifierInterface
         $default = $json['default'];
 
         if ($default === null) {
-            $property->setNullDefaultDeclared();
+            $property->setDefaultValue(DefaultValue::fromValue(null));
             return;
         }
 
         $types   = isset($json['type']) ? (array) $json['type'] : [];
 
         if (empty($types)) {
-            $property->setDefaultValue($default);
+            $property->setDefaultValue(DefaultValue::fromValue($default));
             return;
         }
 
@@ -65,7 +66,7 @@ class DefaultValueModifier implements ModifierInterface
             // number from casting its input, so its default has to be cast as well.
             if ($phpType === 'float' && is_int($default)) {
                 if ($this->typeCheckAccepts($property, 'int')) {
-                    $property->setDefaultValue($default);
+                    $property->setDefaultValue(DefaultValue::fromValue($default));
                     return;
                 }
 
@@ -85,7 +86,7 @@ class DefaultValueModifier implements ModifierInterface
                 && floor($default) === $default
                 && abs($default) <= PHP_INT_MAX
             ) {
-                $property->setDefaultValue((int) $default);
+                $property->setDefaultValue(DefaultValue::fromValue((int) $default));
                 return;
             }
 
@@ -99,7 +100,7 @@ class DefaultValueModifier implements ModifierInterface
                 : (function_exists($typeCheckFn) && $typeCheckFn($default));
 
             if ($matchesType) {
-                $property->setDefaultValue($default);
+                $property->setDefaultValue(DefaultValue::fromValue($default));
                 return;
             }
         }
@@ -108,7 +109,7 @@ class DefaultValueModifier implements ModifierInterface
         // value, which LiteralValueValidationPostProcessor reports once every validator of the property is known.
         // Rejecting it here was rejected: a check by the declared type alone missed every other validator (e.g. a
         // default shorter than the minLength) and duplicated the check of the type.
-        $property->setDefaultValue($default);
+        $property->setDefaultValue(DefaultValue::fromValue($default));
     }
 
     private function typeCheckAccepts(PropertyInterface $property, string $phpType): bool

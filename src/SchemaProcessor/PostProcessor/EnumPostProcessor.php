@@ -11,6 +11,7 @@ use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -190,9 +191,9 @@ class EnumPostProcessor extends PostProcessor
         $schema->addUsedClass($fqcn);
         $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
 
-        if ($property->getDefaultValue()) {
+        if (DefaultValue::assignedTo($property) !== null) {
             $caseName = $this->getCaseName($json['enum-map'] ?? null, $json['default'], $property->getJsonSchema());
-            $property->setDefaultValue("$name::$caseName", true);
+            $property->setDefaultValue(DefaultValue::fromCode("$name::$caseName"));
         }
 
         // TransformingFilterOutputTypePostProcessor runs before user post-processors and

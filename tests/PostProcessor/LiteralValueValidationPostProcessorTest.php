@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\PostProcessor;
 
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -28,7 +29,7 @@ class LiteralValueValidationPostProcessorTest extends TestCase
             null,
             new JsonSchema('test.json', ['default' => 'a'], '/properties/property'),
         );
-        $property->setDefaultValue('NotYetGeneratedEnum::A', true);
+        $property->setDefaultValue(DefaultValue::fromCode('NotYetGeneratedEnum::A'));
         $schema->addProperty($property);
 
         (new LiteralValueValidationPostProcessor())->process(

@@ -7,6 +7,7 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -18,7 +19,6 @@ use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeNameFormatter;
-use PHPModelGenerator\Utils\RenderedDefault;
 
 class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostProcessor
 {
@@ -121,7 +121,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 continue;
             }
 
-            // Collect the PHP-representation default from every matching pattern.
+            // Collect the default of every matching pattern.
+            /** @var array<string, DefaultValue> $matchingPatternDefaults */
             $matchingPatternDefaults = [];
 
             foreach ($json['patternProperties'] as $pattern => $patternSchema) {
@@ -133,14 +134,17 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                $matchingPatternDefaults[$pattern] = var_export($patternSchema['default'], true);
+                $matchingPatternDefaults[$pattern] = DefaultValue::fromValue($patternSchema['default']);
             }
 
             if (empty($matchingPatternDefaults)) {
                 continue;
             }
 
-            $uniqueDefaults = array_unique(array_values($matchingPatternDefaults));
+            $uniqueDefaults = array_unique(array_map(
+                static fn(DefaultValue $patternDefault): string => $patternDefault->getCode(),
+                $matchingPatternDefaults,
+            ));
 
             if (count($uniqueDefaults) > 1) {
                 throw new SchemaException(
@@ -150,8 +154,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
                         implode(', ', array_map(
-                            static fn(string $patternKey, string $renderedDefault): string =>
-                                "'" . $patternKey . "'=" . RenderedDefault::format($renderedDefault),
+                            static fn(string $patternKey, DefaultValue $patternDefault): string =>
+                                "'" . $patternKey . "'=" . $patternDefault->format(),
                             array_keys($matchingPatternDefaults),
                             array_values($matchingPatternDefaults),
                         )),
@@ -160,27 +164,26 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 );
             }
 
-            $agreedPatternDefault = reset($uniqueDefaults);
-            $existingDefault = $property->getDefaultValue();
+            $agreedPatternDefault = reset($matchingPatternDefaults);
+            $existingDefault = DefaultValue::assignedTo($property);
 
-            if ($existingDefault !== null && $existingDefault !== $agreedPatternDefault) {
+            if ($existingDefault !== null && $existingDefault->getCode() !== $agreedPatternDefault->getCode()) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from patternProperties"
                             . " in file %s: root=%s, pattern '%s'=%s",
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
-                        RenderedDefault::format($existingDefault),
+                        $existingDefault->format(),
                         array_key_first($matchingPatternDefaults),
-                        RenderedDefault::format($agreedPatternDefault),
+                        $agreedPatternDefault->format(),
                     ),
                     $property->getJsonSchema(),
                 );
             }
 
             if ($existingDefault === null) {
-                $firstPatternRaw = $json['patternProperties'][array_key_first($matchingPatternDefaults)]['default'];
-                $property->setDefaultValue($firstPatternRaw);
+                $property->setDefaultValue($agreedPatternDefault);
             }
         }
     }

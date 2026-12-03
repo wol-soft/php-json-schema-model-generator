@@ -139,21 +139,15 @@ interface PropertyInterface extends ResolvableInterface
     public function setInternal(bool $isPropertyInternal): PropertyInterface;
 
     /**
-     * @param bool $raw By default, the provided value will be added to the generated code via var_export. If the raw
-     * option is enabled the value provided in $defaultValue will not be changed.
+     * @param DefaultValue|null $defaultValue null removes the default (a null default is DefaultValue::fromValue(null))
      */
-    public function setDefaultValue(mixed $defaultValue, bool $raw = false): PropertyInterface;
-
-    public function getDefaultValue(): ?string;
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface;
 
     /**
-     * Records that the schema declares `"default": null`. A null default isn't rendered (a property which isn't
-     * provided is null anyway), so getDefaultValue() can't tell it from no default; it is still a default the schema
-     * states, which has to be accepted by the property. Setting a default with setDefaultValue() replaces it.
+     * The default of the property, null if it has none. A null default (see DefaultValue::isNull()) isn't assigned by
+     * the generated class, so a consumer asking whether the class assigns a default has to treat it like no default.
      */
-    public function setNullDefaultDeclared(): PropertyInterface;
-
-    public function isNullDefaultDeclared(): bool;
+    public function getDefaultValue(): ?DefaultValue;
 
     public function isRequired(): bool;
 

@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Utils;
 use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -164,39 +165,35 @@ class PropertyMerger
     ): void {
         $existingDefault = $existing->getDefaultValue();
         $incomingDefault = $incoming->getDefaultValue();
+        $existingAssignedDefault = DefaultValue::assignedTo($existing);
+        $incomingAssignedDefault = DefaultValue::assignedTo($incoming);
 
         if (
-            $existingDefault !== null
-            && $incomingDefault !== null
-            && $existingDefault !== $incomingDefault
+            $existingAssignedDefault !== null
+            && $incomingAssignedDefault !== null
+            && $existingAssignedDefault->getCode() !== $incomingAssignedDefault->getCode()
             && !$this->declareEqualDefaults($existing, $incoming)
         ) {
             throw new SchemaException(sprintf(
                 "Conflicting default values for property '%s': %s declared at '%s'"
                     . " conflicts with %s declared at '%s' in file %s",
                 $existing->getName(),
-                RenderedDefault::format($existingDefault),
+                $existingAssignedDefault->format(),
                 $existing->getJsonSchema()->getPointer(),
-                RenderedDefault::format($incomingDefault),
+                $incomingAssignedDefault->format(),
                 $incoming->getJsonSchema()->getPointer(),
                 $existing->getJsonSchema()->getFile(),
             ));
         }
 
-        if ($existingDefault === null && $incomingDefault !== null) {
-            $existing->setDefaultValue($incomingDefault, true);
-        }
-
-        // A null default is no conflict with a default of the other declaration (see above), and it is only taken
-        // over by a declaration without any default: it isn't rendered, so it would otherwise be lost, and the
-        // literal value validation would never check it against the merged property.
+        // A null default is no conflict with a default of the other declaration (see above): an assigned default
+        // replaces it. It is still taken over by a declaration without any default, so the literal value validation
+        // checks it against the merged property.
         if (
-            $existingDefault === null
-            && $incomingDefault === null
-            && !$existing->isNullDefaultDeclared()
-            && $incoming->isNullDefaultDeclared()
+            $incomingDefault !== null
+            && ($existingDefault === null || ($existingDefault->isNull() && !$incomingDefault->isNull()))
         ) {
-            $existing->setNullDefaultDeclared();
+            $existing->setDefaultValue($incomingDefault);
         }
     }
 

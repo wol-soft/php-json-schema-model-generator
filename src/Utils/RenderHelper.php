@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Utils;
 
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractUnevaluatedItemsValidator;
@@ -27,6 +28,15 @@ class RenderHelper
     public function isNull(mixed $value): bool
     {
         return $value === null;
+    }
+
+    /**
+     * The code of the default the generated class assigns to the property, null if it assigns none (a null default
+     * isn't assigned: a property which isn't provided is null anyway)
+     */
+    public function getAssignedDefaultValue(PropertyInterface $property): ?string
+    {
+        return DefaultValue::assignedTo($property)?->getCode();
     }
 
     public function exportValue(mixed $value): string
@@ -129,9 +139,11 @@ class RenderHelper
      */
     public function isPropertyNullable(PropertyInterface $property, bool $outputType = false): bool
     {
+        $implicitNullAllowed = $this->generatorConfiguration->isImplicitNullAllowed();
+
         return !$property->isRequired()
-            && ($outputType || $this->generatorConfiguration->isImplicitNullAllowed())
-            && !($property->getDefaultValue() !== null && !$this->generatorConfiguration->isImplicitNullAllowed());
+            && ($outputType || $implicitNullAllowed)
+            && !(DefaultValue::assignedTo($property) !== null && !$implicitNullAllowed);
     }
 
     public function getType(PropertyInterface $property, bool $outputType = false, bool $forceNullable = false): string

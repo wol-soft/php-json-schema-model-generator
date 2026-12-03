@@ -314,9 +314,9 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->getProperty()->setDefaultValue($defaultValue, $raw);
+        $this->getProperty()->setDefaultValue($defaultValue);
 
         return $this;
     }
@@ -324,27 +324,9 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->getProperty()->getDefaultValue();
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function setNullDefaultDeclared(): PropertyInterface
-    {
-        $this->getProperty()->setNullDefaultDeclared();
-
-        return $this;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function isNullDefaultDeclared(): bool
-    {
-        return $this->getProperty()->isNullDefaultDeclared();
     }
 
     /**

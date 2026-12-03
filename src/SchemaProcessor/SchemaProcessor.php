@@ -7,6 +7,7 @@ namespace PHPModelGenerator\SchemaProcessor;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyProxy;
@@ -20,11 +21,11 @@ use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
-use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\ComposedPropertiesValidatorFactoryInterface;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
+use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
@@ -36,7 +37,6 @@ use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
-use PHPModelGenerator\Utils\RenderedDefault;
 
 class SchemaProcessor
 {
@@ -1112,10 +1112,10 @@ class SchemaProcessor
      * Throws a SchemaException when a branch property carries a non-null default that differs
      * from a root-registered property of the same name in the parent schema.
      *
-     * After the branch-default fix, all transferred branch properties have their default cleared
-     * to null before being added to the parent schema. Only root-level properties therefore carry
-     * a non-null default. This invariant makes `getDefaultValue() !== null` a reliable proxy for
-     * "this property was added at the root level with a meaningful default."
+     * Transferred branch properties have their default removed before they are added to the parent
+     * schema (a branch default is applied by the composition when the branch matches), so only
+     * root-level properties carry an assigned default. A property of the parent schema with an
+     * assigned default (see DefaultValue::assignedTo()) was therefore added at the root level.
      *
      * Does NOT classify against output-space defaults — only the raw branch default (before
      * transfer clears it) is compared to the existing root default.
@@ -1129,12 +1129,13 @@ class SchemaProcessor
         AbstractComposedPropertyValidator $validator,
         Schema $schema,
     ): void {
-        $branchDefault = $branchProperty->getDefaultValue();
+        $branchDefault = DefaultValue::assignedTo($branchProperty);
+        $existingProperty = $schema->getProperty($branchProperty->getName());
 
-        if ($branchDefault !== null) {
-            $existingDefault = $schema->getProperty($branchProperty->getName())?->getDefaultValue();
+        if ($branchDefault !== null && $existingProperty !== null) {
+            $existingDefault = DefaultValue::assignedTo($existingProperty);
 
-            if ($existingDefault !== null && $existingDefault !== $branchDefault) {
+            if ($existingDefault !== null && $existingDefault->getCode() !== $branchDefault->getCode()) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' under %s composition in file %s:"
@@ -1142,9 +1143,9 @@ class SchemaProcessor
                         $branchProperty->getName(),
                         $this->getCompositionKeyword($validator),
                         $branchProperty->getJsonSchema()->getFile(),
-                        RenderedDefault::format($existingDefault),
+                        $existingDefault->format(),
                         $branchLabel,
-                        RenderedDefault::format($branchDefault),
+                        $branchDefault->format(),
                     ),
                     $branchProperty->getJsonSchema(),
                 );
@@ -1167,9 +1168,9 @@ class SchemaProcessor
                 continue;
             }
 
-            $patternDefault = var_export($patternSchema['default'], true);
+            $patternDefault = DefaultValue::fromValue($patternSchema['default']);
 
-            if ($effectiveBranchDefault !== null && $effectiveBranchDefault !== $patternDefault) {
+            if ($effectiveBranchDefault !== null && $effectiveBranchDefault->getCode() !== $patternDefault->getCode()) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' under %s composition in file %s:"
@@ -1178,16 +1179,16 @@ class SchemaProcessor
                         $this->getCompositionKeyword($validator),
                         $branchProperty->getJsonSchema()->getFile(),
                         $pattern,
-                        RenderedDefault::format($patternDefault),
+                        $patternDefault->format(),
                         $branchLabel,
-                        RenderedDefault::format($effectiveBranchDefault),
+                        $effectiveBranchDefault->format(),
                     ),
                     $branchProperty->getJsonSchema(),
                 );
             }
 
             if ($effectiveBranchDefault === null) {
-                $branchProperty->setDefaultValue($patternSchema['default']);
+                $branchProperty->setDefaultValue($patternDefault);
                 $effectiveBranchDefault = $patternDefault;
             }
         }
@@ -1256,7 +1257,7 @@ class SchemaProcessor
             }
 
             foreach ($nestedSchema->getProperties() as $branchProperty) {
-                $branchDefault = $branchProperty->getDefaultValue();
+                $branchDefault = DefaultValue::assignedTo($branchProperty);
                 if ($branchDefault !== null) {
                     $defaultsByProperty[$branchProperty->getName()][$branchIndex] = $branchDefault;
                 }
@@ -1267,7 +1268,7 @@ class SchemaProcessor
             $firstDefault = reset($defaultsByBranch);
             $hasConflict = false;
             foreach ($defaultsByBranch as $branchDefault) {
-                if ($branchDefault !== $firstDefault) {
+                if ($branchDefault->getCode() !== $firstDefault->getCode()) {
                     $hasConflict = true;
                     break;
                 }
@@ -1279,7 +1280,7 @@ class SchemaProcessor
 
             $sites = [];
             foreach ($defaultsByBranch as $branchIndex => $branchDefault) {
-                $sites[] = sprintf('%s/%d=%s', $keyword, $branchIndex, RenderedDefault::format($branchDefault));
+                $sites[] = sprintf('%s/%d=%s', $keyword, $branchIndex, $branchDefault->format());
             }
 
             throw new SchemaException(

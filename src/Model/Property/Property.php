@@ -13,13 +13,7 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
-use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class Property
- *
- * @package PHPModelGenerator\Model\Property
- */
 class Property extends AbstractProperty
 {
     /** @var PropertyType|null */
@@ -38,9 +32,7 @@ class Property extends AbstractProperty
     protected $comment = null;
     /** @var array */
     protected $examples = [];
-    /** @var mixed */
-    protected $defaultValue;
-    protected bool $nullDefaultDeclared = false;
+    protected ?DefaultValue $defaultValue = null;
 
     /** @var Validator[] */
     protected $validators = [];
@@ -354,12 +346,9 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->defaultValue = $defaultValue !== null && !$raw
-            ? RenderHelper::varExportArray($defaultValue)
-            : $defaultValue;
-        $this->nullDefaultDeclared = false;
+        $this->defaultValue = $defaultValue;
 
         return $this;
     }
@@ -367,28 +356,9 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->defaultValue;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function setNullDefaultDeclared(): PropertyInterface
-    {
-        $this->defaultValue = null;
-        $this->nullDefaultDeclared = true;
-
-        return $this;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function isNullDefaultDeclared(): bool
-    {
-        return $this->nullDefaultDeclared;
     }
 
     /**

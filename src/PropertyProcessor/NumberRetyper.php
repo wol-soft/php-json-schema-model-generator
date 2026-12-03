@@ -7,6 +7,7 @@ namespace PHPModelGenerator\PropertyProcessor;
 use PHPModelGenerator\Draft\Element\Type;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -340,14 +341,14 @@ class NumberRetyper
         $json = $property->getJsonSchema()->getJson();
         $default = $json['default'] ?? null;
 
-        if ($property->getDefaultValue() === null) {
+        if (DefaultValue::assignedTo($property) === null) {
             return;
         }
 
         if (is_int($default)) {
-            $property->setDefaultValue($default);
+            $property->setDefaultValue(DefaultValue::fromValue($default));
         } elseif (!$keepFloat && is_float($default) && floor($default) === $default && abs($default) <= PHP_INT_MAX) {
-            $property->setDefaultValue((int) $default);
+            $property->setDefaultValue(DefaultValue::fromValue((int) $default));
         }
     }
 
