@@ -24,6 +24,7 @@ use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\CompositionBranchPosition;
 use Throwable;
+use PHPModelGenerator\Utils\RenderedDefault;
 
 /**
  * Validates the values a schema lists itself (`const`, `enum`, `default`) against the validators of their property
@@ -240,7 +241,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
 
         if ($renderedDefault !== null) {
             try {
-                $default = eval("return $renderedDefault;");
+                $default = RenderedDefault::evaluate($renderedDefault);
             } catch (Throwable) {
                 return;
             }

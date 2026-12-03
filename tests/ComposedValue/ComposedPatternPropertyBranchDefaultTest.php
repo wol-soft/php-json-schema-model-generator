@@ -151,8 +151,8 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
             // property name — they disagree, so generation must throw SchemaException.
             'pattern default conflicts with branch default' => [
                 'PatternPropertyBranchDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' under oneOf composition"
-                . " in file .+: pattern '\\^retry_'=5, oneOf/1=3\\.#",
+                "#^Conflicting default values for property 'retry_count' under oneOf composition"
+                . " in file .+\\.json: pattern '\\^retry_'=5, oneOf/1=3 at line \\d+, column \\d+$#",
             ],
             // The root property declares default=10; the pattern declares default=3 — they
             // disagree, so generation must throw SchemaException.

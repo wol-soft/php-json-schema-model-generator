@@ -172,12 +172,12 @@ class PropertyMerger
             && !$this->declareEqualDefaults($existing, $incoming)
         ) {
             throw new SchemaException(sprintf(
-                "Conflicting default values for property '%s': '%s' declared at '%s'"
-                    . " conflicts with '%s' declared at '%s' in file %s",
+                "Conflicting default values for property '%s': %s declared at '%s'"
+                    . " conflicts with %s declared at '%s' in file %s",
                 $existing->getName(),
-                $existingDefault,
+                RenderedDefault::format($existingDefault),
                 $existing->getJsonSchema()->getPointer(),
-                $incomingDefault,
+                RenderedDefault::format($incomingDefault),
                 $incoming->getJsonSchema()->getPointer(),
                 $existing->getJsonSchema()->getFile(),
             ));

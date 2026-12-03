@@ -36,6 +36,7 @@ use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
+use PHPModelGenerator\Utils\RenderedDefault;
 
 class SchemaProcessor
 {
@@ -1137,13 +1138,13 @@ class SchemaProcessor
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' under %s composition in file %s:"
-                            . " root=%s, %s=%s.",
+                            . ' root=%s, %s=%s',
                         $branchProperty->getName(),
                         $this->getCompositionKeyword($validator),
                         $branchProperty->getJsonSchema()->getFile(),
-                        $existingDefault,
+                        RenderedDefault::format($existingDefault),
                         $branchLabel,
-                        $branchDefault,
+                        RenderedDefault::format($branchDefault),
                     ),
                     $branchProperty->getJsonSchema(),
                 );
@@ -1172,14 +1173,14 @@ class SchemaProcessor
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' under %s composition in file %s:"
-                            . " pattern '%s'=%s, %s=%s.",
+                            . " pattern '%s'=%s, %s=%s",
                         $branchProperty->getName(),
                         $this->getCompositionKeyword($validator),
                         $branchProperty->getJsonSchema()->getFile(),
                         $pattern,
-                        $patternDefault,
+                        RenderedDefault::format($patternDefault),
                         $branchLabel,
-                        $effectiveBranchDefault,
+                        RenderedDefault::format($effectiveBranchDefault),
                     ),
                     $branchProperty->getJsonSchema(),
                 );
@@ -1278,12 +1279,12 @@ class SchemaProcessor
 
             $sites = [];
             foreach ($defaultsByBranch as $branchIndex => $branchDefault) {
-                $sites[] = sprintf('%s/%d=%s', $keyword, $branchIndex, $branchDefault);
+                $sites[] = sprintf('%s/%d=%s', $keyword, $branchIndex, RenderedDefault::format($branchDefault));
             }
 
             throw new SchemaException(
                 sprintf(
-                    "Conflicting default values for property '%s' under %s composition in file %s: %s.",
+                    "Conflicting default values for property '%s' under %s composition in file %s: %s",
                     $propertyName,
                     $keyword,
                     $compositionProperty->getJsonSchema()->getFile(),

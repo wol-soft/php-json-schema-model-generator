@@ -402,7 +402,13 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     public function testDefaultValuesConflictThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/Conflicting default values for property .name./');
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote(
+                "Conflicting default values for property 'name': \"Bob\" declared at '/properties/name' conflicts"
+                    . " with \"Alice\" declared at '/definitions/base/properties/name' in file ",
+                '/',
+            ) . '\S+\.json$/',
+        );
 
         $this->generateClassFromFile('DefaultValuesConflict.json');
     }
@@ -454,7 +460,13 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     public function testDefaultValuesConflictWithUntypedRefPropertyThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/Conflicting default values for property .name./');
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote(
+                "Conflicting default values for property 'name': \"Bob\" declared at '/properties/name' conflicts"
+                    . " with \"Alice\" declared at '/definitions/base/properties/name' in file ",
+                '/',
+            ) . '\S+\.json$/',
+        );
 
         $this->generateClassFromFile('DefaultValuesConflictUntypedRef.json');
     }
@@ -491,7 +503,13 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     public function testPropertyLevelDefaultValuesConflictThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/Conflicting default values for property .name./');
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote(
+                "Conflicting default values for property 'name': \"Bob\" declared at '/properties/name' conflicts"
+                    . " with \"Alice\" declared at '/definitions/nameDef' in file ",
+                '/',
+            ) . '\S+\.json$/',
+        );
 
         $this->generateClassFromFile('PropertyLevelDefaultValuesConflict.json');
     }

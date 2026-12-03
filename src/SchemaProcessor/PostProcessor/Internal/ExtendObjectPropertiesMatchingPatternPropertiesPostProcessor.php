@@ -18,6 +18,7 @@ use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeNameFormatter;
+use PHPModelGenerator\Utils\RenderedDefault;
 
 class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostProcessor
 {
@@ -149,8 +150,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
                         implode(', ', array_map(
-                            static fn(string $patternKey, string $defaultRepr): string =>
-                                "'" . $patternKey . "'=" . $defaultRepr,
+                            static fn(string $patternKey, string $renderedDefault): string =>
+                                "'" . $patternKey . "'=" . RenderedDefault::format($renderedDefault),
                             array_keys($matchingPatternDefaults),
                             array_values($matchingPatternDefaults),
                         )),
@@ -169,9 +170,9 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                             . " in file %s: root=%s, pattern '%s'=%s",
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
-                        $existingDefault,
+                        RenderedDefault::format($existingDefault),
                         array_key_first($matchingPatternDefaults),
-                        $agreedPatternDefault,
+                        RenderedDefault::format($agreedPatternDefault),
                     ),
                     $property->getJsonSchema(),
                 );
