@@ -93,10 +93,11 @@ class EnumPostProcessor extends PostProcessor
         // already; skip re-conversion but still recurse so deeper sub-schemas are reached.
         if (isset($json['enum']) && !$this->hasEnumFilterAlreadyApplied($property)) {
             // Filter incompatible values before validation so that e.g. a string-typed enum
-            // with a stray integer value is still valid (and the integer is removed with a warning).
+            // with a stray integer value is still valid (LiteralValueValidationPostProcessor reports the integer).
+            $json = $this->convertIntegralFloatsOfIntegerEnum($json);
             $values = $this->filterValuesByDeclaredType($json);
 
-            if ($this->validateEnum($property, $values)) {
+            if ($this->validateEnum($property, $json, $values)) {
                 $this->convertEnumProperty($property, $schema, $generatorConfiguration, $json, $values);
             }
         }
@@ -280,7 +281,7 @@ class EnumPostProcessor extends PostProcessor
     /**
      * @throws SchemaException
      */
-    private function validateEnum(PropertyInterface $property, array $values): bool
+    private function validateEnum(PropertyInterface $property, array $json, array $values): bool
     {
         $throw = function (string $message) use ($property): void {
             throw new SchemaException(
@@ -292,8 +293,6 @@ class EnumPostProcessor extends PostProcessor
                 $property->getJsonSchema(),
             );
         };
-
-        $json = $property->getJsonSchema()->getJson();
 
         $types = $this->getArrayTypes($values);
 
@@ -328,6 +327,34 @@ class EnumPostProcessor extends PostProcessor
         }
 
         return true;
+    }
+
+    /**
+     * JSON Schema compares numbers by their value, so the integral float 1.0 is the value 1 of an integer property,
+     * which the generated class holds as the int 1. The enum values and the values of the enum-map are therefore
+     * converted to int when the property only accepts integers. Leaving 1.0 out of the enum as a value which can't be
+     * an integer was rejected: the input 1 was no valid backing value of the enum, and the value was dropped silently
+     * (the literal value check accepts 1.0 for an integer property).
+     */
+    private function convertIntegralFloatsOfIntegerEnum(array $json): array
+    {
+        $declaredTypes = (array) ($json['type'] ?? []);
+
+        if (!in_array('integer', $declaredTypes, true) || in_array('number', $declaredTypes, true)) {
+            return $json;
+        }
+
+        $convert = static fn(mixed $value): mixed => is_float($value) && floor($value) === $value
+            ? (int) $value
+            : $value;
+
+        $json['enum'] = array_map($convert, $json['enum']);
+
+        if (is_array($json['enum-map'] ?? null)) {
+            $json['enum-map'] = array_map($convert, $json['enum-map']);
+        }
+
+        return $json;
     }
 
     /**
