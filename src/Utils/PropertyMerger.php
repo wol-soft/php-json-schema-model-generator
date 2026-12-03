@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
@@ -13,7 +14,6 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
@@ -498,12 +498,12 @@ class PropertyMerger
      * range keywords of the number are rebuilt for the int and an integer default stays an int.
      * Only removing the cast was rejected: the range keywords of the number are guarded by
      * is_float, so they silently stopped applying to the int, and the default stayed the float the
-     * cast produced, which the getter of the int property can't return. Without a schema processor
-     * (a merge() caller which passes none) only the cast is removed.
+     * cast produced, which the getter of the int property can't return.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
      *
      * @throws SchemaException
+     * @throws LogicException when a number is narrowed to int without $schemaProcessor and $schema
      */
     private function applyNarrowedType(
         PropertyInterface $existing,
@@ -533,15 +533,20 @@ class PropertyMerger
             return;
         }
 
-        if ($schemaProcessor !== null && $schema !== null) {
-            (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($existing, []);
-
-            return;
+        // Every merge which can narrow (the allOf transfer of a composition, the merge of a `$ref` with its
+        // siblings, the merged schema of a `$ref` object and the pattern property constraint) passes the schema
+        // processor and the schema. Falling back to only removing the int-to-float cast was rejected: the range
+        // keywords of the number are guarded by is_float and silently stopped applying to the int.
+        if ($schemaProcessor === null || $schema === null) {
+            throw new LogicException(
+                sprintf(
+                    "The number property '%s' is narrowed to int without a schema processor and a schema to retype it",
+                    $existing->getName(),
+                ),
+            );
         }
 
-        $existing->filterDecorators(
-            static fn($decorator): bool => !($decorator instanceof IntToFloatCastDecorator),
-        );
+        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($existing, []);
     }
 
     private function reapplyTypeSpecificConstraintsIfNeeded(

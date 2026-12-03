@@ -54,8 +54,15 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         }
 
         foreach ($schema->getProperties() as $property) {
+            // Can't be reached while this post processor runs first: internal properties (the additional and pattern
+            // property collections, the composition and serialization helpers) are only added by the post processors
+            // which run after it. Kept as a guard in case the order changes: an internal property whose name matches a
+            // forbidden pattern (e.g. the collection 'patternProperties' and the pattern '^pattern') would otherwise
+            // fail the generation.
             if ($property->isInternal()) {
+                // @codeCoverageIgnoreStart
                 continue;
+                // @codeCoverageIgnoreEnd
             }
 
             /** @var ForbiddenPatternPropertiesValidator $forbiddenValidator */
