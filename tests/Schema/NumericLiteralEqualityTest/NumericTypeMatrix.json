@@ -320,6 +320,12 @@
         "a"
       ]
     },
+    "untypedBeyondFloatPrecisionEnum": {
+      "enum": [
+        9007199254740993,
+        "a"
+      ]
+    },
     "multiTypeEnum": {
       "type": [
         "number",

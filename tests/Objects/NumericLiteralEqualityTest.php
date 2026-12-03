@@ -144,6 +144,7 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
         $acceptedValues = [
             'untypedMixedEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
             'multiTypeEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
+            'untypedBeyondFloatPrecisionEnum' => [[9007199254740993, 9007199254740993]],
             // number narrowed to int by the allOf
             'narrowedEnum' => [[1, 1]],
             // number narrowed to int by an allOf branch of the object declaring the property again
@@ -185,6 +186,13 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 "Value for 'numberRetypedIntegralFloatAndFloat' must be one of [1,2.5], got 2",
             ],
             'narrowedByAllOfBranch' => [2, "Value for 'narrowedByAllOfBranch' must be one of [1,2.5], got 2"],
+            // 2^53 + 1 has no float counterpart: the float 2^53 merely compares loosely equal to it. Replacing the
+            // float with the int literal was rejected, it stored a different number than the one provided.
+            'untypedBeyondFloatPrecisionEnum' => [
+                9007199254740992.0,
+                "Value for 'untypedBeyondFloatPrecisionEnum' must be one of [9007199254740993,\"a\"], got"
+                    . ' 9007199254740992',
+            ],
             'numberConstInt' => [6, "Value for 'numberConstInt' must be 5, got 6"],
             'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6"],
         ];
