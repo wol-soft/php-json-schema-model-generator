@@ -2,8 +2,8 @@
   "type": "object",
   "properties": {
     "property": {
-      "enum": [10, "11"],
-      "default": 11
+      "type": "array",
+      "default": null
     }
   }
 }

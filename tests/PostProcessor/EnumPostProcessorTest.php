@@ -15,12 +15,12 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\EnumPostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\DraftRunContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionEnum;
 use TypeError;
 use UnitEnum;
-use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 #[ApplicableDrafts]
 class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
@@ -289,6 +289,34 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $object->setProperty(1);
     }
 
+    /**
+     * 1.0 is the JSON number 1, which an integer property accepts, so it is the case backed by the int 1. Leaving it
+     * out of the enum as a value which can't be an integer was rejected: the generated class rejected the input 1 as
+     * no valid backing value, and nothing reported the dropped value.
+     */
+    public function testIntegralFloatOfAnIntegerEnumIsTheIntCase(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'IntegerEnumWithIntegralFloat.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(1, (new $className(['property' => 1]))->getProperty()->value);
+        $this->assertSame(2, (new $className(['property' => 2]))->getProperty()->value);
+
+        $enum = $this->getReturnType($className, 'getProperty')->getName();
+
+        $this->assertSame(
+            ['One' => 1, 'Two' => 2],
+            array_combine(
+                array_map(static fn(BackedEnum $case): string => $case->name, $enum::cases()),
+                array_map(static fn(BackedEnum $case): int => $case->value, $enum::cases()),
+            ),
+        );
+    }
+
     public function testMixedEnum(): void
     {
         $this->addPostProcessor();
@@ -491,6 +519,21 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('_2Value', $object->getProperty()->name);
     }
 
+    /**
+     * A null default isn't mapped to a case of the enum: the class doesn't assign it, so a property which isn't
+     * provided stays null like a property without a default. Mapping it was rejected: null names no case, and the
+     * generation crashed.
+     */
+    public function testNullDefaultIsNotMappedToACase(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile('EnumPropertyNullDefault.json');
+
+        $this->assertNull((new $className())->getProperty());
+        $this->assertSame('second', (new $className(['property' => 'second']))->getProperty()->value);
+    }
+
     public function testNotProvidedRequiredEnumThrowsAnException(): void
     {
         $this->addPostProcessor();
@@ -659,6 +702,35 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         // Generation must succeed and valid enum values must be accepted.
         $object = new $className(['state' => 'active']);
         $this->assertNotNull($object->getState());
+    }
+
+    /**
+     * Enum branches of a composition on a property which declares `type: string` are converted to
+     * enum classes, and the type of the property is derived from the branches again afterwards.
+     * The property returns an enum object, so the type hint has to name the enum classes next to
+     * the string. Narrowing the branch types to the declared string would drop the classes and
+     * leave a getter which returns an enum under a `?string` type hint (a TypeError on read).
+     */
+    public function testEnumBranchesUnderDeclaredStringTypeKeepTheEnumClassesInTheTypeHint(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'EnumAnyOfBranchesUnderDeclaredStringType.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertGeneratedEnums(2);
+
+        $returnTypeNames = $this->getReturnTypeNames($className, 'getState');
+        $this->assertCount(4, $returnTypeNames);
+        $this->assertContains('string', $returnTypeNames);
+        $this->assertContains('null', $returnTypeNames);
+        $this->assertCount(2, preg_grep('/State(_1)?$/', $returnTypeNames));
+
+        foreach (['active', 'inactive', 'pending'] as $state) {
+            $this->assertNotNull((new $className(['state' => $state]))->getState());
+        }
     }
 
     private function draftAwareEnumConfig(): array

@@ -30,35 +30,35 @@ class ComposedBranchDefaultConflictTest extends AbstractPHPModelGeneratorTestCas
             // allOf: both branches always match simultaneously — disagreement is unresolvable.
             'allOf cross-branch' => [
                 'AllOfCrossBranchConflict.json',
-                "#Conflicting default values for property 'timeout' under allOf composition"
-                . " in file .+: allOf/0=30, allOf/1=60\\.#",
+                "#^Conflicting default values for property 'timeout' under allOf composition"
+                . " in file .+\\.json: allOf/0=30, allOf/1=60 at line \\d+, column \\d+$#",
             ],
             // anyOf: multiple branches can match simultaneously — disagreement is unresolvable.
             'anyOf cross-branch' => [
                 'AnyOfCrossBranchConflict.json',
-                "#Conflicting default values for property 'timeout' under anyOf composition"
-                . " in file .+: anyOf/0=30, anyOf/1=60\\.#",
+                "#^Conflicting default values for property 'timeout' under anyOf composition"
+                . " in file .+\\.json: anyOf/0=30, anyOf/1=60 at line \\d+, column \\d+$#",
             ],
             // Root default is unconditional — any branch default that disagrees conflicts.
             'root × oneOf branch' => [
                 'RootBranchConflictOneOf.json',
-                "#Conflicting default values for property 'timeout' under oneOf composition"
-                . " in file .+: root=30, oneOf/1=60\\.#",
+                "#^Conflicting default values for property 'timeout' under oneOf composition"
+                . " in file .+\\.json: root=30, oneOf/1=60 at line \\d+, column \\d+$#",
             ],
             'root × allOf branch' => [
                 'RootBranchConflictAllOf.json',
-                "#Conflicting default values for property 'timeout' under allOf composition"
-                . " in file .+: root=30, allOf/0=60\\.#",
+                "#^Conflicting default values for property 'timeout' under allOf composition"
+                . " in file .+\\.json: root=30, allOf/0=60 at line \\d+, column \\d+$#",
             ],
             'root × anyOf branch' => [
                 'RootBranchConflictAnyOf.json',
-                "#Conflicting default values for property 'timeout' under anyOf composition"
-                . " in file .+: root=30, anyOf/1=60\\.#",
+                "#^Conflicting default values for property 'timeout' under anyOf composition"
+                . " in file .+\\.json: root=30, anyOf/1=60 at line \\d+, column \\d+$#",
             ],
             'root × if/then branch' => [
                 'RootBranchConflictIfThen.json',
-                "#Conflicting default values for property 'timeout' under if/then/else composition"
-                . " in file .+: root=30, then=60\\.#",
+                "#^Conflicting default values for property 'timeout' under if/then/else composition"
+                . " in file .+\\.json: root=30, then=60 at line \\d+, column \\d+$#",
             ],
         ];
     }
@@ -94,5 +94,29 @@ class ComposedBranchDefaultConflictTest extends AbstractPHPModelGeneratorTestCas
 
         $branchB = new $className(['kind' => 'B']);
         $this->assertSame(30, $branchB->getTimeout());
+    }
+
+    /**
+     * A null default is no conflict with a branch default: the class doesn't assign a null default, so it doesn't
+     * block the default of a matching branch either. Treating it like an assigned default was rejected: the root null
+     * default next to a branch default and a null branch default next to the default of another branch failed the
+     * generation as conflicting defaults.
+     */
+    public function testNullDefaultDoesNotConflictWithBranchDefaults(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NullDefaultNextToBranchDefaults.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        // The branch stating null defaults matches: nothing is assigned
+        $branchA = new $className(['kind' => 'A']);
+        $this->assertNull($branchA->getTimeout());
+        $this->assertNull($branchA->getRetries());
+
+        // The branch with assigned defaults matches: they replace the root null default
+        $branchB = new $className(['kind' => 'B']);
+        $this->assertSame(30, $branchB->getTimeout());
+        $this->assertSame(3, $branchB->getRetries());
     }
 }

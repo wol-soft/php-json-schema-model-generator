@@ -39,7 +39,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
             #[{{ attribute.render() }}]
         {% endforeach %}
         /**{% if viewHelper.getTypeHintAnnotation(property, true) %} @var {{ viewHelper.getTypeHintAnnotation(property, true) }}{% endif %}{% if property.getDescription() %} {{ property.getDescription() }}{% endif %} */
-        {% if property.isInternal() %}private{% else %}protected{% endif %} ${{ property.getAttribute(true) }}{% if not viewHelper.isNull(property.getDefaultValue()) %} = {{ property.getDefaultValue() }}{% endif %};
+        {% if property.isInternal() %}private{% else %}protected{% endif %} ${{ property.getAttribute(true) }}{% if not viewHelper.isNull(viewHelper.getAssignedDefaultValue(property)) %} = {{ viewHelper.getAssignedDefaultValue(property) }}{% endif %};
 
     {% endforeach %}
     #[Internal]

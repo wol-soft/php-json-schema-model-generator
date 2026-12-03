@@ -34,7 +34,11 @@ Behaviour with different inputs:
 
 .. hint::
 
-    If no value for a property with a default value is defined the default value will be validated against all rules defined in the schema. Consequently you may get a validation error if the default value doesn't match your constraints.
+    If no value for a property with a default value is defined the default value will be validated against all rules defined in the schema. A default which can never pass these rules is rejected at generation time with a ``SchemaException`` (e.g. ``Invalid default value "ab" for property 'example' in file ...: it violates 'minLength' 3``), see `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__. A rule the generator can't evaluate at generation time (e.g. one applied after a filter) is only checked when the model is created.
+
+    Numbers are compared by their value: an integer default of a ``number`` property is the float of the same value, and an integral float default (e.g. ``5.0``) of an ``integer`` property is the int ``5`` (a float beyond the int range, from 2^63 on, has no int counterpart and is rejected). The default of a property narrowed to ``int`` (by a composition, or by an ``integer`` declaration next to a ``$ref`` to a ``number`` definition) is converted from the value the schema declares as well.
+
+    Without `implicit null <../gettingStarted.html#implicit-null>`__ the ``"default": null`` of an optional property which rejects null is only reported with a warning: the generated class doesn't assign a null default, a property which isn't provided is null anyway. The null default of a required property is rejected.
 
     If you use a `filter <../nonStandardExtensions/filter.html>`__ on a property with a default value the default value will be filtered if no value is provided for the property. If the filter is a `transforming filter <../nonStandardExtensions/filter.html#transforming-filter>`__ the default value will be transformed.
 

@@ -217,7 +217,8 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Property 'age' is defined with conflicting types across allOf branches/",
+            "/^Property 'age' is defined with conflicting types across allOf branches: allOf requires all constraints"
+                . ' to hold simultaneously, making this schema unsatisfiable at line \\d+, column \\d+$/',
         );
 
         $this->generateClassFromFile('AgeAllOfConflicting.json');

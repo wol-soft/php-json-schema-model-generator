@@ -124,6 +124,14 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\All
     The generator treats the contradiction as a mistake rather than as a way to forbid a value and throws a
     ``SchemaException`` at generation time; use the schema ``false`` to forbid a property explicitly. The branches of
     the other composition keywords are only dead in this case, so the generator emits a warning for them instead.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
+
+.. note::
+
+    The ``type`` declared on the property itself takes part in this check. A property declaring
+    ``"type": "string"`` with an ``allOf`` branch of ``"type": "integer"`` is rejected with a
+    ``SchemaException`` at generation time, instead of generating a class which rejects every value.
+    See `Declared type and branch types <crossTypedComposition.html#declared-type-and-branch-types>`__.
 
 .. note::
 

@@ -13,16 +13,17 @@ use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * A composition branch which declares no `type` inherits the type of the enclosing schema (the root of a schema
- * always counts as an object). A branch whose `enum`/`const` lists no value of that type can never be satisfied. For
- * an `allOf`, where every branch has to hold, the whole composition is unsatisfiable and rejected during the
- * generation. For the other compositions the branch is merely dead and reported with a warning.
+ * always counts as an object). A branch whose `enum`/`const` lists no value of that type can never be satisfied: the
+ * values are validated against the validators of the branch, its inherited type check included (see
+ * LiteralValueValidationTest). For an `allOf`, where every branch has to hold, the whole composition is unsatisfiable
+ * and rejected during the generation. For the other compositions the branch is merely dead and reported with a
+ * warning.
  */
 #[ApplicableDrafts]
 class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 {
-    private const string WARNING_MESSAGE = "Composition branch {branch} for '{property}' is forced to type {type} by"
-        . " the inherited parent type, but its 'enum'/'const' contains no value of that type - the branch can never"
-        . ' be satisfied';
+    private const string WARNING_MESSAGE = "Composition branch at '{pointer}' of property '{property}' in file {file}"
+        . ' can never be satisfied: {reason}';
 
     /**
      * The root of the schema is an object and the enum of the second branch lists no object, so no instance can
@@ -43,7 +44,12 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             $this->fail('Expected the allOf branch which can never hold an object to be rejected');
         } catch (SchemaException $exception) {
             $this->assertMatchesRegularExpression(
-                self::allOfRejectionPattern(2, '[A-Za-z0-9_]+', "'object'"),
+                self::allOfRejectionPattern(
+                    '/allOf/1',
+                    '[A-Za-z0-9_]+',
+                    "every enum value violates the schema of the property: 1 ('type' 'object'), 2 ('type' 'object'),"
+                        . " 3 ('type' 'object')",
+                ),
                 $exception->getMessage(),
             );
             $this->assertSame(1, $exception->getSourceLine());
@@ -53,25 +59,66 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
     public static function unsatisfiableAllOfBranchDataProvider(): array
     {
+        $enumViolation = 'every enum value violates the schema of the property: ';
+
         return [
-            'string type, integer values' => ['string', ['enum' => [1, 2]], 'value', "'string'"],
-            'string type, null const' => ['string', ['const' => null], 'value', "'string'"],
-            'integer type, fractional const' => ['integer', ['const' => 1.5], 'value', "'integer'"],
-            'number type, numeric string values' => ['number', ['enum' => ['1']], 'value', "'number'"],
-            'boolean type, string const' => ['boolean', ['const' => 'true'], 'value', "'boolean'"],
-            'array type, object value' => ['array', ['enum' => [['name' => 'a']]], 'value', "'array'"],
-            'null type, integer const' => ['null', ['const' => 0], 'value', "'null'"],
+            'string type, integer values' => [
+                'string',
+                ['enum' => [1, 2]],
+                'value',
+                $enumViolation . "1 ('type' 'string'), 2 ('type' 'string')",
+            ],
+            'integer type, fractional const' => [
+                'integer',
+                ['const' => 1.5],
+                'value',
+                "its const 1.5 violates 'type' 'integer'",
+            ],
+            'number type, numeric string values' => [
+                'number',
+                ['enum' => ['1']],
+                'value',
+                $enumViolation . "\"1\" ('type' 'number')",
+            ],
+            'boolean type, string const' => [
+                'boolean',
+                ['const' => 'true'],
+                'value',
+                "its const \"true\" violates 'type' 'boolean'",
+            ],
+            'array type, object value' => [
+                'array',
+                ['enum' => [['name' => 'a']]],
+                'value',
+                $enumViolation . "{\"name\":\"a\"} ('type' 'array')",
+            ],
+            'null type, integer const' => ['null', ['const' => 0], 'value', "its const 0 violates 'type' 'null'"],
             'type list without a matching member' => [
                 ['string', 'null'],
                 ['enum' => [1, 2]],
                 'value',
-                "['string', 'null']",
+                $enumViolation . "1 ('type' ['string', 'null']), 2 ('type' ['string', 'null'])",
             ],
             // The enum alone could be satisfied, the const rules out its only string
-            'enum satisfiable, const not' => ['string', ['enum' => ['a', 1], 'const' => 1], 'value', "'string'"],
+            'enum satisfiable, const not' => [
+                'string',
+                ['enum' => ['a', 1], 'const' => 1],
+                'value',
+                "its const 1 violates 'type' 'string'",
+            ],
             // The property of the nested object schema is named after the generated class
-            'nested object, scalar const' => ['object', ['const' => 5], '[A-Za-z0-9_]+', "'object'"],
-            'nested object, list value' => ['object', ['enum' => [[1, 2]]], '[A-Za-z0-9_]+', "'object'"],
+            'nested object, scalar const' => [
+                'object',
+                ['const' => 5],
+                '[A-Za-z0-9_]+',
+                "its const 5 violates 'type' 'object'",
+            ],
+            'nested object, list value' => [
+                'object',
+                ['enum' => [[1, 2]]],
+                '[A-Za-z0-9_]+',
+                $enumViolation . "[1,2] ('type' 'object')",
+            ],
         ];
     }
 
@@ -84,15 +131,54 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         string | array $inheritedType,
         array $branch,
         string $propertyPattern,
-        string $expectedType,
+        string $reason,
     ): void {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(self::allOfRejectionPattern(1, $propertyPattern, $expectedType));
+        $this->expectExceptionMessageMatches(
+            self::allOfRejectionPattern('/properties/value/allOf/0', $propertyPattern, $reason),
+        );
 
         $this->generateClassFromFileTemplate(
             'ListCompositionBranchUnderTypedProperty.json',
             [json_encode($inheritedType), 'allOf', json_encode($branch)],
             escape: false,
+        );
+    }
+
+    /**
+     * A `null` const of a branch inheriting `string` is validated by the type check of the branch, which follows the
+     * configuration: with implicit null an optional property, and its branches, accept null, so the branch can be
+     * satisfied. Without implicit null the type check rejects null and the allOf can never be satisfied. Rejecting
+     * the const by the JSON type alone was rejected: the generated class accepts null with implicit null.
+     */
+    public function testNullConstOfAnAllOfBranchInheritingStringDependsOnImplicitNull(): void
+    {
+        $logger = new RecordingLogger();
+
+        $this->generateClassFromFileTemplate(
+            'ListCompositionBranchUnderTypedProperty.json',
+            [json_encode('string'), 'allOf', json_encode(['const' => null])],
+            (new GeneratorConfiguration())->setLogger($logger),
+            escape: false,
+            implicitNull: true,
+        );
+
+        $this->assertSame([], $this->collectInheritedTypeWarnings($logger));
+
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            self::allOfRejectionPattern(
+                '/properties/value/allOf/0',
+                'value',
+                "its const null violates 'type' 'string'",
+            ),
+        );
+
+        $this->generateClassFromFileTemplate(
+            'ListCompositionBranchUnderTypedProperty.json',
+            [json_encode('string'), 'allOf', json_encode(['const' => null])],
+            escape: false,
+            implicitNull: false,
         );
     }
 
@@ -187,7 +273,9 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     public function testEmptyEnumOfAnAllOfBranchKeepsItsOwnDiagnostic(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/^Empty enum property value in file .+\.json at line \d+, column \d+$/');
+        $this->expectExceptionMessageMatches(
+            "/^Empty enum property 'value' in file .+\\.json at line \\d+, column \\d+$/",
+        );
 
         $this->generateClassFromFileTemplate(
             'ListCompositionBranchUnderTypedProperty.json',
@@ -198,13 +286,23 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
     public static function deadObjectBranchDataProvider(): array
     {
+        $enumViolation = "every enum value violates the schema of the property: 1 ('type' 'object'),"
+            . " 2 ('type' 'object'), 3 ('type' 'object')";
+
         return [
-            'anyOf' => ['RootLevelAnyOfObjectTypeInjectionUnsatisfiableEnum.json', ['#2']],
-            'oneOf' => ['RootLevelOneOfObjectTypeInjectionUnsatisfiableConst.json', ['#2']],
-            'not' => ['RootLevelNotObjectTypeInjectionUnsatisfiableEnum.json', ["'not'"]],
+            'anyOf' => ['RootLevelAnyOfObjectTypeInjectionUnsatisfiableEnum.json', ['/anyOf/1' => $enumViolation]],
+            'oneOf' => [
+                'RootLevelOneOfObjectTypeInjectionUnsatisfiableConst.json',
+                ['/oneOf/1' => "its const \"text\" violates 'type' 'object'"],
+            ],
+            'not' => ['RootLevelNotObjectTypeInjectionUnsatisfiableEnum.json', ['/not' => $enumViolation]],
             'if, then and else' => [
                 'RootLevelIfObjectTypeInjectionUnsatisfiableEnum.json',
-                ["'if'", "'then'", "'else'"],
+                [
+                    '/if' => $enumViolation,
+                    '/then' => "its const 4 violates 'type' 'object'",
+                    '/else' => "its const \"text\" violates 'type' 'object'",
+                ],
             ],
         ];
     }
@@ -214,23 +312,24 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
      * satisfiable (another branch of the `anyOf`/`oneOf` matches, a `not` of a dead branch holds for every instance,
      * an `if` which never matches selects the `else` branch), so the generation proceeds and warns about the branch.
      *
-     * @param string[] $expectedBranchLabels
+     * @param array<string, string> $expectedReasons the reason of the warning by the pointer of the branch
      */
     #[DataProvider('deadObjectBranchDataProvider')]
-    public function testDeadBranchOfTheRootObjectIsWarnedAbout(string $schemaFile, array $expectedBranchLabels): void
+    public function testDeadBranchOfTheRootObjectIsWarnedAbout(string $schemaFile, array $expectedReasons): void
     {
         $logger = new RecordingLogger();
 
         $className = $this->generateClassFromFile($schemaFile, (new GeneratorConfiguration())->setLogger($logger));
 
-        $this->assertSame(
+        $this->assertEqualsCanonicalizing(
             array_map(
-                static fn(string $branchLabel): array => [
-                    'branch' => $branchLabel,
+                static fn(string $pointer, string $reason): array => [
+                    'pointer' => $pointer,
                     'property' => $className,
-                    'type' => "'object'",
+                    'reason' => $reason,
                 ],
-                $expectedBranchLabels,
+                array_keys($expectedReasons),
+                $expectedReasons,
             ),
             $this->collectInheritedTypeWarnings($logger),
         );
@@ -252,47 +351,64 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $logger = new RecordingLogger();
 
+        // The second branch keeps the composition satisfiable: with every branch dead the property can never be
+        // valid, which fails the generation (see LiteralValueValidationTest).
         $this->generateClassFromFileTemplate(
             'ListCompositionBranchUnderTypedProperty.json',
-            [json_encode($inheritedType), $compositionKeyword, json_encode(['enum' => [1, 2]])],
+            [
+                json_encode($inheritedType),
+                $compositionKeyword,
+                json_encode(['enum' => [1, 2]]) . ', ' . json_encode(['minLength' => 1]),
+            ],
             (new GeneratorConfiguration())->setLogger($logger),
             escape: false,
         );
 
         $this->assertSame(
-            [['branch' => '#1', 'property' => 'value', 'type' => $expectedType]],
+            [
+                [
+                    'pointer' => "/properties/value/$compositionKeyword/0",
+                    'property' => 'value',
+                    'reason' => "every enum value violates the schema of the property: 1 ('type' $expectedType),"
+                        . " 2 ('type' $expectedType)",
+                ],
+            ],
             $this->collectInheritedTypeWarnings($logger),
         );
     }
 
-    private static function allOfRejectionPattern(int $branchNumber, string $propertyPattern, string $type): string
+    private static function allOfRejectionPattern(string $pointer, string $propertyPattern, string $reason): string
     {
         return '/^'
-            . preg_quote("Composition branch #$branchNumber for '", '/')
+            . preg_quote("Composition branch at '$pointer' of property '", '/')
             . $propertyPattern
             . preg_quote("' in file ", '/')
             . ".+\.json"
-            . preg_quote(
-                " is forced to type $type by the inherited parent type, but its 'enum'/'const' contains no value"
-                    . ' of that type: the allOf composition can never be satisfied',
-                '/',
-            )
+            . preg_quote(" can never be satisfied: $reason", '/')
             . ' at line \d+, column \d+$/';
     }
 
     /**
+     * Every warning names the schema file the branch is written in, which is the generated schema file of the test:
+     * its path is asserted here and left out of the returned context, as it is unique per test run.
+     *
      * @return array<int, array<string, mixed>> The context of every warning about a branch which can't satisfy the
      *                                          type it inherits, in the order the warnings were emitted.
      */
     private function collectInheritedTypeWarnings(RecordingLogger $logger): array
     {
-        return array_values(array_map(
-            static fn(array $entry): array => $entry['context'],
-            array_filter(
-                $logger->getEntries(),
-                static fn(array $entry): bool => $entry['level'] === 'warning'
-                    && $entry['message'] === self::WARNING_MESSAGE,
-            ),
-        ));
+        $contexts = [];
+
+        foreach ($logger->getEntries() as $entry) {
+            if ($entry['level'] !== 'warning' || $entry['message'] !== self::WARNING_MESSAGE) {
+                continue;
+            }
+
+            $this->assertSchemaFileOfThisTest($entry['context']['file'] ?? null);
+            unset($entry['context']['file']);
+            $contexts[] = $entry['context'];
+        }
+
+        return $contexts;
     }
 }

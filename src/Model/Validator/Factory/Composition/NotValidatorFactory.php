@@ -13,8 +13,12 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\RequiredPropertyValidator;
+use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\ArrayItemFilterScope;
@@ -50,13 +54,10 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
         }
 
         // Inherit the parent type into the not branch before wrapping in array.
-        // inheritPropertyType for 'not' treats $json['not'] as a single schema object,
+        // BranchTypeInheritance for 'not' treats $json['not'] as a single schema object,
         // so it must run before we wrap it in an array for iteration.
-        [$propertySchema, $injectedTypeBranchIndices] = $this->inheritPropertyType(
-            $schemaProcessor,
-            $property,
-            $propertySchema,
-        );
+        $branchTypeInheritance = new BranchTypeInheritance($schemaProcessor, $schema, $this->key);
+        [$propertySchema, $injectedTypeBranchIndices] = $branchTypeInheritance->inherit($propertySchema);
         // Check for filter keywords after type inheritance so that branches that inherit
         // 'object' from the parent are correctly treated as object-typed (their properties
         // are processed as a nested schema and are not subject to ComposedItem $value reset).
@@ -90,6 +91,16 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
                 $compositionProperty,
                 $property,
                 "a 'not' composition branch",
+            );
+        }
+
+        foreach ($compositionProperties as $compositionProperty) {
+            $compositionProperty->onResolve(
+                static fn() => (new NumberRetyper($schemaProcessor, $schema))->retypeForIntegerSchemas(
+                    $property,
+                    $compositionProperties,
+                    self::acceptsEveryInteger($compositionProperty),
+                ),
             );
         }
 
@@ -197,5 +208,21 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
             ))->withJsonPointer($propertySchema->getPointer() . '/not'),
             100,
         );
+    }
+
+    /**
+     * Whether the negated schema accepts every int: it validates nothing but a type which admits an int (e.g.
+     * `{"type": "integer"}`), so the `not` rejects every int and the property never holds one. A schema with any
+     * other validator (e.g. a `minimum`) may reject an int, which the `not` then accepts.
+     */
+    private static function acceptsEveryInteger(PropertyInterface $negatedSchema): bool
+    {
+        $validators = $negatedSchema->getOrderedValidators();
+
+        return $validators !== [] && array_filter(
+            $validators,
+            static fn(PropertyValidatorInterface $validator): bool => !$validator instanceof TypeCheckInterface
+                || !in_array('int', $validator->getTypes(), true),
+        ) === [];
     }
 }

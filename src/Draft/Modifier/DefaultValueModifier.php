@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Draft\Modifier;
 
-use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeConverter;
 
 class DefaultValueModifier implements ModifierInterface
@@ -32,7 +34,7 @@ class DefaultValueModifier implements ModifierInterface
         if ($this->isScalarInsideCompositionBranch($propertySchema)) {
             $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
                 "Property '{property}' declares a default value inside a composition branch in file"
-                    . " '{file}'. Scalar branch defaults are unreachable and will be ignored.",
+                    . " '{file}': scalar branch defaults are unreachable and are ignored",
                 ['property' => $property->getName(), 'file' => $propertySchema->getFile()],
             );
 
@@ -40,19 +42,55 @@ class DefaultValueModifier implements ModifierInterface
         }
 
         $default = $json['default'];
+
+        if ($default === null) {
+            $property->setDefaultValue(DefaultValue::fromValue(null));
+            return;
+        }
+
         $types   = isset($json['type']) ? (array) $json['type'] : [];
 
         if (empty($types)) {
-            $property->setDefaultValue($default);
+            $property->setDefaultValue(DefaultValue::fromValue($default));
             return;
         }
 
         foreach ($types as $jsonType) {
             $phpType = TypeConverter::jsonSchemaToPHP($jsonType);
 
-            // Allow integer literals as defaults for 'number' (float) properties
+            // Allow integer literals as defaults for 'number' (float) properties. A number whose type
+            // check a composition already made accept an int (int | float, or int when narrowed)
+            // keeps the int the schema declares: the float would be rejected by an int property, and
+            // an int | float property would hand out 5.0 for a default but 5 for the same input.
+            // The type check is consulted, not getType(): a transforming filter replaces the type
+            // with its output type, and an int output (e.g. a rounding filter) doesn't stop the
+            // number from casting its input, so its default has to be cast as well.
             if ($phpType === 'float' && is_int($default)) {
-                $default = (float) $default;
+                if ($this->typeCheckAccepts($property, 'int')) {
+                    $property->setDefaultValue(DefaultValue::fromValue($default));
+                    return;
+                }
+
+                $property->setDefaultValue(DefaultValue::fromConvertedValue((float) $default, $default));
+                return;
+            }
+
+            // An integral float is the integer of the same value (JSON Schema compares numbers by their value, like
+            // for the const and enum values of an integer), so a property holding only ints - an integer, or a number
+            // its composition narrowed to int - holds the int. Keeping the float was rejected: the type check of the
+            // generated class rejected its own default.
+            $integerDefault = NumericLiteral::toInteger($default);
+
+            if (
+                $integerDefault !== null
+                && is_float($default)
+                && ($phpType === 'int'
+                    || ($phpType === 'float'
+                        && $this->typeCheckAccepts($property, 'int')
+                        && !$this->typeCheckAccepts($property, 'float')))
+            ) {
+                $property->setDefaultValue(DefaultValue::fromConvertedValue($integerDefault, $default));
+                return;
             }
 
             $typeCheckFn = 'is_' . $phpType;
@@ -65,19 +103,29 @@ class DefaultValueModifier implements ModifierInterface
                 : (function_exists($typeCheckFn) && $typeCheckFn($default));
 
             if ($matchesType) {
-                $property->setDefaultValue($default);
+                $property->setDefaultValue(DefaultValue::fromValue($default));
                 return;
             }
         }
 
-        throw new SchemaException(
-            sprintf(
-                'Invalid type for default value of property %s in file %s',
-                $property->getName(),
-                $propertySchema->getFile(),
-            ),
-            $propertySchema,
-        );
+        // A default of none of the declared types is kept as stated: the generated class rejects it like any other
+        // value, which LiteralValueValidationPostProcessor reports once every validator of the property is known.
+        // Rejecting it here was rejected: a check by the declared type alone missed every other validator (e.g. a
+        // default shorter than the minLength) and duplicated the check of the type.
+        $property->setDefaultValue(DefaultValue::fromValue($default));
+    }
+
+    private function typeCheckAccepts(PropertyInterface $property, string $phpType): bool
+    {
+        foreach ($property->getValidators() as $validator) {
+            $typeCheck = $validator->getValidator();
+
+            if ($typeCheck instanceof TypeCheckInterface && in_array($phpType, $typeCheck->getTypes(), true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -88,7 +136,7 @@ class DefaultValueModifier implements ModifierInterface
      *
      * - A *named property inside an object-typed branch* (e.g. `sandbox` in
      *   `oneOf/1/properties/sandbox`) — its pointer ends with `/properties/<name>`.
-     *   This is the object-level branch default handled by Phase 2; it must not be dropped.
+     *   This is an object-level branch default, applied per branch at runtime; it must not be dropped.
      *
      * - A *branch schema that is itself scalar* (e.g. `oneOf/0` → `{type:string, default:"x"}`
      *   where the property value IS the discriminant) — its pointer ends with a branch-index

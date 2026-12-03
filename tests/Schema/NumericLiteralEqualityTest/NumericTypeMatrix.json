@@ -1,0 +1,397 @@
+{
+  "type": "object",
+  "properties": {
+    "integerOnlyInts": {
+      "type": "integer",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "integerIntegralFloats": {
+      "type": "integer",
+      "enum": [
+        1.0,
+        2.0
+      ]
+    },
+    "integerIntsAndFloats": {
+      "type": "integer",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "integerIntegralFloatAndFloat": {
+      "type": "integer",
+      "enum": [
+        1.0,
+        2.5
+      ]
+    },
+    "integerConstInt": {
+      "type": "integer",
+      "const": 5
+    },
+    "integerConstIntegralFloat": {
+      "type": "integer",
+      "const": 5.0
+    },
+    "numberOnlyInts": {
+      "type": "number",
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "numberOnlyFloats": {
+      "type": "number",
+      "enum": [
+        1.5,
+        2.5
+      ]
+    },
+    "numberIntegralFloats": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.0
+      ]
+    },
+    "numberIntsAndFloats": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "numberIntegralFloatAndFloat": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.5
+      ]
+    },
+    "numberConstInt": {
+      "type": "number",
+      "const": 5
+    },
+    "numberConstFloat": {
+      "type": "number",
+      "const": 5.5
+    },
+    "numberConstIntegralFloat": {
+      "type": "number",
+      "const": 5.0
+    },
+    "intOrNumberOnlyInts": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "intOrNumberOnlyFloats": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1.5,
+        2.5
+      ]
+    },
+    "intOrNumberIntegralFloats": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1.0,
+        2.0
+      ]
+    },
+    "intOrNumberIntsAndFloats": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "intOrNumberIntegralFloatAndFloat": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1.0,
+        2.5
+      ]
+    },
+    "intOrNumberConstInt": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "const": 5
+    },
+    "intOrNumberConstFloat": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "const": 5.5
+    },
+    "intOrNumberConstIntegralFloat": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "const": 5.0
+    },
+    "numberRetypedOnlyInts": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "numberRetypedOnlyFloats": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "enum": [
+        1.5,
+        2.5
+      ]
+    },
+    "numberRetypedIntegralFloats": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "enum": [
+        1.0,
+        2.0
+      ]
+    },
+    "numberRetypedIntsAndFloats": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "numberRetypedIntegralFloatAndFloat": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "enum": [
+        1.0,
+        2.5
+      ]
+    },
+    "numberRetypedConstInt": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "const": 5
+    },
+    "numberRetypedConstFloat": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "const": 5.5
+    },
+    "numberRetypedConstIntegralFloat": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ],
+      "const": 5.0
+    },
+    "untypedNoNumbers": {
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
+    "untypedOnlyInts": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "untypedOnlyFloats": {
+      "enum": [
+        1.5,
+        2.5
+      ]
+    },
+    "untypedIntegralFloats": {
+      "enum": [
+        1.0,
+        2.0
+      ]
+    },
+    "untypedIntsAndFloats": {
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "untypedIntegralFloatAndFloat": {
+      "enum": [
+        1.0,
+        2.5
+      ]
+    },
+    "untypedConstInt": {
+      "const": 5
+    },
+    "untypedConstFloat": {
+      "const": 5.5
+    },
+    "untypedConstIntegralFloat": {
+      "const": 5.0
+    },
+    "untypedConstString": {
+      "const": "a"
+    },
+    "untypedMixedEnum": {
+      "enum": [
+        1.0,
+        "a"
+      ]
+    },
+    "untypedBeyondFloatPrecisionEnum": {
+      "enum": [
+        9007199254740993,
+        "a"
+      ]
+    },
+    "multiTypeEnum": {
+      "type": [
+        "number",
+        "string"
+      ],
+      "enum": [
+        1,
+        "a"
+      ]
+    },
+    "narrowedEnum": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.5
+      ],
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "enumWithDefault": {
+      "type": "number",
+      "enum": [
+        1.0,
+        2.5
+      ],
+      "default": 1
+    },
+    "branchEnum": {
+      "anyOf": [
+        {
+          "enum": [
+            1.0
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "integerWithFloatDefault": {
+      "type": "integer",
+      "default": 5.0
+    },
+    "narrowedWithFloatDefault": {
+      "type": "number",
+      "default": 5.0,
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "intOrFloatWithFloatDefault": {
+      "type": "number",
+      "default": 5.0,
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    }
+  }
+}

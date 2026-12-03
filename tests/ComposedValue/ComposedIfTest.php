@@ -714,47 +714,20 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
     /**
      * A property-level if/then/else where the parent declares type:string but both then and
      * else explicitly declare types incompatible with string. No value can satisfy the parent
-     * type constraint together with whichever branch fires — the schema is unsatisfiable.
+     * type constraint together with whichever branch fires — the schema is unsatisfiable. A single
+     * dead then or else only rejects the values selecting it and is reported with a warning (see
+     * DeclaredTypeConflictTest::testDeadConditionalBranchIsReported).
      */
     public function testPropertyLevelIfThenElseConflictingBranchTypesThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Property 'property' has an if\/then\/else composition branch with a type incompatible/",
+            "/^Property 'property' is declared with type 'string' which conflicts with the type 'integer' of the"
+                . " then branch and the type 'boolean' of the else branch \\(file .+\\.json\\): every value fails the"
+                . ' branch its condition selects, making this schema unsatisfiable at line \d+, column \d+$/',
         );
 
         $this->generateClassFromFile('PropertyLevelIfThenElseConflictingTypes.json');
-    }
-
-    /**
-     * When a then or else branch declares {type: null}, its non-null type intersection with a
-     * non-null parent (e.g. string) is empty — no value can be both a string and null. The
-     * conflict is detectable at generation time, so SchemaException is thrown immediately.
-     */
-    public function testIfThenElseNullTypedBranchConflictsWithNonNullParentThrowsSchemaException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/Property 'property' has an if\/then\/else composition branch with a type incompatible/",
-        );
-
-        $this->generateClassFromFile('IfThenElseNullTypedBranch.json');
-    }
-
-    /**
-     * A property-level if/then/else where the parent declares type:string, then declares
-     * {type: integer}, and else declares {type: string}. The then branch has an empty
-     * intersection with the parent type — no string value can be an integer. This demonstrates
-     * that the conflict detector is not null-specific: any incompatible type triggers the error.
-     */
-    public function testIfThenElseDeadThenBranchWithNonNullTypeConflictThrowsSchemaException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/Property 'property' has an if\/then\/else composition branch with a type incompatible/",
-        );
-
-        $this->generateClassFromFile('IfThenElseDeadThenBranchNonNull.json');
     }
 
     /**

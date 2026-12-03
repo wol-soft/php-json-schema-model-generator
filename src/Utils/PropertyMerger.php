@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -13,7 +15,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
 /**
@@ -125,8 +127,8 @@ class PropertyMerger
                 $existing,
                 $incoming,
                 sprintf(
-                    "Property '%s' is defined with conflicting types across allOf branches. " .
-                    "allOf requires all constraints to hold simultaneously, making this schema unsatisfiable.",
+                    "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
+                        . ' constraints to hold simultaneously, making this schema unsatisfiable',
                     $incoming->getName(),
                 ),
                 $rebuildFrom,
@@ -163,23 +165,58 @@ class PropertyMerger
     ): void {
         $existingDefault = $existing->getDefaultValue();
         $incomingDefault = $incoming->getDefaultValue();
+        $existingAssignedDefault = DefaultValue::assignedTo($existing);
+        $incomingAssignedDefault = DefaultValue::assignedTo($incoming);
 
-        if ($existingDefault !== null && $incomingDefault !== null && $existingDefault !== $incomingDefault) {
+        if (
+            $existingAssignedDefault !== null
+            && $incomingAssignedDefault !== null
+            && $existingAssignedDefault->getCode() !== $incomingAssignedDefault->getCode()
+            && !$this->declareEqualDefaults($existing, $incoming)
+        ) {
             throw new SchemaException(sprintf(
-                "Conflicting default values for property '%s': '%s' declared at '%s'"
-                    . " conflicts with '%s' declared at '%s' in file %s",
+                "Conflicting default values for property '%s': %s declared at '%s'"
+                    . " conflicts with %s declared at '%s' in file %s",
                 $existing->getName(),
-                $existingDefault,
+                $existingAssignedDefault->format(),
                 $existing->getJsonSchema()->getPointer(),
-                $incomingDefault,
+                $incomingAssignedDefault->format(),
                 $incoming->getJsonSchema()->getPointer(),
                 $existing->getJsonSchema()->getFile(),
             ));
         }
 
-        if ($existingDefault === null && $incomingDefault !== null) {
-            $existing->setDefaultValue($incomingDefault, true);
+        // A null default is no conflict with a default of the other declaration (see above): an assigned default
+        // replaces it. It is still taken over by a declaration without any default, so the literal value validation
+        // checks it against the merged property.
+        if (
+            $incomingDefault !== null
+            && ($existingDefault === null || ($existingDefault->isNull() && !$incomingDefault->isNull()))
+        ) {
+            // The incoming default was converted for the type of the incoming declaration (5.0 for a `number`), which
+            // the merged property may not hold (an `integer` sibling of the referenced number): it is fitted to the
+            // merged property. Taking it over as converted was rejected: the int property rejected its default 5.0.
+            $existing->setDefaultValue(NumericLiteral::fitDefault($existing, $incomingDefault));
         }
+    }
+
+    /**
+     * Whether both declarations state the same JSON value as their default. The rendered defaults
+     * differ for the same number when one declaration is a `number` (5 is rendered as the float
+     * 5.0) and the other one an `integer` (5); comparing the rendered defaults alone was rejected:
+     * it reported declarations of the same value as conflicting. The existing declaration keeps its
+     * own rendering, which matches its type.
+     */
+    private function declareEqualDefaults(PropertyInterface $existing, PropertyInterface $incoming): bool
+    {
+        $existingDefault = $existing->getDefaultValue();
+        $incomingDefault = $incoming->getDefaultValue();
+
+        return $existingDefault !== null
+            && $incomingDefault !== null
+            && $existingDefault->hasValue()
+            && $incomingDefault->hasValue()
+            && JsonValue::equals($existingDefault->getDeclaredValue(), $incomingDefault->getDeclaredValue());
     }
 
     /**
@@ -212,11 +249,11 @@ class PropertyMerger
 
             $this->generatorConfiguration?->getLogger()->warning(
                 "Composition branch defines property '{property}' with type {incomingType} which differs"
-                    . " from root type {rootType} — root definition takes precedence.",
+                    . ' from root type {rootType}: the root definition takes precedence',
                 [
                     'property' => $incoming->getName(),
-                    'incomingType' => implode('|', $incomingOutput->getNames()),
-                    'rootType' => implode('|', $existingOutput->getNames()),
+                    'incomingType' => TypeNameFormatter::fromPhpTypes($incomingOutput->getNames()),
+                    'rootType' => TypeNameFormatter::fromPhpTypes($existingOutput->getNames()),
                 ],
             );
         }
@@ -379,8 +416,9 @@ class PropertyMerger
             $hasNull = true;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull);
+        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor, $schema);
         $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**
@@ -393,12 +431,17 @@ class PropertyMerger
      * Throws SchemaException with $conflictMessage when the declared intersection is empty
      * (the schema is unsatisfiable).
      *
+     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor and
+     * $schema are required.
+     *
      * @throws SchemaException
      */
     public function applyTypeConstraint(
         PropertyInterface $existing,
         PropertyType $constraintType,
         string $conflictMessage,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
     ): void {
         $existingOutput = $existing->getType(true);
 
@@ -415,7 +458,15 @@ class PropertyMerger
             return;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, in_array('null', $intersection, true));
+        $this->applyNarrowedType(
+            $existing,
+            $existingOutput,
+            $intersection,
+            in_array('null', $intersection, true),
+            $schemaProcessor,
+            $schema,
+        );
+        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**
@@ -455,16 +506,26 @@ class PropertyMerger
     }
 
     /**
-     * Apply the result of a type intersection to $existing: update its PropertyType, strip stale
-     * type-check validators, and remove the IntToFloatCastDecorator when narrowing float → int.
+     * Apply the result of a type intersection to $existing: update its PropertyType and strip stale
+     * type-check validators. A number narrowed to int is retyped by NumberRetyper, like a number
+     * narrowed by its own composition: the int-to-float cast is removed, the type check and the
+     * range keywords of the number are rebuilt for the int and an integer default stays an int.
+     * Only removing the cast was rejected: the range keywords of the number are guarded by
+     * is_float, so they silently stopped applying to the int, and the default stayed the float the
+     * cast produced, which the getter of the int property can't return.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
+     *
+     * @throws SchemaException
+     * @throws LogicException when a number is narrowed to int without $schemaProcessor and $schema
      */
     private function applyNarrowedType(
         PropertyInterface $existing,
         PropertyType $existingOutput,
         array $intersection,
         bool $hasNull,
+        ?SchemaProcessor $schemaProcessor,
+        ?Schema $schema,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 
@@ -482,13 +543,24 @@ class PropertyMerger
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
 
-        // When narrowing from float to int (JSON: number → integer), the IntToFloatCastDecorator
-        // is no longer appropriate — the property now holds a strict int value.
-        if (in_array('float', $existingOutput->getNames(), true) && in_array('int', $nonNull, true)) {
-            $existing->filterDecorators(
-                static fn($decorator): bool => !($decorator instanceof IntToFloatCastDecorator),
+        if (!in_array('float', $existingOutput->getNames(), true) || !in_array('int', $nonNull, true)) {
+            return;
+        }
+
+        // Every merge which can narrow (the allOf transfer of a composition, the merge of a `$ref` with its
+        // siblings, the merged schema of a `$ref` object and the pattern property constraint) passes the schema
+        // processor and the schema. Falling back to only removing the int-to-float cast was rejected: the range
+        // keywords of the number are guarded by is_float and silently stopped applying to the int.
+        if ($schemaProcessor === null || $schema === null) {
+            throw new LogicException(
+                sprintf(
+                    "The number property '%s' is narrowed to int without a schema processor and a schema to retype it",
+                    $existing->getName(),
+                ),
             );
         }
+
+        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($existing, []);
     }
 
     private function reapplyTypeSpecificConstraintsIfNeeded(
@@ -546,7 +618,7 @@ class PropertyMerger
 
                 if ($modifier instanceof AbstractValidatorFactory && ($modifierKey = $modifier->getKey()) !== null) {
                     foreach (array_slice($existing->getValidators(), $countBefore) as $validatorWrapper) {
-                        $validatorWrapper->setSourceKey($modifierKey);
+                        $validatorWrapper->setSource($modifierKey, $rebuildFromWithEffectiveType);
                     }
                 }
             }

@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
@@ -29,6 +30,15 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     public function getCompositionProcessor(): string
     {
         return $this->compositionProcessor;
+    }
+
+    /**
+     * Whether the composition is skipped for null: the anyOf, oneOf and if / then / else of an optional property with
+     * implicit null are rendered behind a `$value !== null` guard, as the property accepts null on its own.
+     */
+    public function isSkippedForNull(): bool
+    {
+        return (bool) ($this->templateValues['onlyForDefinedValues'] ?? false);
     }
 
     public function isAllOf(): bool
@@ -410,7 +420,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
 
                 $propertyAccessors[$branchProperty->getName()] = 'get' . ucfirst($branchProperty->getAttribute());
 
-                if ($branchProperty->getDefaultValue() === null) {
+                if (DefaultValue::assignedTo($branchProperty) === null) {
                     continue;
                 }
 
@@ -440,7 +450,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
                 // Do not include properties that already have a root-level default on the
                 // parent schema — root defaults are applied unconditionally via PHP field
                 // initializers and must not be overwritten or reset by the branch mechanism.
-                if ($scopeProperty->getDefaultValue() !== null) {
+                if (DefaultValue::assignedTo($scopeProperty) !== null) {
                     continue;
                 }
 

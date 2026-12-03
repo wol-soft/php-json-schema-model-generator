@@ -15,6 +15,7 @@ use PHPModelGenerator\Attributes\WriteOnlyProperty;
 use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Draft\Modifier\ModifierInterface;
 use PHPModelGenerator\Draft\Modifier\ObjectType\ObjectModifier;
+use PHPModelGenerator\Draft\Modifier\TypeCheckModifier;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
 use PHPModelGenerator\Draft\Producer\PropertyProducerInterface;
 use PHPModelGenerator\Exception\Generic\DeniedPropertyException;
@@ -26,12 +27,12 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\Draft\Modifier\TypeCheckModifier;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
@@ -40,9 +41,11 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
 use PHPModelGenerator\Utils\TypeIntersection;
+use PHPModelGenerator\Utils\TypeNameFormatter;
 
 class PropertyFactory
 {
@@ -740,6 +743,10 @@ class PropertyFactory
         // the narrowed effective type. Transferring them would corrupt the value before the
         // effective-type TypeCheck can inspect it.
         $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: true);
+
+        // The transferred enum / const validators compare the numbers of the referenced definition in the type it
+        // held (e.g. the float of a number), which the effective type may have narrowed (to int).
+        NumericLiteral::rebuildLiteralValidators($targetProperty);
     }
 
     /**
@@ -770,12 +777,12 @@ class PropertyFactory
 
         if (empty(TypeIntersection::compute([$siblingPhpTypeName], $producedPhpTypeNames))) {
             throw new SchemaException(sprintf(
-                "Property '%s' in file %s: \$ref resolves to type '%s' but sibling 'type' "
-                    . "declares '%s'; the types are incompatible",
+                "Property '%s' in file %s: \$ref resolves to type %s but sibling 'type' "
+                    . 'declares %s; the types are incompatible',
                 $propertyName,
                 $siblingSchema->getFile(),
-                implode(' | ', $producedPhpTypeNames),
-                $siblingJson['type'],
+                TypeNameFormatter::fromPhpTypes($producedPhpTypeNames),
+                TypeNameFormatter::fromJsonTypes($siblingJson['type']),
             ));
         }
     }
@@ -826,6 +833,7 @@ class PropertyFactory
         bool $required,
         bool $isArrayItem = false,
         bool $guarded = false,
+        bool $applyUniversalModifiers = true,
     ): PropertyInterface {
         $json     = $propertySchema->getJson();
         $property = $this->buildProperty(
@@ -875,7 +883,9 @@ class PropertyFactory
         }
 
         // Universal modifiers (filter, enum, default, const) run on the outer property.
-        $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
+        if ($applyUniversalModifiers) {
+            $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
+        }
 
         return $property;
     }
@@ -1257,13 +1267,18 @@ class PropertyFactory
             || isset($json['allOf'])
             || isset($json['if']);
 
+        $holdsIntOrFloat = in_array('integer', $types, true) && in_array('number', $types, true);
+
         foreach ($types as $type) {
             $this->checkType($type, $schema);
 
             $subJson['type'] = $type;
             $subSchema       = $propertySchema->withJson($subJson);
 
-            // For type=object, delegate to the same object path (processSchema + wireObjectProperty).
+            // For type=object, delegate to the same object path (processSchema + wireObjectProperty). The universal
+            // modifiers run once on the multi-type property (finalizeMultiTypeProperty()), like for the other
+            // variants: applying them to the object variant too was rejected, its validators are taken over by the
+            // multi-type property, so an enum or const violation was reported twice.
             $subProperty = $type === 'object'
                 ? $this->createObjectProperty(
                     $schemaProcessor,
@@ -1272,6 +1287,7 @@ class PropertyFactory
                     $subSchema,
                     $required,
                     $isArrayItem,
+                    applyUniversalModifiers: false,
                 )
                 : $this->createSubTypeProperty(
                     $schemaProcessor,
@@ -1292,6 +1308,7 @@ class PropertyFactory
                 $totalSubCount,
                 $type,
                 $hasSchemaLevelComposition,
+                $holdsIntOrFloat,
                 &$collectedTypes,
                 &$typeHints,
                 &$resolvedSubCount,
@@ -1318,6 +1335,17 @@ class PropertyFactory
                     $subProperty->filterDecorators(
                         static fn(PropertyDecoratorInterface $decorator): bool =>
                             !($decorator instanceof ObjectInstantiationDecorator),
+                    );
+                }
+
+                if ($type === 'number' && $holdsIntOrFloat) {
+                    // Next to `integer` the property holds int | float, so an int stays an int, like a `number`
+                    // retyped to int | float by its compositions. Keeping the cast of the number variant was rejected:
+                    // it stored 1.0 for the input 1 behind an int | float type hint. The range keywords of both
+                    // variants are guarded by their type, so each applies to its own kind of number.
+                    $subProperty->filterDecorators(
+                        static fn(PropertyDecoratorInterface $decorator): bool =>
+                            !($decorator instanceof IntToFloatCastDecorator),
                     );
                 }
 
@@ -1452,6 +1480,23 @@ class PropertyFactory
     }
 
     /**
+     * Run only the type-specific Draft modifiers of the type $propertySchema declares (not the
+     * 'any' entry), tagging the validators they add with their keyword like every other modifier
+     * run. Used to rebuild the type-dependent validators of a property whose type was narrowed
+     * after it had been processed.
+     *
+     * @throws SchemaException
+     */
+    public function applyTypeModifiers(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        JsonSchema $propertySchema,
+    ): void {
+        $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, typeOnly: true);
+    }
+
+    /**
      * Run Draft modifiers for the given property.
      *
      * By default all covered types (type-specific + 'any') run. Pass $anyOnly=true to run
@@ -1518,7 +1563,7 @@ class PropertyFactory
 
         if ($modifier instanceof AbstractValidatorFactory && ($modifierKey = $modifier->getKey()) !== null) {
             foreach (array_slice($property->getValidators(), $countBefore) as $validatorWrapper) {
-                $validatorWrapper->setSourceKey($modifierKey);
+                $validatorWrapper->setSource($modifierKey, $propertySchema);
             }
         }
     }

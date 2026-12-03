@@ -13,6 +13,8 @@ use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\JsonValue;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeConverter;
 
 class EnumValidatorFactory extends AbstractValidatorFactory
@@ -37,7 +39,7 @@ class EnumValidatorFactory extends AbstractValidatorFactory
         if (empty($allowedValues)) {
             throw new SchemaException(
                 sprintf(
-                    "Empty enum property %s in file %s",
+                    "Empty enum property '%s' in file %s",
                     $property->getName(),
                     $propertySchema->getFile(),
                 ),
@@ -45,21 +47,9 @@ class EnumValidatorFactory extends AbstractValidatorFactory
             );
         }
 
-        $allowedValues = array_unique($allowedValues);
-
-        if (array_key_exists('default', $json)) {
-            if (!in_array($json['default'], $allowedValues, true)) {
-                throw new SchemaException(
-                    sprintf(
-                        "Invalid default value %s for enum property %s in file %s",
-                        var_export($json['default'], true),
-                        $property->getName(),
-                        $propertySchema->getFile(),
-                    ),
-                    $propertySchema,
-                );
-            }
-        }
+        // Deduplicated by the JSON value: array_unique() compares strings, which turns every object and array value
+        // into "Array" (keeping only the first of them) and merges 1, "1" and true.
+        $allowedValues = JsonValue::unique($allowedValues);
 
         // no type information provided - inherit the types from the enum values
         if (!$property->getType()) {
@@ -74,7 +64,7 @@ class EnumValidatorFactory extends AbstractValidatorFactory
                 $hasNull = in_array('null', $typesOfEnum, true);
                 $nonNullTypes = array_values(array_filter(
                     $typesOfEnum,
-                    static fn(string $t): bool => $t !== 'null',
+                    static fn(string $typeName): bool => $typeName !== 'null',
                 ));
 
                 if ($nonNullTypes) {
@@ -89,12 +79,21 @@ class EnumValidatorFactory extends AbstractValidatorFactory
         $implicitNullAllowed = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
             && !$property->isRequired();
 
-        if ($implicitNullAllowed && !in_array(null, $allowedValues, true)) {
+        $implicitNullAdded = $implicitNullAllowed && !in_array(null, $allowedValues, true);
+
+        if ($implicitNullAdded) {
             $allowedValues[] = null;
         }
 
+        NumericLiteral::registerNormalization($property, $allowedValues);
+
         $property->addValidator(
-            (new EnumValidator($property, $allowedValues))->withJsonPointer($propertySchema->getPointer() . '/enum'),
+            (new EnumValidator(
+                $property,
+                $allowedValues,
+                NumericLiteral::comparedLiterals($property, $allowedValues),
+                $implicitNullAdded,
+            ))->withJsonPointer($propertySchema->getPointer() . '/enum'),
             3,
         );
     }

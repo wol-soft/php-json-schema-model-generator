@@ -142,6 +142,21 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
     }
 
     /**
+     * A null default of the root property is no conflict with the default of a matching pattern: the class doesn't
+     * assign the null default, so the pattern default is propagated like to a property without a default.
+     */
+    public function testPatternDefaultReplacesRootNullDefault(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PatternPropertyDefaultReplacesRootNullDefault.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(3, (new $className([]))->getRetryCount());
+        $this->assertNull((new $className(['retry_count' => null]))->getRetryCount());
+    }
+
+    /**
      * @return array<string, array{string, string}>
      */
     public static function patternDefaultConflictProvider(): array
@@ -151,22 +166,23 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
             // property name — they disagree, so generation must throw SchemaException.
             'pattern default conflicts with branch default' => [
                 'PatternPropertyBranchDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' under oneOf composition"
-                . " in file .+: pattern '\\^retry_'=5, oneOf/1=3\\.#",
+                "#^Conflicting default values for property 'retry_count' under oneOf composition"
+                . " in file .+\\.json: pattern '\\^retry_'=5, oneOf/1=3 at line \\d+, column \\d+$#",
             ],
             // The root property declares default=10; the pattern declares default=3 — they
             // disagree, so generation must throw SchemaException.
             'pattern default conflicts with root property default' => [
                 'PatternPropertyRootDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' from patternProperties"
-                . " in file .+: root='10', pattern '\\^retry_'='3'\\.#",
+                "#^Conflicting default values for property 'retry_count' from patternProperties"
+                . " in file .+\\.json: root=10, pattern '\\^retry_'=3 at line \\d+, column \\d+$#",
             ],
             // Two patternProperties patterns both match retry_count with different defaults
             // ('^retry_'=3 and '^retry_c'=5) — the conflict is unresolvable.
             'multiple patterns with conflicting defaults for same property' => [
                 'PatternPropertyMultiplePatternDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' from multiple"
-                . " patternProperties patterns in file .+: '\\^retry_'='3', '\\^retry_c'='5'\\.#",
+                "#^Conflicting default values for property 'retry_count' from multiple"
+                . " patternProperties patterns in file .+\\.json: '\\^retry_'=3, '\\^retry_c'=5"
+                . ' at line \\d+, column \\d+$#',
             ],
         ];
     }

@@ -3,14 +3,8 @@
   "properties": {
     "property": {
       "type": "string",
-      "if": {
+      "not": {
         "minLength": 5
-      },
-      "then": {
-        "type": "integer"
-      },
-      "else": {
-        "type": "string"
       }
     }
   }

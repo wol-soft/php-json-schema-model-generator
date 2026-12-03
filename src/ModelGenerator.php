@@ -14,6 +14,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\ {
     CompositionRequiredPromotionPostProcessor,
     CompositionValidationPostProcessor,
     ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor,
+    LiteralValueValidationPostProcessor,
     PatternPropertiesPostProcessor,
     SerializationPostProcessor,
     TransformingFilterOutputTypePostProcessor,
@@ -26,30 +27,26 @@ use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
-/**
- * Class ModelGenerator
- *
- * @package PHPModelGenerator
- */
 class ModelGenerator
 {
     /** @var PostProcessor[] */
     protected $postProcessors = [];
 
     /**
-     * Generator constructor.
-     *
-     * @param GeneratorConfiguration|null $generatorConfiguration The configuration to apply to the generator
+     * @param GeneratorConfiguration $generatorConfiguration The configuration to apply to the generator
      */
     public function __construct(protected GeneratorConfiguration $generatorConfiguration = new GeneratorConfiguration())
     {
         // add internal post processors which must always be executed
+        // A declared property matching a pattern property is final only once the pattern property is applied to it
+        // (its type narrowed, its default and filter transferred), so the values of the schema are validated after.
         $this
+            ->addPostProcessor(new ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor())
+            ->addPostProcessor(new LiteralValueValidationPostProcessor())
             ->addPostProcessor(new CompositionValidationPostProcessor())
             ->addPostProcessor(new UnevaluatedPropertiesPostProcessor())
             ->addPostProcessor(new AdditionalPropertiesPostProcessor())
             ->addPostProcessor(new PatternPropertiesPostProcessor())
-            ->addPostProcessor(new ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor())
             ->addPostProcessor(new CompositionRequiredPromotionPostProcessor())
             ->addPostProcessor(new TransformingFilterOutputTypePostProcessor());
     }
