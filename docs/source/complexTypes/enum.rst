@@ -142,7 +142,8 @@ generation time against the other keywords of their property, with the same vali
   the branch to the objects which omit the property.
 
 Numbers are compared by their value: ``1.0`` is an acceptable value of an ``integer`` property. Implicit null is
-applied like at runtime, so ``null`` in the enum of an optional property is acceptable with implicit null enabled.
+applied like at runtime, so ``null`` in the enum, or as the ``default``, of an optional property is acceptable with
+implicit null enabled. An explicit ``"default": null`` is checked like any other default.
 
 Only a value which is certain to be rejected is reported. A rule which can't be evaluated at generation time leaves the
 value unchecked: the rules applied after a `filter <../nonStandardExtensions/filter.html>`__ (the filter isn't executed

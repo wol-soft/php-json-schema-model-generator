@@ -35,15 +35,23 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         . ' can never be satisfied: {reason}';
 
     #[DataProvider('unacceptableValueDataProvider')]
-    public function testValueWhichCanNeverBeAcceptedIsRejected(string $propertySchema, string $expectedMessage): void
-    {
+    public function testValueWhichCanNeverBeAcceptedIsRejected(
+        string $propertySchema,
+        string $expectedMessage,
+        bool $implicitNull = true,
+    ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
             '/^' . str_replace(preg_quote('{file}', '/'), '\S+\.json', preg_quote($expectedMessage, '/'))
                 . ' at line \d+, column \d+$/',
         );
 
-        $this->generateClassFromFileTemplate('PropertyTemplate.json', [$propertySchema], escape: false);
+        $this->generateClassFromFileTemplate(
+            'PropertyTemplate.json',
+            [$propertySchema],
+            escape: false,
+            implicitNull: $implicitNull,
+        );
     }
 
     public static function unacceptableValueDataProvider(): array
@@ -96,6 +104,23 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             'default not listed by the enum' => [
                 '{"type": "integer", "enum": [1, 2], "default": 3}',
                 sprintf($defaultViolation, '3', "'enum' [1,2]"),
+            ],
+            // An explicit null default is a value like any other: without implicit null the optional property
+            // rejects null. Treating a null default as "no default" was rejected: it skipped exactly these checks.
+            'null default of a typed enum' => [
+                '{"type": "string", "enum": ["a", "b"], "default": null}',
+                sprintf($defaultViolation, 'null', "'type' 'string'"),
+                false,
+            ],
+            'null default of an untyped enum' => [
+                '{"enum": ["a", "b"], "default": null}',
+                sprintf($defaultViolation, 'null', "'enum' [\"a\",\"b\"]"),
+                false,
+            ],
+            'null default of a string' => [
+                '{"type": "string", "minLength": 2, "default": null}',
+                sprintf($defaultViolation, 'null', "'type' 'string'"),
+                false,
             ],
             // Every allOf branch has to hold, so a branch which can't be satisfied fails the property.
             'const in an allOf branch' => [
@@ -177,6 +202,9 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
      * a failing if is reported. A branch which can't be evaluated (a `contains`, rendered from a template) leaves the
      * value undecided, so an allOf, anyOf, oneOf, not, if or array item depending on it reports nothing. A value which
      * is no list is no business of `items` (untypedItems): only the type check could reject it.
+     *
+     * The null default of the optional optionalNullDefault is acceptable with implicit null, so the generation
+     * succeeds (without implicit null it is rejected, see unacceptableValueDataProvider).
      */
     public function testCompositionsAndArrayItemsAreEvaluatedThroughTheirBranches(): void
     {
