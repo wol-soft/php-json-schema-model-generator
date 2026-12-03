@@ -778,8 +778,9 @@ class SerializationPostProcessor extends PostProcessor
             static fn(PropertyInterface $property): string => $property->getName(),
             array_filter(
                 $schema->getProperties(),
+                // Compared with null, as the default is rendered PHP code: the int 0 renders as the falsy '0'.
                 static fn(PropertyInterface $property): bool =>
-                    !$property->isRequired() && !$property->getDefaultValue(),
+                    !$property->isRequired() && $property->getDefaultValue() === null,
             )
         );
 

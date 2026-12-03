@@ -214,6 +214,25 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    /**
+     * Without implicit null an optional property which isn't provided is left out of the serialization, unless it has
+     * a default, whatever the default is. A default which renders as falsy PHP code (the int 0 renders as '0') was
+     * taken for no default, so it was left out.
+     */
+    public function testOptionalPropertyWithDefaultIsSerializedWhenNotProvided(): void
+    {
+        $className = $this->generateClassFromFile(
+            'SerializedDefaults.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+            implicitNull: false,
+        );
+
+        $this->assertSame(
+            ['zero' => 0, 'one' => 1, 'disabled' => false, 'empty' => ''],
+            (new $className([]))->toArray(),
+        );
+    }
+
     #[DataProvider('implicitNullDataProvider')]
     public function testUntypedPropertyTypeAnnotationsAreMixed(bool $implicitNull): void
     {
