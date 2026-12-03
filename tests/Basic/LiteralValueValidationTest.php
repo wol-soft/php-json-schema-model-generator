@@ -155,6 +155,10 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
      * - filteredDefault: like filteredEnum, the default is only checked up to the filter, so it is accepted.
      * - optionalNullDefault: the null default of an optional property is acceptable with implicit null (without
      *   implicit null it is rejected, see unacceptableValueDataProvider).
+     * - oneOfNullDefault, oneOfEnumWithNull, conditionalNullDefault: the anyOf / oneOf / if of an optional property
+     *   with implicit null is skipped for null, so a null default or enum value is acceptable. Evaluating null through
+     *   the branches was rejected: both oneOf branches accept the implicit null, so null "matched 2 branches", and the
+     *   then branch rejected it, although the generated class never runs the composition for null.
      *
      * Compositions and array items are evaluated through their branch and item properties, combined like the keyword
      * combines them: a value violating an allOf branch (allOfViolated), matching no oneOf branch (oneOfNoMatch) or

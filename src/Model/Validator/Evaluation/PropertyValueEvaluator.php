@@ -90,6 +90,17 @@ class PropertyValueEvaluator
         PropertyValidatorInterface $validator,
         mixed $value,
     ): ValueEvaluation {
+        // The generated class doesn't run such a composition for null, so neither does the evaluation: evaluating
+        // null through the branches was rejected, the branches of an optional property accept the implicit null as
+        // well, so null matched two oneOf branches and was reported although the generated class accepts it.
+        if (
+            $value === null
+            && $validator instanceof AbstractComposedPropertyValidator
+            && $validator->isSkippedForNull()
+        ) {
+            return ValueEvaluation::valid();
+        }
+
         return match (true) {
             $validator instanceof ConditionalPropertyValidator => $this->evaluateConditional($validator, $value),
             $validator instanceof AbstractComposedPropertyValidator => $this->evaluateComposition($validator, $value),

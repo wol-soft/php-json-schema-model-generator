@@ -202,6 +202,42 @@
       "minLength": 2,
       "default": null
     },
+    "oneOfNullDefault": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        }
+      ],
+      "default": null
+    },
+    "oneOfEnumWithNull": {
+      "enum": [
+        "a",
+        null
+      ],
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "conditionalNullDefault": {
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "not": {
+          "type": "null"
+        }
+      },
+      "default": null
+    },
     "allOfViolated": {
       "type": "string",
       "enum": [

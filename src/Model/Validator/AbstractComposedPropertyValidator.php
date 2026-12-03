@@ -31,6 +31,15 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         return $this->compositionProcessor;
     }
 
+    /**
+     * Whether the composition is skipped for null: the anyOf, oneOf and if / then / else of an optional property with
+     * implicit null are rendered behind a `$value !== null` guard, as the property accepts null on its own.
+     */
+    public function isSkippedForNull(): bool
+    {
+        return (bool) ($this->templateValues['onlyForDefinedValues'] ?? false);
+    }
+
     public function isAllOf(): bool
     {
         return is_a($this->compositionProcessor, AllOfValidatorFactory::class, true);
