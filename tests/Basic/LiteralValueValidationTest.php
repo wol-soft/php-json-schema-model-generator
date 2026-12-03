@@ -153,6 +153,15 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
      * - anyOfBranchConst: a branch which can't be satisfied is only dead, so it is reported with a warning.
      * - firstSharedEnum / secondSharedEnum: a definition referenced twice is reported once.
      * - filteredDefault: like filteredEnum, the default is only checked up to the filter, so it is accepted.
+     * - optionalNullDefault: the null default of an optional property is acceptable with implicit null (without
+     *   implicit null it is rejected, see unacceptableValueDataProvider).
+     *
+     * Compositions and array items are evaluated through their branch and item properties, combined like the keyword
+     * combines them: a value violating an allOf branch (allOfViolated), matching no oneOf branch (oneOfNoMatch) or
+     * failing the else branch selected by a failing if (elseViolated) is reported. A branch which can't be evaluated
+     * (a `contains`, rendered from a template) leaves the value undecided, so an allOf, anyOf, oneOf, not, if or array
+     * item depending on it reports nothing. A value which is no list is no business of `items` (untypedItems): only
+     * the type check could reject it.
      */
     public function testEnumValuesWhichCanNeverBeAcceptedAreReported(): void
     {
@@ -180,6 +189,9 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 ['["a"]', 'arrayEnum', "'type' 'integer' of item #1"],
                 ['5', 'multiTypeEnum', "'type' ['object', 'string']"],
                 ['"a"', 'firstSharedEnum', "'type' 'integer'"],
+                ['"a"', 'allOfViolated', "'minLength' 2 in allOf branch #1"],
+                ['"a"', 'oneOfNoMatch', "'oneOf' (no branch matches)"],
+                ['1', 'elseViolated', "'minimum' 5 in the else branch"],
             ],
             $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
         );
@@ -197,59 +209,24 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Compositions and array items are evaluated through their branch and item properties, combined like the keyword
-     * combines them: a value violating an allOf branch, matching no oneOf branch or failing the else branch selected by
-     * a failing if is reported. A branch which can't be evaluated (a `contains`, rendered from a template) leaves the
-     * value undecided, so an allOf, anyOf, oneOf, not, if or array item depending on it reports nothing. A value which
-     * is no list is no business of `items` (untypedItems): only the type check could reject it.
-     *
-     * The null default of the optional optionalNullDefault is acceptable with implicit null, so the generation
-     * succeeds (without implicit null it is rejected, see unacceptableValueDataProvider).
-     */
-    public function testCompositionsAndArrayItemsAreEvaluatedThroughTheirBranches(): void
-    {
-        $recordingLogger = new RecordingLogger();
-
-        $this->generateClassFromFile(
-            'EvaluatedCompositions.json',
-            (new GeneratorConfiguration())->setLogger($recordingLogger),
-        );
-
-        $this->assertEqualsCanonicalizing(
-            [
-                ['"a"', 'allOfViolated', "'minLength' 2 in allOf branch #1"],
-                ['"a"', 'oneOfNoMatch', "'oneOf' (no branch matches)"],
-                ['1', 'elseViolated', "'minimum' 5 in the else branch"],
-            ],
-            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
-        );
-    }
-
-    /**
      * Without implicit null the type check of an optional property rejects null as well, so the null of its enum is
-     * reported like the one of the required property.
+     * reported like the one of a required property.
      */
     public function testNullEnumValueOfAnOptionalPropertyIsReportedWithoutImplicitNull(): void
     {
         $recordingLogger = new RecordingLogger();
 
-        $this->generateClassFromFile(
-            'UnacceptableEnumValues.json',
+        $this->generateClassFromFileTemplate(
+            'PropertyTemplate.json',
+            ['{"type": "string", "enum": ["a", null]}'],
             (new GeneratorConfiguration())->setLogger($recordingLogger),
+            escape: false,
             implicitNull: false,
         );
 
-        $nullWarnings = array_values(array_filter(
+        $this->assertSame(
+            [['null', 'property', "'type' 'string'"]],
             $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
-            static fn(array $warning): bool => $warning[0] === 'null',
-        ));
-
-        $this->assertEqualsCanonicalizing(
-            [
-                ['null', 'optionalEnumWithNull', "'type' 'string'"],
-                ['null', 'requiredEnumWithNull', "'type' 'string'"],
-            ],
-            $nullWarnings,
         );
     }
 

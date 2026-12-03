@@ -53,12 +53,12 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         foreach ($rejectedInputs as [$input, $expectedMessage]) {
-            try {
-                new $className($input);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
 
         try {
@@ -68,14 +68,16 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
             $this->assertSame("Value for 'ranged' must not be smaller than 5", $exception->getMessage());
         }
 
-        $this->assertMessageMatchesTemplate(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 8.5],
+            ValidationException::class,
             <<<'ERROR'
             Invalid value for '%class%' declined by composition constraint
               Requires to match all composition elements but matched 0 elements
               - Composition element #1: Failed
                 * Invalid type for 'ranged': requires 'int', got 'double'
             ERROR,
-            $this->getValidationMessage($className, ['ranged' => 8.5]),
         );
     }
 
@@ -103,28 +105,38 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getRanged'));
         $this->assertSame(8, (new $className(['ranged' => 8]))->getRanged());
         $this->assertSame(5, (new $className([]))->getDefaulted());
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 4],
+            ValidationException::class,
             "Value for 'ranged' must not be smaller than 5",
-            $this->getValidationMessage($className, ['ranged' => 4]),
         );
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 7],
+            ValidationException::class,
             "Value for 'ranged' must be a multiple of 2",
-            $this->getValidationMessage($className, ['ranged' => 7]),
         );
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 8.5],
+            ValidationException::class,
             "Invalid type for 'ranged': requires 'int', got 'double'",
-            $this->getValidationMessage($className, ['ranged' => 8.5]),
         );
 
         $this->assertSame(1, (new $className(['enumerated' => 1]))->getEnumerated());
         $this->assertSame(5, (new $className(['constant' => 5]))->getConstant());
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['enumerated' => 2],
+            ValidationException::class,
             "Value for 'enumerated' must be one of [1,2.5,null], got 2",
-            $this->getValidationMessage($className, ['enumerated' => 2]),
         );
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['constant' => 6],
+            ValidationException::class,
             "Value for 'constant' must be 5, got 6",
-            $this->getValidationMessage($className, ['constant' => 6]),
         );
     }
 
@@ -161,24 +173,17 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(8, (new $className(['ranged' => 8]))->getRanged());
         $this->assertSame(1, (new $className(['enumerated' => 1]))->getEnumerated());
         $this->assertSame(6, (new $className([]))->getDefaulted());
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 4],
+            ValidationException::class,
             "Value for 'ranged' must not be smaller than 5",
-            $this->getValidationMessage($className, ['ranged' => 4]),
         );
-        $this->assertSame(
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 7],
+            ValidationException::class,
             "Value for 'ranged' must be a multiple of 2",
-            $this->getValidationMessage($className, ['ranged' => 7]),
         );
-    }
-
-    private function getValidationMessage(string $className, array $input): string
-    {
-        try {
-            new $className($input);
-        } catch (ValidationException $exception) {
-            return $exception->getMessage();
-        }
-
-        $this->fail('Expected a ValidationException for ' . json_encode($input));
     }
 }

@@ -464,12 +464,12 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(4, (new $className([]))->setValue(4)->getValue());
 
         foreach ([1, 1.5] as $tooSmallValue) {
-            try {
-                new $className(['value' => $tooSmallValue]);
-                $this->fail('Expected a ValidationException for ' . var_export($tooSmallValue, true));
-            } catch (ValidationException $exception) {
-                $this->assertSame("Value for 'value' must not be smaller than 2", $exception->getMessage());
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['value' => $tooSmallValue],
+                ValidationException::class,
+                "Value for 'value' must not be smaller than 2",
+            );
         }
     }
 

@@ -325,13 +325,13 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         foreach ($rejectedInputs as [$input, $expectedMessage]) {
-            try {
-                // A `not` marks its property as required, so allOfInNot is always provided.
-                new $className(['allOfInNot' => 'text', ...$input]);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
+            // A `not` marks its property as required, so allOfInNot is always provided.
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['allOfInNot' => 'text', ...$input],
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 
@@ -371,15 +371,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('ab', $object->getUntypedBranch());
 
         foreach ([[4.5, 'double'], ['text', 'string']] as [$invalidValue, $providedType]) {
-            try {
-                new $className(['narrowedToInteger' => $invalidValue]);
-                $this->fail("Expected a ValidationException for the value of type $providedType");
-            } catch (ValidationException $exception) {
-                $this->assertSame(
-                    "Invalid type for 'narrowedToInteger': requires 'int', got '$providedType'",
-                    $exception->getMessage(),
-                );
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['narrowedToInteger' => $invalidValue],
+                ValidationException::class,
+                "Invalid type for 'narrowedToInteger': requires 'int', got '$providedType'",
+            );
         }
     }
 
@@ -419,20 +416,17 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull((new $className(['property' => null]))->getProperty());
 
         // Only null satisfies both the declared string and the null branch.
-        try {
-            new $className(['property' => 'text']);
-            $this->fail('Expected a ValidationException for a string');
-        } catch (ValidationException $exception) {
-            $this->assertSame(
-                <<<ERROR
-                Invalid value for 'property' declined by composition constraint
-                  Requires to match all composition elements but matched 0 elements
-                  - Composition element #1: Failed
-                    * Invalid type for 'property': requires 'null', got 'string'
-                ERROR,
-                $exception->getMessage(),
-            );
-        }
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 'text'],
+            ValidationException::class,
+            <<<ERROR
+            Invalid value for 'property' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid type for 'property': requires 'null', got 'string'
+            ERROR,
+        );
     }
 
     /**
@@ -535,12 +529,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
-            try {
-                new $className($input);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 
@@ -578,20 +572,17 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         // The narrowed branches keep the range keywords of the definition.
         foreach (['narrowed', 'narrowedMultiType', 'narrowedAlias'] as $propertyName) {
-            try {
-                new $className([$propertyName => 0]);
-                $this->fail("Expected a ValidationException for $propertyName");
-            } catch (ValidationException $exception) {
-                $this->assertSame(
-                    <<<ERROR
-                    Invalid value for '$propertyName' declined by composition constraint
-                      Requires to match all composition elements but matched 0 elements
-                      - Composition element #1: Failed
-                        * Value for '$propertyName' must not be smaller than 1
-                    ERROR,
-                    $exception->getMessage(),
-                );
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => 0],
+                ValidationException::class,
+                <<<ERROR
+                Invalid value for '$propertyName' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for '$propertyName' must not be smaller than 1
+                ERROR,
+            );
         }
     }
 
@@ -613,20 +604,17 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(5.0, $object->getProperty());
         $this->assertSame(5.0, $object->getReferenceWithType());
 
-        try {
-            new $className(['property' => 0.5]);
-            $this->fail('Expected a ValidationException for the value 0.5');
-        } catch (ValidationException $exception) {
-            $this->assertSame(
-                <<<ERROR
-                Invalid value for 'property' declined by composition constraint
-                  Requires to match all composition elements but matched 0 elements
-                  - Composition element #1: Failed
-                    * Value for 'property' must not be smaller than 1
-                ERROR,
-                $exception->getMessage(),
-            );
-        }
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 0.5],
+            ValidationException::class,
+            <<<ERROR
+            Invalid value for 'property' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Value for 'property' must not be smaller than 1
+            ERROR,
+        );
     }
 
     /**
@@ -682,31 +670,78 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * A branch whose type does not overlap the declared type of the property can never match. It
-     * is reported with a warning, and the property type is narrowed to the overlap of the declared
-     * type and the branch types instead of being replaced by the branch types: the declared number
-     * overlaps the integer branch (integer is a subtype of number), the string branch is dead. The
-     * narrowed property checks for an int itself, so a float or a string is rejected by its own
-     * type check. Dropping that check was rejected: the string would no longer meet the declared
-     * number and would be accepted by the string branch. The types of a multi-type declaration and
-     * of a multi-type branch are all named in the warning.
-     */
-    #[DataProvider('compositionKeywordDataProvider')]
-    public function testDeadBranchIsReportedAndPropertyTypeIsNarrowed(string $keyword): void
+    public static function branchesUnderDeclaredTypeDataProvider(): array
     {
+        return [
+            // The integer branch matches an int first, so the int is stored.
+            'anyOf' => ['anyOf', 'Requires to match at least one composition element', null],
+            // An int matches both branches, which oneOf rejects.
+            'oneOf' => [
+                'oneOf',
+                'Requires to match one composition element but matched 0 elements',
+                'Requires to match one composition element but matched 2 elements',
+            ],
+        ];
+    }
+
+    /**
+     * The branches of an anyOf / oneOf under a declared type:
+     *
+     * - A branch whose type does not overlap the declared type of the property can never match. It is reported with
+     *   a warning, and the property type is narrowed to the overlap of the declared type and the branch types instead
+     *   of being replaced by the branch types: the declared number overlaps the integer branch (integer is a subtype
+     *   of number), the string branch is dead (deadStringBranch). The narrowed property checks for an int itself, so a
+     *   float or a string is rejected by its own type check. Dropping that check was rejected: the string would no
+     *   longer meet the declared number and would be accepted by the string branch. The types of a multi-type
+     *   declaration and of a multi-type branch are all named in the warning (deadMultiTypeBranch).
+     * - An integer and a number branch under a declared number: the narrowed type is int | float, as every branch is
+     *   intersected with the declared type on its own before the union is built (intOrFloat). The property doesn't
+     *   cast an int to float before the composition, so the integer branch sees the int: casting first was rejected,
+     *   it made the integer branch reject every int (`{"type": "number", "anyOf": [{"type": "integer", "maximum": 3},
+     *   ...]}` rejected 2) and oneOf accept an int which matches both branches. The stored value is the one of the
+     *   first matching branch. The range keywords of the property apply to an int as well (rangedProperty). When every
+     *   branch is an integer branch the narrowed type is int only (integerBranchesOnly). An enum of the property
+     *   compares the uncast int (enumProperty): `enum: [1, 2.5]` used to reject 1, as it compared the cast 1.0. The
+     *   number branches are typed int | float as well, so an int stays an int whichever branch matches and in
+     *   whichever order the branches are written (numberBranchFirst), also for a branch which only inherits the number
+     *   type (inheritedNumberBranch). Keeping their cast was rejected: the stored value depended on the order of the
+     *   branches (`[number, integer]` stored 5.0, `[integer, number]` stored 5).
+     * - A number branch of an integer property is narrowed to int together with the property, and its range keywords
+     *   are rebuilt for the integer type (integerWithNumberBranch): the number type registers them behind an
+     *   `is_float` guard, which never holds once the int-to-float cast of the branch is gone. A multi-type declaration
+     *   containing `number` is narrowed to int by an integer branch the same way (multiTypeNarrowedToInteger): the
+     *   number variant's int-to-float cast is dropped (otherwise 42 reaches the integer branch as 42.0 and only a
+     *   string could match), the type check accepts an int instead of a float next to the string, and the number range
+     *   keywords keep applying to the int value.
+     * - A `$ref` branch whose definition declares a type disjoint from the declared type of the property is dead like
+     *   an inline branch (deadReferenceBranch): it is reported with a warning instead of failing the generation with a
+     *   conflict between the reference and a sibling `type` the author never wrote. The declared type is not passed
+     *   down into such a branch; a reference to a reference (deadAliasReferenceBranch) is followed down to the type of
+     *   the definition at its end. A `$ref` branch to an untyped definition still inherits the declared type, so its
+     *   string keywords apply, and so does one to a boolean schema (booleanReferenceProperty).
+     */
+    #[DataProvider('branchesUnderDeclaredTypeDataProvider')]
+    public function testBranchesAreNarrowedToTheDeclaredType(
+        string $keyword,
+        string $failureHeader,
+        ?string $integerMatchingBothBranchesHeader,
+    ): void {
         $recordingLogger = new RecordingLogger();
 
         $className = $this->generateClassFromFileTemplate(
-            'PartiallyDeadBranch.json',
+            'BranchesUnderDeclaredType.json',
             [$keyword],
             (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false)->setLogger($recordingLogger),
             false,
         );
 
         $deadBranches = [
-            ['property', 2, "'string'", "'number'"],
-            ['multiTypeProperty', 1, "['integer', 'number']", "['string', 'boolean']"],
+            ['deadStringBranch', 2, "'string'", "'number'"],
+            ['deadMultiTypeBranch', 1, "['integer', 'number']", "['string', 'boolean']"],
+            ['integerWithNumberBranch', 2, "'string'", "'integer'"],
+            ['deadReferenceBranch', 1, "'integer'", "'string'"],
+            ['deadAliasReferenceBranch', 1, "'integer'", "'string'"],
+            ['booleanReferenceProperty', 2, "'integer'", "'string'"],
         ];
 
         foreach ($deadBranches as [$propertyName, $branchNumber, $branchType, $declaredType]) {
@@ -729,26 +764,167 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertDeadBranchWarningsNameTheSchemaFile($recordingLogger, count($deadBranches));
 
-        $this->assertEqualsCanonicalizing(['int', 'null'], $this->getReturnTypeNames($className, 'getProperty'));
-        $this->assertEqualsCanonicalizing(['int', 'null'], $this->getParameterTypeNames($className, 'setProperty'));
+        // Dead branches narrow the property to the overlap of the declared type and the live branches.
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getReturnTypeNames($className, 'getDeadStringBranch'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getParameterTypeNames($className, 'setDeadStringBranch'),
+        );
         $this->assertEqualsCanonicalizing(
             ['string', 'null'],
-            $this->getReturnTypeNames($className, 'getMultiTypeProperty'),
+            $this->getReturnTypeNames($className, 'getDeadMultiTypeBranch'),
+        );
+        $this->assertSame(5, (new $className(['deadStringBranch' => 5]))->getDeadStringBranch());
+        $this->assertSame('text', (new $className(['deadMultiTypeBranch' => 'text']))->getDeadMultiTypeBranch());
+
+        // Integer and number branches under a declared number.
+        foreach (['getIntOrFloat', 'getRangedProperty', 'getIntOrFloatMultiType'] as $getter) {
+            $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
+        }
+
+        $this->assertSame(5.5, (new $className(['intOrFloat' => 5.5]))->getIntOrFloat());
+        $this->assertSame(2.5, (new $className(['enumProperty' => 2.5]))->getEnumProperty());
+        $this->assertSame(12, (new $className(['inheritedNumberBranch' => 12]))->getInheritedNumberBranch());
+        $this->assertSame(12.5, (new $className(['inheritedNumberBranch' => 12.5]))->getInheritedNumberBranch());
+        $this->assertSame(5.5, (new $className(['numberBranchFirst' => 5.5]))->getNumberBranchFirst());
+        $this->assertSame(5.5, (new $className(['intOrFloatMultiType' => 5.5]))->getIntOrFloatMultiType());
+        $this->assertNull((new $className(['intOrFloat' => null]))->getIntOrFloat());
+        $this->assertSame(2, (new $className(['rangedProperty' => 2]))->getRangedProperty());
+        $this->assertSame(12, (new $className(['rangedProperty' => 12]))->getRangedProperty());
+        $this->assertSame(12.5, (new $className(['rangedProperty' => 12.5]))->getRangedProperty());
+
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getReturnTypeNames($className, 'getIntegerBranchesOnly'),
+        );
+        $this->assertSame(2, (new $className(['integerBranchesOnly' => 2]))->getIntegerBranchesOnly());
+        $this->assertSame(6, (new $className(['integerBranchesOnly' => 6]))->getIntegerBranchesOnly());
+
+        // A number narrowed to integer by the branches.
+        $this->assertSame(15, (new $className(['integerWithNumberBranch' => 15]))->getIntegerWithNumberBranch());
+        $this->assertSame(
+            42,
+            (new $className(['multiTypeNarrowedToInteger' => 42]))->getMultiTypeNarrowedToInteger(),
+        );
+        $this->assertSame(
+            'ab',
+            (new $className(['multiTypeNarrowedToInteger' => 'ab']))->getMultiTypeNarrowedToInteger(),
         );
 
-        $this->assertSame(5, (new $className(['property' => 5]))->getProperty());
-        $this->assertSame('text', (new $className(['multiTypeProperty' => 'text']))->getMultiTypeProperty());
+        // Reference branches.
+        $this->assertSame(
+            'text',
+            (new $className(['deadAliasReferenceBranch' => 'text']))->getDeadAliasReferenceBranch(),
+        );
+        $this->assertSame(
+            'text',
+            (new $className(['booleanReferenceProperty' => 'text']))->getBooleanReferenceProperty(),
+        );
+        $this->assertSame('abc', (new $className(['deadReferenceBranch' => 'abc']))->getDeadReferenceBranch());
 
-        foreach ([[4.5, 'double'], ['5', 'string']] as [$invalidValue, $providedType]) {
-            try {
-                new $className(['property' => $invalidValue]);
-                $this->fail("Expected a ValidationException for the value of type $providedType");
-            } catch (ValidationException $exception) {
+        $invalidInputs = [
+            [['deadStringBranch' => 4.5], "Invalid type for 'deadStringBranch': requires 'int', got 'double'"],
+            [['deadStringBranch' => '5'], "Invalid type for 'deadStringBranch': requires 'int', got 'string'"],
+            [
+                ['rangedProperty' => 5],
+                <<<ERROR
+                Invalid value for 'rangedProperty' declined by composition constraint
+                  $failureHeader
+                  - Composition element #1: Failed
+                    * Value for 'rangedProperty' must not be larger than 3
+                  - Composition element #2: Failed
+                    * Value for 'rangedProperty' must not be smaller than 10
+                ERROR,
+            ],
+            [['rangedProperty' => 0], "Value for 'rangedProperty' must not be smaller than 1"],
+            [['rangedProperty' => 0.5], "Value for 'rangedProperty' must not be smaller than 1"],
+            [
+                ['integerBranchesOnly' => 4.5],
+                "Invalid type for 'integerBranchesOnly': requires 'int', got 'double'",
+            ],
+            // Implicit null lets an optional enum property accept null as well.
+            [['enumProperty' => 2], "Value for 'enumProperty' must be one of [1,2.5,null], got 2"],
+            [
+                ['inheritedNumberBranch' => 5],
+                <<<ERROR
+                Invalid value for 'inheritedNumberBranch' declined by composition constraint
+                  $failureHeader
+                  - Composition element #1: Failed
+                    * Value for 'inheritedNumberBranch' must not be larger than 3
+                  - Composition element #2: Failed
+                    * Value for 'inheritedNumberBranch' must not be smaller than 10
+                ERROR,
+            ],
+            [
+                ['integerWithNumberBranch' => 5],
+                <<<ERROR
+                Invalid value for 'integerWithNumberBranch' declined by composition constraint
+                  $failureHeader
+                  - Composition element #1: Failed
+                    * Value for 'integerWithNumberBranch' must not be smaller than 10
+                  - Composition element #2: Failed
+                    * Invalid type for 'integerWithNumberBranch': requires 'string', got 'integer'
+                ERROR,
+            ],
+            [
+                ['multiTypeNarrowedToInteger' => 5],
+                "Value for 'multiTypeNarrowedToInteger' must not be smaller than 10",
+            ],
+            [
+                ['multiTypeNarrowedToInteger' => 4.5],
+                "Invalid type for 'multiTypeNarrowedToInteger': requires ['int', 'string'], got 'double'",
+            ],
+            [
+                ['deadReferenceBranch' => 'abcd'],
+                <<<ERROR
+                Invalid value for 'deadReferenceBranch' declined by composition constraint
+                  $failureHeader
+                  - Composition element #1: Failed
+                    * Invalid type for 'deadReferenceBranch': requires 'int', got 'string'
+                  - Composition element #2: Failed
+                    * Value for 'deadReferenceBranch' must not be longer than 3
+                ERROR,
+            ],
+        ];
+
+        $integersMatchingBothBranches = [
+            'intOrFloat' => 5,
+            'intOrFloatMultiType' => 5,
+            'enumProperty' => 1,
+            'numberBranchFirst' => 5,
+        ];
+
+        foreach ($integersMatchingBothBranches as $propertyName => $integer) {
+            if ($integerMatchingBothBranchesHeader === null) {
                 $this->assertSame(
-                    "Invalid type for 'property': requires 'int', got '$providedType'",
-                    $exception->getMessage(),
+                    $integer,
+                    (new $className([$propertyName => $integer]))->{'get' . ucfirst($propertyName)}(),
                 );
+
+                continue;
             }
+
+            $invalidInputs[] = [
+                [$propertyName => $integer],
+                <<<ERROR
+                Invalid value for '$propertyName' declined by composition constraint
+                  $integerMatchingBothBranchesHeader
+                  - Composition element #1: Valid
+                  - Composition element #2: Valid
+                ERROR,
+            ];
+        }
+
+        foreach ($invalidInputs as [$input, $expectedMessage]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 
@@ -885,258 +1061,6 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
-    public static function integerAndNumberBranchesDataProvider(): array
-    {
-        return [
-            // The integer branch matches an int first, so the int is stored.
-            'anyOf' => ['anyOf', 'Requires to match at least one composition element', null],
-            // An int matches both branches, which oneOf rejects.
-            'oneOf' => [
-                'oneOf',
-                'Requires to match one composition element but matched 0 elements',
-                'Requires to match one composition element but matched 2 elements',
-            ],
-        ];
-    }
-
-    /**
-     * An integer and a number branch under a declared number: the narrowed type is int | float,
-     * as every branch is intersected with the declared type on its own before the union is built.
-     * The property doesn't cast an int to float before the composition, so the integer branch
-     * sees the int: casting first was rejected, it made the integer branch reject every int
-     * (`{"type": "number", "anyOf": [{"type": "integer", "maximum": 3}, ...]}` rejected 2) and
-     * oneOf accept an int which matches both branches. The stored value is the one of the first
-     * matching branch. The range keywords of the property apply to an int as well. When every
-     * branch is an integer branch (integerBranchesOnly) the narrowed type is int only. An enum
-     * of the property compares the uncast int (enumProperty): `enum: [1, 2.5]` used to reject 1,
-     * as it compared the cast 1.0. The number branches are typed int | float as well, so an int
-     * stays an int whichever branch matches and in whichever order the branches are written
-     * (numberBranchFirst), also for a branch which only inherits the number type
-     * (inheritedNumberBranch). Keeping their cast was rejected: the stored value depended on the
-     * order of the branches (`[number, integer]` stored 5.0, `[integer, number]` stored 5).
-     */
-    #[DataProvider('integerAndNumberBranchesDataProvider')]
-    public function testIntegerAndNumberBranchesTypeNumberPropertyAsIntOrFloat(
-        string $keyword,
-        string $failureHeader,
-        ?string $integerMatchingBothBranchesHeader,
-    ): void {
-        $className = $this->generateClassFromFileTemplate(
-            'NumberDeclaredWithIntegerAndNumberBranch.json',
-            [$keyword],
-            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
-            false,
-        );
-
-        foreach (['getProperty', 'getRangedProperty', 'getMultiTypeProperty'] as $getter) {
-            $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
-        }
-
-        $this->assertSame(5.5, (new $className(['property' => 5.5]))->getProperty());
-        $this->assertSame(2.5, (new $className(['enumProperty' => 2.5]))->getEnumProperty());
-        $this->assertSame(12, (new $className(['inheritedNumberBranch' => 12]))->getInheritedNumberBranch());
-        $this->assertSame(12.5, (new $className(['inheritedNumberBranch' => 12.5]))->getInheritedNumberBranch());
-        $this->assertSame(5.5, (new $className(['numberBranchFirst' => 5.5]))->getNumberBranchFirst());
-        $this->assertSame(5.5, (new $className(['multiTypeProperty' => 5.5]))->getMultiTypeProperty());
-        $this->assertNull((new $className(['property' => null]))->getProperty());
-        $this->assertSame(2, (new $className(['rangedProperty' => 2]))->getRangedProperty());
-        $this->assertSame(12, (new $className(['rangedProperty' => 12]))->getRangedProperty());
-        $this->assertSame(12.5, (new $className(['rangedProperty' => 12.5]))->getRangedProperty());
-
-        $this->assertEqualsCanonicalizing(
-            ['int', 'null'],
-            $this->getReturnTypeNames($className, 'getIntegerBranchesOnly'),
-        );
-        $this->assertSame(2, (new $className(['integerBranchesOnly' => 2]))->getIntegerBranchesOnly());
-        $this->assertSame(6, (new $className(['integerBranchesOnly' => 6]))->getIntegerBranchesOnly());
-
-        $invalidInputs = [
-            [
-                ['rangedProperty' => 5],
-                <<<ERROR
-                Invalid value for 'rangedProperty' declined by composition constraint
-                  $failureHeader
-                  - Composition element #1: Failed
-                    * Value for 'rangedProperty' must not be larger than 3
-                  - Composition element #2: Failed
-                    * Value for 'rangedProperty' must not be smaller than 10
-                ERROR,
-            ],
-            [['rangedProperty' => 0], "Value for 'rangedProperty' must not be smaller than 1"],
-            [['rangedProperty' => 0.5], "Value for 'rangedProperty' must not be smaller than 1"],
-            [
-                ['integerBranchesOnly' => 4.5],
-                "Invalid type for 'integerBranchesOnly': requires 'int', got 'double'",
-            ],
-            // Implicit null lets an optional enum property accept null as well.
-            [['enumProperty' => 2], "Value for 'enumProperty' must be one of [1,2.5,null], got 2"],
-            [
-                ['inheritedNumberBranch' => 5],
-                <<<ERROR
-                Invalid value for 'inheritedNumberBranch' declined by composition constraint
-                  $failureHeader
-                  - Composition element #1: Failed
-                    * Value for 'inheritedNumberBranch' must not be larger than 3
-                  - Composition element #2: Failed
-                    * Value for 'inheritedNumberBranch' must not be smaller than 10
-                ERROR,
-            ],
-        ];
-
-        if ($integerMatchingBothBranchesHeader === null) {
-            $this->assertSame(5, (new $className(['property' => 5]))->getProperty());
-            $this->assertSame(5, (new $className(['multiTypeProperty' => 5]))->getMultiTypeProperty());
-            $this->assertSame(1, (new $className(['enumProperty' => 1]))->getEnumProperty());
-            $this->assertSame(5, (new $className(['numberBranchFirst' => 5]))->getNumberBranchFirst());
-        } else {
-            $integersMatchingBothBranches = [
-                'property' => 5,
-                'multiTypeProperty' => 5,
-                'enumProperty' => 1,
-                'numberBranchFirst' => 5,
-            ];
-            foreach ($integersMatchingBothBranches as $propertyName => $integer) {
-                $invalidInputs[] = [
-                    [$propertyName => $integer],
-                    <<<ERROR
-                    Invalid value for '$propertyName' declined by composition constraint
-                      $integerMatchingBothBranchesHeader
-                      - Composition element #1: Valid
-                      - Composition element #2: Valid
-                    ERROR,
-                ];
-            }
-        }
-
-        foreach ($invalidInputs as [$input, $expectedMessage]) {
-            try {
-                new $className($input);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
-        }
-    }
-
-    /**
-     * A number branch of an integer property is narrowed to int together with the property, and
-     * its range keywords are rebuilt for the integer type (numberBranch): the number type
-     * registers them behind an `is_float` guard, which never holds once the int-to-float cast of
-     * the branch is gone. A multi-type declaration containing `number` is narrowed to int by an
-     * integer branch the same way (multiTypeProperty): the number variant's int-to-float cast is
-     * dropped (otherwise 42 reaches the integer branch as 42.0 and only a string could match),
-     * the type check accepts an int instead of a float next to the string, and the number range
-     * keywords keep applying to the int value.
-     */
-    #[DataProvider('compositionFailureDataProvider')]
-    public function testNumberNarrowedToIntegerByTheBranchesKeepsItsConstraints(
-        string $keyword,
-        string $failureHeader,
-    ): void {
-        $className = $this->generateClassFromFileTemplate(
-            'NumberNarrowedToInteger.json',
-            [$keyword],
-            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
-            false,
-        );
-
-        $this->assertSame(15, (new $className(['numberBranch' => 15]))->getNumberBranch());
-        $this->assertSame(42, (new $className(['multiTypeProperty' => 42]))->getMultiTypeProperty());
-        $this->assertSame('ab', (new $className(['multiTypeProperty' => 'ab']))->getMultiTypeProperty());
-
-        $invalidInputs = [
-            [
-                ['numberBranch' => 5],
-                <<<ERROR
-                Invalid value for 'numberBranch' declined by composition constraint
-                  $failureHeader
-                  - Composition element #1: Failed
-                    * Value for 'numberBranch' must not be smaller than 10
-                  - Composition element #2: Failed
-                    * Invalid type for 'numberBranch': requires 'string', got 'integer'
-                ERROR,
-            ],
-            [['multiTypeProperty' => 5], "Value for 'multiTypeProperty' must not be smaller than 10"],
-            [
-                ['multiTypeProperty' => 4.5],
-                "Invalid type for 'multiTypeProperty': requires ['int', 'string'], got 'double'",
-            ],
-        ];
-
-        foreach ($invalidInputs as [$input, $expectedMessage]) {
-            try {
-                new $className($input);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
-        }
-    }
-
-    /**
-     * A `$ref` branch whose definition declares a type disjoint from the declared type of the
-     * property is dead like an inline branch: it is reported with a warning instead of failing the
-     * generation with a conflict between the reference and a sibling `type` the author never wrote.
-     * The declared type is not passed down into such a branch; a reference to a reference
-     * (aliasProperty) is followed down to the type of the definition at its end. A `$ref` branch
-     * to an untyped definition still inherits the declared type, so its string keywords apply, and
-     * so does one to a boolean schema (booleanReferenceProperty).
-     */
-    #[DataProvider('compositionFailureDataProvider')]
-    public function testReferenceBranchDisjointFromPropertyTypeIsReported(string $keyword, string $failureHeader): void
-    {
-        $recordingLogger = new RecordingLogger();
-
-        $className = $this->generateClassFromFileTemplate(
-            'DeadReferenceBranch.json',
-            [$keyword],
-            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
-            false,
-        );
-
-        foreach (['property', 'aliasProperty'] as $propertyName) {
-            $this->assertTrue(
-                $this->hasLogEntry(
-                    $recordingLogger->getEntries(),
-                    'warning',
-                    self::DEAD_BRANCH_WARNING,
-                    [
-                        'keyword' => $keyword,
-                        'branch' => 1,
-                        'property' => $propertyName,
-                        'branchType' => "'integer'",
-                        'declaredType' => "'string'",
-                    ],
-                ),
-                "Expected a warning for the dead $keyword reference branch of $propertyName.",
-            );
-        }
-
-        $this->assertSame('text', (new $className(['aliasProperty' => 'text']))->getAliasProperty());
-        $this->assertSame(
-            'text',
-            (new $className(['booleanReferenceProperty' => 'text']))->getBooleanReferenceProperty(),
-        );
-        $this->assertSame('abc', (new $className(['property' => 'abc']))->getProperty());
-
-        try {
-            new $className(['property' => 'abcd']);
-            $this->fail('Expected a ValidationException for the value abcd');
-        } catch (ValidationException $exception) {
-            $this->assertSame(
-                <<<ERROR
-                Invalid value for 'property' declined by composition constraint
-                  $failureHeader
-                  - Composition element #1: Failed
-                    * Invalid type for 'property': requires 'int', got 'string'
-                  - Composition element #2: Failed
-                    * Value for 'property' must not be longer than 3
-                ERROR,
-                $exception->getMessage(),
-            );
-        }
-    }
-
     /**
      * A scalar branch next to an object branch at the schema root can never match an object: it is
      * reported, and the object branch alone decides whether the object is valid. A scalar `then` at
@@ -1175,37 +1099,31 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('Hannes', (new $className(['name' => 'Hannes', 'age' => 42]))->getName());
 
-        try {
-            new $className(['age' => 42, 'nickname' => 'Hanni']);
-            $this->fail('Expected a ValidationException for an object meeting the condition');
-        } catch (ValidationException $exception) {
-            $this->assertMessageMatchesTemplate(
-                <<<ERROR
-                Invalid value for '%class%' declined by conditional composition constraint
-                  - Condition: Valid
-                  - Conditional branch failed:
-                    * Invalid type for '%class%': requires 'string', got 'object'
-                ERROR,
-                $exception->getMessage(),
-            );
-        }
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['age' => 42, 'nickname' => 'Hanni'],
+            ValidationException::class,
+            <<<ERROR
+            Invalid value for '%class%' declined by conditional composition constraint
+              - Condition: Valid
+              - Conditional branch failed:
+                * Invalid type for '%class%': requires 'string', got 'object'
+            ERROR,
+        );
 
-        try {
-            new $className(['name' => 'Hannes']);
-            $this->fail('Expected a ValidationException for an object without age');
-        } catch (ValidationException $exception) {
-            $this->assertMessageMatchesTemplate(
-                <<<ERROR
-                Invalid value for '%class%' declined by composition constraint
-                  $failureHeader
-                  - Composition element #1: Failed
-                    * Missing required value for 'age'
-                  - Composition element #2: Failed
-                    * Invalid type for '%class%': requires 'string', got 'object'
-                ERROR,
-                $exception->getMessage(),
-            );
-        }
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['name' => 'Hannes'],
+            ValidationException::class,
+            <<<ERROR
+            Invalid value for '%class%' declined by composition constraint
+              $failureHeader
+              - Composition element #1: Failed
+                * Missing required value for 'age'
+              - Composition element #2: Failed
+                * Invalid type for '%class%': requires 'string', got 'object'
+            ERROR,
+        );
     }
 
     /**
@@ -1238,22 +1156,19 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('a long string', (new $className(['property' => 'a long string']))->getProperty());
 
-        try {
-            new $className(['property' => 'short']);
-            $this->fail('Expected a ValidationException for a string shorter than 10 characters');
-        } catch (ValidationException $exception) {
-            $this->assertSame(
-                <<<ERROR
-                Invalid value for 'property' declined by composition constraint
-                  Requires to match at least one composition element
-                  - Composition element #1: Failed
-                    * Invalid type for 'property': requires 'int', got 'string'
-                  - Composition element #2: Failed
-                    * Value for 'property' must not be shorter than 10
-                ERROR,
-                $exception->getMessage(),
-            );
-        }
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 'short'],
+            ValidationException::class,
+            <<<ERROR
+            Invalid value for 'property' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid type for 'property': requires 'int', got 'string'
+              - Composition element #2: Failed
+                * Value for 'property' must not be shorter than 10
+            ERROR,
+        );
 
         $deadBranchReported = $this->hasLogEntry(
             $recordingLogger->getEntries(),
@@ -1294,12 +1209,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         );
         $this->assertSame(5, (new $className(['property' => 5]))->getProperty());
 
-        try {
-            new $className(['property' => 'text']);
-            $this->fail('Expected a ValidationException for a string');
-        } catch (ValidationException $exception) {
-            $this->assertSame("Invalid type for 'property': requires 'int', got 'string'", $exception->getMessage());
-        }
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 'text'],
+            ValidationException::class,
+            "Invalid type for 'property': requires 'int', got 'string'",
+        );
     }
 
     /**
@@ -1388,12 +1303,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
-            try {
-                new $className([...$requiredInput, ...$input]);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [...$requiredInput, ...$input],
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 
@@ -1484,12 +1399,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
-            try {
-                new $className($input);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 
@@ -1627,12 +1542,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
-            try {
-                new $className([...$requiredInput, ...$input]);
-                $this->fail('Expected a ValidationException for ' . json_encode($input));
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [...$requiredInput, ...$input],
+                ValidationException::class,
+                $expectedMessage,
+            );
         }
     }
 }
