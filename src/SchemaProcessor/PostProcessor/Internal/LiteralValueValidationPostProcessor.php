@@ -247,7 +247,6 @@ class LiteralValueValidationPostProcessor extends PostProcessor
     private function validateDefault(PropertyInterface $property): void
     {
         $renderedDefault = $property->getDefaultValue();
-        $json = $property->getJsonSchema()->getJson();
 
         if ($renderedDefault !== null) {
             try {
@@ -255,10 +254,12 @@ class LiteralValueValidationPostProcessor extends PostProcessor
             } catch (Throwable) {
                 return;
             }
-        } elseif (array_key_exists('default', $json) && $json['default'] === null) {
-            // A null default isn't rendered (it is the value of an unset property), so it is read from the schema.
-            // Treating the missing rendered default as "no default" was rejected: an explicit `default: null` of a
-            // property which rejects null would never be checked.
+        } elseif ($property->isNullDefaultDeclared()) {
+            // A null default isn't rendered (it is the value of an unset property), so the property records it
+            // separately. Treating the missing rendered default as "no default" was rejected: an explicit
+            // `default: null` of a property which rejects null would never be checked. Reading it from the schema of
+            // the property was rejected: a property merged from several declarations (a `$ref` with sibling keywords)
+            // holds the schema of one of them only.
             $default = null;
         } else {
             return;

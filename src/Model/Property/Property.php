@@ -40,6 +40,7 @@ class Property extends AbstractProperty
     protected $examples = [];
     /** @var mixed */
     protected $defaultValue;
+    protected bool $nullDefaultDeclared = false;
 
     /** @var Validator[] */
     protected $validators = [];
@@ -358,6 +359,7 @@ class Property extends AbstractProperty
         $this->defaultValue = $defaultValue !== null && !$raw
             ? RenderHelper::varExportArray($defaultValue)
             : $defaultValue;
+        $this->nullDefaultDeclared = false;
 
         return $this;
     }
@@ -368,6 +370,25 @@ class Property extends AbstractProperty
     public function getDefaultValue(): ?string
     {
         return $this->defaultValue;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function setNullDefaultDeclared(): PropertyInterface
+    {
+        $this->defaultValue = null;
+        $this->nullDefaultDeclared = true;
+
+        return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function isNullDefaultDeclared(): bool
+    {
+        return $this->nullDefaultDeclared;
     }
 
     /**

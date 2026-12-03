@@ -264,6 +264,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $definitionSchema,
         string $propertySchema,
         string $expectedMessage,
+        bool $implicitNull = true,
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
@@ -275,6 +276,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             'ReferenceTemplate.json',
             [$definitionSchema, $propertySchema],
             escape: false,
+            implicitNull: $implicitNull,
         );
     }
 
@@ -301,6 +303,14 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 '{"type": "string", "minLength": 2}',
                 '{"$ref": "#/$defs/definition", "default": "a"}',
                 "Invalid default value \"a\" for property 'property' in file {file}: it violates 'minLength' 2",
+            ],
+            // A null default isn't rendered, so it is carried by the property like every other default: the
+            // property of a reference with sibling keywords is built from the siblings, which don't declare it.
+            'null default of the definition violating its type' => [
+                '{"type": "string", "default": null}',
+                '{"$ref": "#/$defs/definition", "minLength": 1}',
+                "Invalid default value null for property 'property' in file {file}: it violates 'type' 'string'",
+                false,
             ],
         ];
     }

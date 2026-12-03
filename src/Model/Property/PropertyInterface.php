@@ -146,6 +146,15 @@ interface PropertyInterface extends ResolvableInterface
 
     public function getDefaultValue(): ?string;
 
+    /**
+     * Records that the schema declares `"default": null`. A null default isn't rendered (a property which isn't
+     * provided is null anyway), so getDefaultValue() can't tell it from no default; it is still a default the schema
+     * states, which has to be accepted by the property. Setting a default with setDefaultValue() replaces it.
+     */
+    public function setNullDefaultDeclared(): PropertyInterface;
+
+    public function isNullDefaultDeclared(): bool;
+
     public function isRequired(): bool;
 
     public function isReadOnly(): bool;

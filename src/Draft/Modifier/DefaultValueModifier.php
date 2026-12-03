@@ -40,6 +40,12 @@ class DefaultValueModifier implements ModifierInterface
         }
 
         $default = $json['default'];
+
+        if ($default === null) {
+            $property->setNullDefaultDeclared();
+            return;
+        }
+
         $types   = isset($json['type']) ? (array) $json['type'] : [];
 
         if (empty($types)) {

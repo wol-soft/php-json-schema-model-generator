@@ -332,6 +332,24 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
+    public function setNullDefaultDeclared(): PropertyInterface
+    {
+        $this->getProperty()->setNullDefaultDeclared();
+
+        return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function isNullDefaultDeclared(): bool
+    {
+        return $this->getProperty()->isNullDefaultDeclared();
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function setNestedSchema(Schema $schema): PropertyInterface
     {
         $this->getProperty()->setNestedSchema($schema);

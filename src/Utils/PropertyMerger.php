@@ -186,6 +186,18 @@ class PropertyMerger
         if ($existingDefault === null && $incomingDefault !== null) {
             $existing->setDefaultValue($incomingDefault, true);
         }
+
+        // A null default is no conflict with a default of the other declaration (see above), and it is only taken
+        // over by a declaration without any default: it isn't rendered, so it would otherwise be lost, and the
+        // literal value validation would never check it against the merged property.
+        if (
+            $existingDefault === null
+            && $incomingDefault === null
+            && !$existing->isNullDefaultDeclared()
+            && $incoming->isNullDefaultDeclared()
+        ) {
+            $existing->setNullDefaultDeclared();
+        }
     }
 
     /**
