@@ -233,19 +233,30 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A composition inside a branch of an anyOf, oneOf, not, if, then or else only makes that
-     * branch dead (or the not always hold), the schema stays satisfiable: a declared-type conflict
-     * there is reported with a warning instead of failing the generation, whether the type of the
-     * branch was written by the author or passed down. Failing the generation was rejected:
-     * `{"type": "string", "not": {"allOf": [{"type": "integer"}]}}` accepts every string. A dead
-     * `then` / `else` only rejects the values which select it (allOfInThen, allOfInElse).
+     * A branch which can never match the declared type is dead, the schema stays satisfiable, so it is reported with a
+     * warning instead of failing the generation:
+     *
+     * - A composition inside a branch of an anyOf, oneOf, not, if, then or else only makes that branch dead (or the
+     *   not always hold), whether the type of the branch was written by the author or passed down. Failing the
+     *   generation was rejected: `{"type": "string", "not": {"allOf": [{"type": "integer"}]}}` accepts every string.
+     *   A dead `then` / `else` only rejects the values which select it (allOfInThen, allOfInElse).
+     * - A `then` or `else` whose type does not overlap the declared type of the property is dead like a dead anyOf /
+     *   oneOf branch: only the values which select it are rejected, the others stay valid (deadThen, deadElse), also
+     *   without the other branch (loneDeadThen, loneDeadElse). Failing the generation for a single dead branch was
+     *   rejected: the schema is satisfiable. Inside a branch of an anyOf (insideAnyOfBranch) even two dead branches
+     *   only make that branch dead; at the property itself two dead branches fail the generation (see ComposedIfTest).
+     * - A `not` or `then` schema which is a `$ref` to a definition with a type disjoint from the declared type does not
+     *   inherit the declared type: it would conflict with the referenced type in the drafts which apply the siblings of
+     *   a `$ref`. Such a `not` holds for every value of the declared type (notInteger), such a `then` rejects every
+     *   value which meets the condition (conditional). A `$ref` to an untyped definition still inherits the declared
+     *   type, so its string keywords apply (notShort).
      */
-    public function testDeclaredTypeConflictInsideACompositionBranchIsReported(): void
+    public function testDeadBranchUnderTheDeclaredTypeIsReported(): void
     {
         $recordingLogger = new RecordingLogger();
 
         $className = $this->generateClassFromFile(
-            'DeclaredTypeConflictInsideCompositionBranch.json',
+            'DeadBranchesUnderDeclaredType.json',
             (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false)->setLogger($recordingLogger),
         );
 
@@ -279,15 +290,58 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertDeadBranchWarningsNameTheSchemaFile($recordingLogger, count($expectedWarnings));
 
+        $expectedConditionalWarnings = [
+            ['then', 'deadThen', "'integer'"],
+            ['else', 'deadElse', "'integer'"],
+            ['then', 'loneDeadThen', "'integer'"],
+            ['else', 'loneDeadElse', "'boolean'"],
+            ['then', 'insideAnyOfBranch', "'integer'"],
+            ['else', 'insideAnyOfBranch', "'boolean'"],
+            // The then branch referencing an integer definition is dead like an inline integer branch.
+            ['then', 'conditional', "'integer'"],
+        ];
+
+        foreach ($expectedConditionalWarnings as [$keyword, $propertyName, $branchType]) {
+            $this->assertTrue(
+                $this->hasLogEntry(
+                    $recordingLogger->getEntries(),
+                    'warning',
+                    self::DEAD_CONDITIONAL_BRANCH_WARNING,
+                    [
+                        'keyword' => $keyword,
+                        'property' => $propertyName,
+                        'branchType' => $branchType,
+                        'declaredType' => "'string'",
+                    ],
+                ),
+                "Expected a warning for the dead $keyword branch of $propertyName.",
+            );
+        }
+
+        $this->assertDeadBranchWarningsNameTheSchemaFile(
+            $recordingLogger,
+            count($expectedConditionalWarnings),
+            self::DEAD_CONDITIONAL_BRANCH_WARNING,
+        );
+
+        // A `not` marks its property as required, so the properties with a `not` are always provided.
+        $requiredInput = ['allOfInNot' => 'text', 'notInteger' => 'ab', 'notShort' => 'abcd'];
+
         $object = new $className([
+            ...$requiredInput,
             'inheritedTypeInAnyOfBranch' => 'text',
             'authoredTypeInOneOfBranch' => 'text',
-            'allOfInNot' => 'text',
             'deadAnyOfInAnyOfBranch' => 'text',
-            // A string shorter than 2 characters doesn't select the dead then branch, a longer
-            // one doesn't select the dead else branch.
+            // A string shorter than 2 characters doesn't select a then branch, a longer one doesn't select an else
+            // branch.
             'allOfInThen' => 'x',
             'allOfInElse' => 'text',
+            'deadThen' => 'x',
+            'deadElse' => 'ab',
+            'loneDeadThen' => 'x',
+            'loneDeadElse' => 'ab',
+            'insideAnyOfBranch' => 'abc',
+            'conditional' => 'a',
         ]);
         $this->assertSame('text', $object->getInheritedTypeInAnyOfBranch());
         $this->assertSame('text', $object->getAuthoredTypeInOneOfBranch());
@@ -295,8 +349,16 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('text', $object->getDeadAnyOfInAnyOfBranch());
         $this->assertSame('x', $object->getAllOfInThen());
         $this->assertSame('text', $object->getAllOfInElse());
+        $this->assertSame('x', $object->getDeadThen());
+        $this->assertSame('ab', $object->getDeadElse());
+        $this->assertSame('x', $object->getLoneDeadThen());
+        $this->assertSame('ab', $object->getLoneDeadElse());
+        $this->assertSame('abc', $object->getInsideAnyOfBranch());
+        $this->assertSame('ab', $object->getNotInteger());
+        $this->assertSame('abcd', $object->getNotShort());
+        $this->assertSame('a', $object->getConditional());
 
-        $rejectedInputs = [
+        $invalidInputs = [
             [
                 ['allOfInThen' => 'text'],
                 <<<ERROR
@@ -322,13 +384,48 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                         * Invalid type for 'allOfInElse': requires 'int', got 'string'
                 ERROR,
             ],
+            [
+                ['deadThen' => 'abc'],
+                <<<ERROR
+                Invalid value for 'deadThen' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid type for 'deadThen': requires 'int', got 'string'
+                ERROR,
+            ],
+            [
+                ['deadElse' => 'x'],
+                <<<ERROR
+                Invalid value for 'deadElse' declined by conditional composition constraint
+                  - Condition: Failed
+                    * Value for 'deadElse' must not be shorter than 2
+                  - Conditional branch failed:
+                    * Invalid type for 'deadElse': requires 'int', got 'string'
+                ERROR,
+            ],
+            [
+                ['notShort' => 'abc'],
+                <<<ERROR
+                Invalid value for 'notShort' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                ERROR,
+            ],
+            [
+                ['conditional' => 'ab'],
+                <<<ERROR
+                Invalid value for 'conditional' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid type for 'conditional': requires 'int', got 'string'
+                ERROR,
+            ],
         ];
 
-        foreach ($rejectedInputs as [$input, $expectedMessage]) {
-            // A `not` marks its property as required, so allOfInNot is always provided.
+        foreach ($invalidInputs as [$input, $expectedMessage]) {
             $this->assertInstantiationFailsWithMessage(
                 $className,
-                ['allOfInNot' => 'text', ...$input],
+                [...$requiredInput, ...$input],
                 ValidationException::class,
                 $expectedMessage,
             );
@@ -1238,155 +1335,6 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             ),
             'Expected a warning for the dead branch at the end of the reference chain.',
         );
-    }
-
-    /**
-     * A `not` or `then` schema which is a `$ref` to a definition with a type disjoint from the
-     * declared type does not inherit the declared type: it would conflict with the referenced type
-     * in the drafts which apply the siblings of a `$ref`. Such a `not` holds for every value of the
-     * declared type (notInteger), such a `then` rejects every value which meets the condition
-     * (conditional). A `$ref` to an untyped definition still inherits the declared type, so its
-     * string keywords apply (notShort).
-     */
-    public function testNotAndThenReferenceDisjointFromPropertyTypeIsNotPassedTheDeclaredType(): void
-    {
-        $className = $this->generateClassFromFile(
-            'NotAndThenReferenceDisjointFromPropertyType.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
-        );
-
-        // The properties with a `not` are always provided: a `not` marks its property as required.
-        $requiredInput = ['notInteger' => 'ab', 'notShort' => 'abcd'];
-
-        $object = new $className([...$requiredInput, 'conditional' => 'a']);
-        $this->assertSame('ab', $object->getNotInteger());
-        $this->assertSame('abcd', $object->getNotShort());
-        $this->assertSame('a', $object->getConditional());
-
-        $invalidInputs = [
-            [
-                ['notShort' => 'abc'],
-                <<<ERROR
-                Invalid value for 'notShort' declined by composition constraint
-                  Requires to match none composition element but matched 1 element
-                  - Composition element #1: Valid
-                ERROR,
-            ],
-            [
-                ['conditional' => 'ab'],
-                <<<ERROR
-                Invalid value for 'conditional' declined by conditional composition constraint
-                  - Condition: Valid
-                  - Conditional branch failed:
-                    * Invalid type for 'conditional': requires 'int', got 'string'
-                ERROR,
-            ],
-        ];
-
-        foreach ($invalidInputs as [$input, $expectedMessage]) {
-            $this->assertInstantiationFailsWithMessage(
-                $className,
-                [...$requiredInput, ...$input],
-                ValidationException::class,
-                $expectedMessage,
-            );
-        }
-    }
-
-    /**
-     * A `then` or `else` whose type does not overlap the declared type of the property is dead like
-     * a dead anyOf / oneOf branch: only the values which select it are rejected, the others stay
-     * valid, so it is reported with a warning (deadThen, deadElse), also without the other branch
-     * (loneDeadThen, loneDeadElse). Failing the generation for a single dead branch was rejected:
-     * the schema is satisfiable. Inside a branch of an anyOf (insideAnyOfBranch) even two dead
-     * branches only make that branch dead, so both are reported with a warning; at the property
-     * itself two dead branches fail the generation (see ComposedIfTest).
-     */
-    public function testDeadConditionalBranchIsReported(): void
-    {
-        $recordingLogger = new RecordingLogger();
-
-        $className = $this->generateClassFromFile(
-            'ConditionalBranchDisjointFromDeclaredType.json',
-            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
-        );
-
-        $expectedWarnings = [
-            ['then', 'deadThen', "'integer'"],
-            ['else', 'deadElse', "'integer'"],
-            ['then', 'loneDeadThen', "'integer'"],
-            ['else', 'loneDeadElse', "'boolean'"],
-            ['then', 'insideAnyOfBranch', "'integer'"],
-            ['else', 'insideAnyOfBranch', "'boolean'"],
-        ];
-
-        foreach ($expectedWarnings as [$keyword, $propertyName, $branchType]) {
-            $this->assertTrue(
-                $this->hasLogEntry(
-                    $recordingLogger->getEntries(),
-                    'warning',
-                    self::DEAD_CONDITIONAL_BRANCH_WARNING,
-                    [
-                        'keyword' => $keyword,
-                        'property' => $propertyName,
-                        'branchType' => $branchType,
-                        'declaredType' => "'string'",
-                    ],
-                ),
-                "Expected a warning for the dead $keyword branch of $propertyName.",
-            );
-        }
-
-        $this->assertDeadBranchWarningsNameTheSchemaFile(
-            $recordingLogger,
-            count($expectedWarnings),
-            self::DEAD_CONDITIONAL_BRANCH_WARNING,
-        );
-
-        // A string shorter than 2 characters doesn't select a then branch, a longer one doesn't select an else branch.
-        $object = new $className([
-            'deadThen' => 'x',
-            'deadElse' => 'ab',
-            'loneDeadThen' => 'x',
-            'loneDeadElse' => 'ab',
-            'insideAnyOfBranch' => 'abc',
-        ]);
-        $this->assertSame('x', $object->getDeadThen());
-        $this->assertSame('ab', $object->getDeadElse());
-        $this->assertSame('x', $object->getLoneDeadThen());
-        $this->assertSame('ab', $object->getLoneDeadElse());
-        $this->assertSame('abc', $object->getInsideAnyOfBranch());
-
-        $invalidInputs = [
-            [
-                ['deadThen' => 'abc'],
-                <<<ERROR
-                Invalid value for 'deadThen' declined by conditional composition constraint
-                  - Condition: Valid
-                  - Conditional branch failed:
-                    * Invalid type for 'deadThen': requires 'int', got 'string'
-                ERROR,
-            ],
-            [
-                ['deadElse' => 'x'],
-                <<<ERROR
-                Invalid value for 'deadElse' declined by conditional composition constraint
-                  - Condition: Failed
-                    * Value for 'deadElse' must not be shorter than 2
-                  - Conditional branch failed:
-                    * Invalid type for 'deadElse': requires 'int', got 'string'
-                ERROR,
-            ],
-        ];
-
-        foreach ($invalidInputs as [$input, $expectedMessage]) {
-            $this->assertInstantiationFailsWithMessage(
-                $className,
-                $input,
-                ValidationException::class,
-                $expectedMessage,
-            );
-        }
     }
 
     /**
