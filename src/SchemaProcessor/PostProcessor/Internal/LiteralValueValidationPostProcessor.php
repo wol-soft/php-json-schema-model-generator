@@ -24,8 +24,8 @@ use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\CompositionBranchPosition;
-use Throwable;
 use PHPModelGenerator\Utils\RenderedDefault;
+use Throwable;
 use WeakMap;
 
 /**
