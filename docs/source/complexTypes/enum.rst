@@ -144,6 +144,9 @@ generation time against the other keywords of their property, with the same vali
   The const of ``kind`` fails the generation although the first branch still matches every object without ``kind``.
   An impossible property is almost always an authoring error, so it is reported loudly instead of silently narrowing
   the branch to the objects which omit the property.
+* A definition which can never be valid fails the generation wherever it is referenced, also as a single branch of an
+  ``anyOf``. The message names the definition, as the referencing property may still be satisfiable through its other
+  branches: ``Definition at '/$defs/letter' referenced by property 'example' in file ... can never be valid: ...``.
 
 Numbers are compared by their value: ``1.0`` is an acceptable value of an ``integer`` property. Implicit null is
 applied like at runtime, so ``null`` in the enum, or as the ``default``, of an optional property is acceptable with

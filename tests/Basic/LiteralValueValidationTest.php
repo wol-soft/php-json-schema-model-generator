@@ -142,6 +142,44 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A definition which can never be valid is reported with its pointer, as it is rejected wherever it is referenced:
+     * naming the referencing property instead was rejected, the property may still be satisfiable (through another
+     * anyOf branch) and the message named whichever property referenced the definition first.
+     */
+    #[DataProvider('unacceptableLiteralOfADefinitionDataProvider')]
+    public function testLiteralOfADefinitionWhichCanNeverBeAcceptedNamesTheDefinition(string $propertySchema): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . str_replace(
+                preg_quote('{file}', '/'),
+                '\S+\.json',
+                preg_quote(
+                    "Definition at '/\$defs/definition' referenced by property 'property' in file {file} can never be"
+                        . " valid: its const \"a\" violates 'minLength' 2",
+                    '/',
+                ),
+            ) . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFileTemplate(
+            'ReferenceTemplate.json',
+            ['{"type": "string", "const": "a", "minLength": 2}', $propertySchema],
+            escape: false,
+        );
+    }
+
+    public static function unacceptableLiteralOfADefinitionDataProvider(): array
+    {
+        return [
+            'referenced by the property' => ['{"$ref": "#/$defs/definition"}'],
+            'referenced in an anyOf branch' => ['{"anyOf": [{"$ref": "#/$defs/definition"}, {"type": "integer"}]}'],
+            'referenced in an allOf branch' => ['{"allOf": [{"$ref": "#/$defs/definition"}, {"type": "string"}]}'],
+            'referenced by the items' => ['{"type": "array", "items": {"$ref": "#/$defs/definition"}}'],
+        ];
+    }
+
+    /**
      * From Draft 2019-09 on, the keywords beside a `$ref` apply together with the referenced definition, so the
      * literals of the definition are checked against the keywords beside the reference and a literal beside the
      * reference against the keywords of the definition. A violated keyword of the definition is named with its value
@@ -161,7 +199,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         );
 
         $this->generateClassFromFileTemplate(
-            'ReferenceWithSiblingKeywordsTemplate.json',
+            'ReferenceTemplate.json',
             [$definitionSchema, $propertySchema],
             escape: false,
         );

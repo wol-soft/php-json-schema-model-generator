@@ -327,20 +327,31 @@ class LiteralValueValidationPostProcessor extends PostProcessor
         }
 
         throw new SchemaException(
-            CompositionBranchPosition::isInsideBranch($pointer)
-                ? sprintf(
+            match (true) {
+                // A definition is rejected wherever it is referenced. Naming the referencing property was rejected: the
+                // property may still be satisfiable (the definition being one anyOf branch of it), and the message
+                // named whichever property referenced the definition first.
+                $jsonSchema->isReferenced() => sprintf(
+                    "Definition at '%s' referenced by property '%s' in file %s can never be valid: %s",
+                    $pointer,
+                    $property->getName(),
+                    $jsonSchema->getFile(),
+                    $reason,
+                ),
+                CompositionBranchPosition::isInsideBranch($pointer) => sprintf(
                     "Composition branch at '%s' of property '%s' in file %s can never be satisfied: %s",
                     $pointer,
                     $property->getName(),
                     $jsonSchema->getFile(),
                     $reason,
-                )
-                : sprintf(
+                ),
+                default => sprintf(
                     "Property '%s' in file %s can never be valid: %s",
                     $property->getName(),
                     $jsonSchema->getFile(),
                     $reason,
                 ),
+            },
             $jsonSchema,
         );
     }
