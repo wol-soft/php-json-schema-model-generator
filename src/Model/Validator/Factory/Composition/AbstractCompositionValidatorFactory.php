@@ -333,8 +333,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             ) {
                 throw new SchemaException(
                     sprintf(
-                        'A filter keyword inside a not composition branch is not supported'
-                            . ' for property %s in file %s.',
+                        "A filter keyword inside a 'not' composition branch is not supported"
+                            . " for property '%s' in file %s",
                         $property->getName(),
                         $property->getJsonSchema()->getFile(),
                     ),
@@ -351,12 +351,12 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             ) {
                 throw new SchemaException(
                     sprintf(
-                        'A filter keyword inside a %s composition branch is not supported'
-                            . ' for property %s in file %s (branch #%d).',
+                        "A filter keyword inside branch #%d of the '%s' composition is not supported"
+                            . " for property '%s' in file %s",
+                        $index + 1,
                         $this->key,
                         $property->getName(),
                         $property->getJsonSchema()->getFile(),
-                        $index + 1,
                     ),
                     $property->getJsonSchema(),
                 );

@@ -19,5 +19,13 @@
     {
       "type": "string"
     }
-  ]
+  ],
+  "if": {
+    "required": [
+      "nickname"
+    ]
+  },
+  "then": {
+    "type": "string"
+  }
 }

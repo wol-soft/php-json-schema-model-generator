@@ -30,6 +30,10 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         . ' declares the type {branchType} which does not overlap the declared type {declaredType} and can never be'
         . ' satisfied';
 
+    private const string DEAD_CONDITIONAL_BRANCH_WARNING = "'{keyword}' branch for property '{property}' in file"
+        . ' {file} declares the type {branchType} which does not overlap the declared type {declaredType} and can'
+        . ' never be satisfied';
+
     /**
      * The declared type of the property takes part in the allOf conflict check: a branch type
      * which is disjoint from it can never be satisfied together with the property's own type
@@ -620,11 +624,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     private function assertDeadBranchWarningsNameTheSchemaFile(
         RecordingLogger $recordingLogger,
         int $expectedWarningCount,
+        string $warningTemplate = self::DEAD_BRANCH_WARNING,
     ): void {
         $deadBranchWarnings = array_filter(
             $recordingLogger->getEntries(),
             static fn(array $entry): bool => $entry['level'] === 'warning'
-                && $entry['message'] === self::DEAD_BRANCH_WARNING,
+                && $entry['message'] === $warningTemplate,
         );
 
         $this->assertCount($expectedWarningCount, $deadBranchWarnings);
@@ -787,16 +792,28 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
      * hold null, so its getter returns `string`. Counting the branch like any other `null` branch
      * was rejected: it typed the getter `?string` for a value which is never null. The optional
      * property is nullable in both configurations, as it is null whenever it is absent.
+     *
+     * A `then` declaring `null` follows the same rule (conditionalProperty, requiredConditionalProperty): it is only
+     * dead where the declared type of the property can't hold null. It used to fail the generation regardless of
+     * implicit null, although the generated class accepts null for the optional property.
      */
     #[DataProvider('compositionKeywordDataProvider')]
     public function testNullBranchIsReportedOnlyWhenImplicitNullDoesNotApply(string $keyword): void
     {
         $expectedWarnings = [
-            'implicit null disabled' => [false, ['property' => true, 'requiredProperty' => true]],
-            'implicit null enabled' => [true, ['property' => false, 'requiredProperty' => true]],
+            'implicit null disabled' => [
+                false,
+                ['property' => true, 'requiredProperty' => true],
+                ['conditionalProperty' => true, 'requiredConditionalProperty' => true],
+            ],
+            'implicit null enabled' => [
+                true,
+                ['property' => false, 'requiredProperty' => true],
+                ['conditionalProperty' => false, 'requiredConditionalProperty' => true],
+            ],
         ];
 
-        foreach ($expectedWarnings as $label => [$implicitNull, $warnedProperties]) {
+        foreach ($expectedWarnings as $label => [$implicitNull, $warnedProperties, $warnedConditionalProperties]) {
             $recordingLogger = new RecordingLogger();
             $className = $this->generateClassFromFileTemplate(
                 'NullBranch.json',
@@ -822,6 +839,24 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                         ],
                     ),
                     "Unexpected dead branch warning state for $propertyName with $label.",
+                );
+            }
+
+            foreach ($warnedConditionalProperties as $propertyName => $expectWarning) {
+                $this->assertSame(
+                    $expectWarning,
+                    $this->hasLogEntry(
+                        $recordingLogger->getEntries(),
+                        'warning',
+                        self::DEAD_CONDITIONAL_BRANCH_WARNING,
+                        [
+                            'keyword' => 'then',
+                            'property' => $propertyName,
+                            'branchType' => "'null'",
+                            'declaredType' => "'string'",
+                        ],
+                    ),
+                    "Unexpected dead then branch warning state for $propertyName with $label.",
                 );
             }
 
@@ -1092,7 +1127,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * A scalar branch next to an object branch at the schema root can never match an object: it is
-     * reported, and the object branch alone decides whether the object is valid.
+     * reported, and the object branch alone decides whether the object is valid. A scalar `then` at
+     * the schema root is reported the same way: it rejects every object which meets the condition.
      */
     #[DataProvider('compositionFailureDataProvider')]
     public function testRootLevelScalarBranchNextToObjectBranchIsReported(string $keyword, string $failureHeader): void
@@ -1115,8 +1151,32 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             ),
             'Expected a warning for the dead scalar branch at the schema root.',
         );
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $recordingLogger->getEntries(),
+                'warning',
+                self::DEAD_CONDITIONAL_BRANCH_WARNING,
+                ['keyword' => 'then', 'branchType' => "'string'", 'declaredType' => "'object'"],
+            ),
+            'Expected a warning for the dead then branch at the schema root.',
+        );
 
         $this->assertSame('Hannes', (new $className(['name' => 'Hannes', 'age' => 42]))->getName());
+
+        try {
+            new $className(['age' => 42, 'nickname' => 'Hanni']);
+            $this->fail('Expected a ValidationException for an object meeting the condition');
+        } catch (ValidationException $exception) {
+            $this->assertMessageMatchesTemplate(
+                <<<ERROR
+                Invalid value for '%class%' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid type for '%class%': requires 'string', got 'object'
+                ERROR,
+                $exception->getMessage(),
+            );
+        }
 
         try {
             new $className(['name' => 'Hannes']);
@@ -1318,6 +1378,102 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         foreach ($invalidInputs as [$input, $expectedMessage]) {
             try {
                 new $className([...$requiredInput, ...$input]);
+                $this->fail('Expected a ValidationException for ' . json_encode($input));
+            } catch (ValidationException $exception) {
+                $this->assertSame($expectedMessage, $exception->getMessage());
+            }
+        }
+    }
+
+    /**
+     * A `then` or `else` whose type does not overlap the declared type of the property is dead like
+     * a dead anyOf / oneOf branch: only the values which select it are rejected, the others stay
+     * valid, so it is reported with a warning (deadThen, deadElse), also without the other branch
+     * (loneDeadThen, loneDeadElse). Failing the generation for a single dead branch was rejected:
+     * the schema is satisfiable. Inside a branch of an anyOf (insideAnyOfBranch) even two dead
+     * branches only make that branch dead, so both are reported with a warning; at the property
+     * itself two dead branches fail the generation (see ComposedIfTest).
+     */
+    public function testDeadConditionalBranchIsReported(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'ConditionalBranchDisjointFromDeclaredType.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $expectedWarnings = [
+            ['then', 'deadThen', "'integer'"],
+            ['else', 'deadElse', "'integer'"],
+            ['then', 'loneDeadThen', "'integer'"],
+            ['else', 'loneDeadElse', "'boolean'"],
+            ['then', 'insideAnyOfBranch', "'integer'"],
+            ['else', 'insideAnyOfBranch', "'boolean'"],
+        ];
+
+        foreach ($expectedWarnings as [$keyword, $propertyName, $branchType]) {
+            $this->assertTrue(
+                $this->hasLogEntry(
+                    $recordingLogger->getEntries(),
+                    'warning',
+                    self::DEAD_CONDITIONAL_BRANCH_WARNING,
+                    [
+                        'keyword' => $keyword,
+                        'property' => $propertyName,
+                        'branchType' => $branchType,
+                        'declaredType' => "'string'",
+                    ],
+                ),
+                "Expected a warning for the dead $keyword branch of $propertyName.",
+            );
+        }
+
+        $this->assertDeadBranchWarningsNameTheSchemaFile(
+            $recordingLogger,
+            count($expectedWarnings),
+            self::DEAD_CONDITIONAL_BRANCH_WARNING,
+        );
+
+        // A string shorter than 2 characters doesn't select a then branch, a longer one doesn't select an else branch.
+        $object = new $className([
+            'deadThen' => 'x',
+            'deadElse' => 'ab',
+            'loneDeadThen' => 'x',
+            'loneDeadElse' => 'ab',
+            'insideAnyOfBranch' => 'abc',
+        ]);
+        $this->assertSame('x', $object->getDeadThen());
+        $this->assertSame('ab', $object->getDeadElse());
+        $this->assertSame('x', $object->getLoneDeadThen());
+        $this->assertSame('ab', $object->getLoneDeadElse());
+        $this->assertSame('abc', $object->getInsideAnyOfBranch());
+
+        $invalidInputs = [
+            [
+                ['deadThen' => 'abc'],
+                <<<ERROR
+                Invalid value for 'deadThen' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid type for 'deadThen': requires 'int', got 'string'
+                ERROR,
+            ],
+            [
+                ['deadElse' => 'x'],
+                <<<ERROR
+                Invalid value for 'deadElse' declined by conditional composition constraint
+                  - Condition: Failed
+                    * Value for 'deadElse' must not be shorter than 2
+                  - Conditional branch failed:
+                    * Invalid type for 'deadElse': requires 'int', got 'string'
+                ERROR,
+            ],
+        ];
+
+        foreach ($invalidInputs as [$input, $expectedMessage]) {
+            try {
+                new $className($input);
                 $this->fail('Expected a ValidationException for ' . json_encode($input));
             } catch (ValidationException $exception) {
                 $this->assertSame($expectedMessage, $exception->getMessage());

@@ -451,8 +451,8 @@ class ComposedObjectShapeValidationTest extends AbstractPHPModelGeneratorTestCas
             // it relies entirely on the branch classifying as undecidable.
             'filter inside a composition branch' => [
                 'RootAllOfFilterInBranch.json',
-                '/^A filter keyword inside a allOf composition branch is not supported for property'
-                    . ' [0-9a-zA-Z_]+ in file .*\\.json \\(branch #1\\)\\. at line \\d+, column \\d+$/',
+                '/^A filter keyword inside branch #1 of the \'allOf\' composition is not supported for property'
+                    . ' \'[0-9a-zA-Z_]+\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
         ];
     }

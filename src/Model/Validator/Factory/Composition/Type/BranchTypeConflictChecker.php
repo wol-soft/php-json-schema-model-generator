@@ -79,32 +79,7 @@ class BranchTypeConflictChecker
             self::assertNoAllOfConflict($property, $compositionProperties);
         }
 
-        $declaredTypeNames = DeclaredTypeNames::ofProperty($property);
-
-        if ($declaredTypeNames === null) {
-            return;
-        }
-
-        $effectiveTypeNames = $declaredTypeNames;
-        if (
-            !($property instanceof BaseProperty)
-            && !$property->isRequired()
-            && $this->generatorConfiguration->isImplicitNullAllowed()
-        ) {
-            $effectiveTypeNames[] = 'null';
-        }
-
-        $disjointBranches = [];
-        foreach ($compositionProperties as $index => $compositionProperty) {
-            $branchTypeNames = DeclaredTypeNames::ofBranch($compositionProperty);
-
-            if (
-                $branchTypeNames !== null
-                && TypeIntersection::compute($effectiveTypeNames, $branchTypeNames) === []
-            ) {
-                $disjointBranches[$index] = $compositionProperty;
-            }
-        }
+        $disjointBranches = $this->getBranchesDisjointFromDeclaredType($property, $compositionProperties);
 
         if ($disjointBranches === []) {
             return;
@@ -163,6 +138,112 @@ class BranchTypeConflictChecker
                 ],
             );
         }
+    }
+
+    /**
+     * The generation-time type conflicts of an if / then / else: a `then` or `else` whose `type` doesn't overlap the
+     * type declared on the property, read and widened by implicit null like for assertSatisfiable(). Such a branch
+     * only rejects the values which select it, so it is dead like a disjoint anyOf / oneOf branch and reported with a
+     * warning, also when the other branch is absent. Rejecting the schema for a single dead branch was rejected: the
+     * values selecting the other branch are valid. When both branches are dead every value fails the branch its
+     * condition selects and the schema is rejected, unless the if / then / else belongs to a branch of an anyOf,
+     * oneOf, not, if, then or else, which it only makes dead.
+     *
+     * The declared type is read from the `type` keyword, not from PropertyInterface::getType(): reading the type of
+     * the property was rejected, it is the output type of a filter and it ignores implicit null, so a `null` then of
+     * an optional property was rejected although the generated class accepts null there.
+     *
+     * The `if` itself is not checked: a condition which never holds makes the then branch unreachable rather than
+     * rejecting a value, a diagnostic which needs its own decision (like a `not` which always holds).
+     *
+     * @throws SchemaException when both the then and the else branch are disjoint from the declared type
+     */
+    public function assertConditionalSatisfiable(
+        PropertyInterface $property,
+        ?CompositionPropertyDecorator $thenProperty,
+        ?CompositionPropertyDecorator $elseProperty,
+    ): void {
+        $disjointBranches = $this->getBranchesDisjointFromDeclaredType(
+            $property,
+            array_filter(['then' => $thenProperty, 'else' => $elseProperty]),
+        );
+
+        if ($disjointBranches === []) {
+            return;
+        }
+
+        $declaredType = TypeNameFormatter::fromJsonTypes($property->getJsonSchema()->getJson()['type']);
+
+        if (
+            count($disjointBranches) === 2
+            && !CompositionBranchPosition::isInsideNonAllOfBranch($property->getJsonSchema()->getPointer())
+        ) {
+            throw new SchemaException(
+                sprintf(
+                    "Property '%s' is declared with type %s which conflicts with the type %s of the then branch and"
+                        . ' the type %s of the else branch (file %s): every value fails the branch its condition'
+                        . ' selects, making this schema unsatisfiable',
+                    $property->getName(),
+                    $declaredType,
+                    self::formatBranchType($disjointBranches['then']),
+                    self::formatBranchType($disjointBranches['else']),
+                    $property->getJsonSchema()->getFile(),
+                ),
+                $property->getJsonSchema(),
+            );
+        }
+
+        foreach ($disjointBranches as $keyword => $disjointBranch) {
+            $this->generatorConfiguration->getLogger()->warning(
+                "'{keyword}' branch for property '{property}' in file {file} declares the type {branchType} which does"
+                    . ' not overlap the declared type {declaredType} and can never be satisfied',
+                [
+                    'keyword' => $keyword,
+                    'property' => $property->getName(),
+                    'file' => $property->getJsonSchema()->getFile(),
+                    'branchType' => self::formatBranchType($disjointBranch),
+                    'declaredType' => $declaredType,
+                ],
+            );
+        }
+    }
+
+    /**
+     * The branches whose own `type` doesn't overlap the type declared on $property. Implicit null widens the declared
+     * type to "T | null" for exactly the properties it applies to: implicit null enabled and the property not
+     * required. Branches without a `type` keyword constrain no type and never conflict.
+     *
+     * @param array<int|string, CompositionPropertyDecorator> $compositionProperties
+     *
+     * @return array<int|string, CompositionPropertyDecorator> the disjoint branches with their keys
+     */
+    private function getBranchesDisjointFromDeclaredType(
+        PropertyInterface $property,
+        array $compositionProperties,
+    ): array {
+        $effectiveTypeNames = DeclaredTypeNames::ofProperty($property);
+
+        if ($effectiveTypeNames === null) {
+            return [];
+        }
+
+        if (
+            !($property instanceof BaseProperty)
+            && !$property->isRequired()
+            && $this->generatorConfiguration->isImplicitNullAllowed()
+        ) {
+            $effectiveTypeNames[] = 'null';
+        }
+
+        return array_filter(
+            $compositionProperties,
+            static function (CompositionPropertyDecorator $compositionProperty) use ($effectiveTypeNames): bool {
+                $branchTypeNames = DeclaredTypeNames::ofBranch($compositionProperty);
+
+                return $branchTypeNames !== null
+                    && TypeIntersection::compute($effectiveTypeNames, $branchTypeNames) === [];
+            },
+        );
     }
 
     private static function formatBranchType(CompositionPropertyDecorator $branch): string

@@ -192,6 +192,29 @@ While the branch is active the declared type is still enforced. A property which
     ``anyOf``/``oneOf``. See `Cross-typed compositions <crossTypedComposition.html>`__ for the full
     explanation.
 
+.. note::
+
+    A ``then`` or ``else`` schema whose ``type`` doesn't overlap the ``type`` declared on its property can never be
+    satisfied: every value selecting it is rejected. A single such branch is reported with a warning at generation
+    time (the values selecting the other branch are still valid), also when the other branch is absent:
+
+    .. code-block:: json
+
+        {
+            "type": "string",
+            "if": {
+                "minLength": 2
+            },
+            "then": {
+                "type": "integer"
+            }
+        }
+
+    When both ``then`` and ``else`` conflict with the declared type no value can be valid and the generation fails
+    with a ``SchemaException``, unless the ``if``/``then``/``else`` belongs to a branch of an ``anyOf``, ``oneOf``,
+    ``not``, ``if``, ``then`` or ``else``, which it only makes dead. See
+    `Declared type and branch types <crossTypedComposition.html#declared-type-and-branch-types>`__.
+
 .. hint::
 
     A ``then``/``else`` branch does not need to declare ``"type": "object"`` itself to be treated

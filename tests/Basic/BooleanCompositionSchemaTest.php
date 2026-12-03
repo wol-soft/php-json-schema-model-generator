@@ -545,7 +545,7 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
                 $recordingLogger->getEntries(),
                 'warning',
                 "if: false for property '{property}' — then branch will never apply (condition never"
-                    . " matches); no constraint generated.",
+                    . " matches); no constraint generated",
                 ['property' => 'value'],
             ),
             'Expected an "if: false" warning for the value property.',
@@ -580,7 +580,7 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
                 $recordingLogger->getEntries(),
                 'warning',
                 "if: true for property '{property}' — else branch will never apply (condition always"
-                    . " matches); no constraint generated.",
+                    . " matches); no constraint generated",
                 ['property' => 'value'],
             ),
             'Expected an "if: true" warning for the value property.',

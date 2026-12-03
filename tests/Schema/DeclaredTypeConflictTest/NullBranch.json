@@ -22,9 +22,34 @@
           "type": "null"
         }
       ]
+    },
+    "conditionalProperty": {
+      "type": "string",
+      "if": {
+        "minLength": 5
+      },
+      "then": {
+        "type": "null"
+      },
+      "else": {
+        "type": "string"
+      }
+    },
+    "requiredConditionalProperty": {
+      "type": "string",
+      "if": {
+        "minLength": 5
+      },
+      "then": {
+        "type": "null"
+      },
+      "else": {
+        "type": "string"
+      }
     }
   },
   "required": [
-    "requiredProperty"
+    "requiredProperty",
+    "requiredConditionalProperty"
   ]
 }

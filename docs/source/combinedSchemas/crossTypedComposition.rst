@@ -180,6 +180,11 @@ The check follows these rules:
   overlaps the declared type the schema is rejected with a ``SchemaException``. The type of the property
   is narrowed to the overlap of the declared type and the branch types instead of being replaced by the
   branch types.
+* ``then`` / ``else``: a branch type which does not overlap the declared type is reported with a warning,
+  also when the other branch is absent (the values selecting the other branch are still valid). When both
+  branches conflict the schema is rejected with a ``SchemaException``. This also applies to the ``then`` and
+  ``else`` schemas at the schema root, which are checked against ``object``. The ``if`` condition itself is not
+  checked.
 * A composition inside a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` only
   makes that branch dead (or the ``not`` always hold), the schema stays satisfiable: its conflicts with the
   declared type are reported with a warning instead of a ``SchemaException``. For example
