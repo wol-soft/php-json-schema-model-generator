@@ -27,8 +27,9 @@ class BranchTypeInheritance
      * @return array{0: JsonSchema, 1: array<int, true>} The (possibly type-injected) schema, and
      *         the zero-based indices of branches whose 'type' this call injected rather than
      *         found already declared - consumed by the vacuous-branch check of
-     *         AbstractCompositionValidatorFactory::getCompositionProperties(). Populated for 'not' too (index 0, once the caller wraps its single schema
-     *         into an array). Always empty for 'if', which never reaches
+     *         AbstractCompositionValidatorFactory::getCompositionProperties(). Populated for 'not' too
+     *         (index 0, once the caller wraps its single schema into an array). Always empty for 'if',
+     *         which never reaches
      *         AbstractCompositionValidatorFactory::getCompositionProperties().
      */
     public function inherit(JsonSchema $propertySchema): array
