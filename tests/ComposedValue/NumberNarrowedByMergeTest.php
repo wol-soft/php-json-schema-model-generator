@@ -29,6 +29,10 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
      * float made the getter of the int property throw a TypeError whenever the property was absent.
      *
      * integerWithNumberBranch: an integer merged with a number keeps its int and gets the multipleOf of the number.
+     *
+     * enumerated / constant: the enum and const built for the float the number held are built again for the int, so
+     * they compare the int 1 (5) with the int literal. floatDefaulted: the integral float default 5.0 of the number is
+     * the int 5 of the int property.
      */
     public function testNumberNarrowedToIntByAnAllOfBranchIsRetyped(): void
     {
@@ -44,9 +48,14 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(6, (new $className([]))->getDefaulted());
 
         $this->assertSame(8, (new $className(['integerWithNumberBranch' => 8]))->getIntegerWithNumberBranch());
+        $this->assertSame(1, (new $className(['enumerated' => 1]))->getEnumerated());
+        $this->assertSame(5, (new $className(['constant' => 5]))->getConstant());
+        $this->assertSame(5, (new $className([]))->getFloatDefaulted());
 
         $rejectedInputs = [
             [['ranged' => 3], "Value for 'ranged' must not be smaller than 5"],
+            // Implicit null lets the optional property accept null as well.
+            [['enumerated' => 2], "Value for 'enumerated' must be one of [1,2.5,null], got 2"],
             [['ranged' => 7], "Value for 'ranged' must be a multiple of 2"],
             // even, so the multipleOf of the allOf branch holds and the minimum of the property decides
             [['integerWithNumberBranch' => 4], "Value for 'integerWithNumberBranch' must not be smaller than 5"],

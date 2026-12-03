@@ -52,8 +52,8 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
      * input in the raw model data.
      *
      * Beyond the table: an untyped enum and a ["number", "string"] enum mixing numbers and strings, a number narrowed
-     * to int by its allOf or by an allOf branch of the object, an enum branch, the numeric defaults, and the messages
-     * of rejected values.
+     * to int by its allOf (by an allOf branch of the object: see NumberNarrowedByMergeTest), an enum branch, the
+     * numeric defaults, and the messages of rejected values.
      */
     public function testNumericTypeMatrix(): void
     {
@@ -108,11 +108,8 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'untypedMixedEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
             'multiTypeEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
             'untypedBeyondFloatPrecisionEnum' => [[9007199254740993, 9007199254740993]],
-            // number narrowed to int by the allOf
+            // number narrowed to int by the allOf (by an allOf branch of the object: see NumberNarrowedByMergeTest)
             'narrowedEnum' => [[1, 1]],
-            // number narrowed to int by an allOf branch of the object declaring the property again
-            'narrowedByAllOfBranch' => [[1, 1]],
-            'constNarrowedByAllOfBranch' => [[5, 5]],
         ];
 
         foreach ($acceptedValues as $propertyName => $cases) {
@@ -134,10 +131,9 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
         // The integral float default of an integer is the int, like a const or an enum value of an integer. Keeping
         // the float was rejected: the generated class rejected its own default as no integer.
         $this->assertSame(5, $object->getIntegerWithFloatDefault());
-        // The same holds for a number narrowed to int by its allOf or by an allOf branch of the object, while an
-        // int | float keeps the float it hands out for the input 5.0 as well.
+        // The same holds for a number narrowed to int by its allOf, while an int | float keeps the float it hands out
+        // for the input 5.0 as well.
         $this->assertSame(5, $object->getNarrowedWithFloatDefault());
-        $this->assertSame(5, $object->getNarrowedByAllOfBranchWithFloatDefault());
         $this->assertSame(5.0, $object->getIntOrFloatWithFloatDefault());
 
         // property => [input, expected message]
@@ -148,7 +144,6 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 2,
                 "Value for 'numberRetypedIntegralFloatAndFloat' must be one of [1,2.5], got 2",
             ],
-            'narrowedByAllOfBranch' => [2, "Value for 'narrowedByAllOfBranch' must be one of [1,2.5], got 2"],
             // 2^53 + 1 has no float counterpart: the float 2^53 merely compares loosely equal to it. Replacing the
             // float with the int literal was rejected, it stored a different number than the one provided.
             'untypedBeyondFloatPrecisionEnum' => [

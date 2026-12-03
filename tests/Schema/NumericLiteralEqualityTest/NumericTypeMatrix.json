@@ -348,17 +348,6 @@
         }
       ]
     },
-    "narrowedByAllOfBranch": {
-      "type": "number",
-      "enum": [
-        1,
-        2.5
-      ]
-    },
-    "constNarrowedByAllOfBranch": {
-      "type": "number",
-      "const": 5
-    },
     "enumWithDefault": {
       "type": "number",
       "enum": [
@@ -392,10 +381,6 @@
         }
       ]
     },
-    "narrowedByAllOfBranchWithFloatDefault": {
-      "type": "number",
-      "default": 5.0
-    },
     "intOrFloatWithFloatDefault": {
       "type": "number",
       "default": 5.0,
@@ -408,20 +393,5 @@
         }
       ]
     }
-  },
-  "allOf": [
-    {
-      "properties": {
-        "narrowedByAllOfBranch": {
-          "type": "integer"
-        },
-        "constNarrowedByAllOfBranch": {
-          "type": "integer"
-        },
-        "narrowedByAllOfBranchWithFloatDefault": {
-          "type": "integer"
-        }
-      }
-    }
-  ]
+  }
 }
