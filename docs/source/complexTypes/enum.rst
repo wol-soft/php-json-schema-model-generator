@@ -114,6 +114,32 @@ generation time against the other keywords of their property, with the same vali
   dead, so it is reported with a warning instead (``Composition branch at '/properties/example/anyOf/0' of property
   'example' in file ... can never be satisfied: ...``). Inside an ``allOf`` branch it fails the generation, as every
   branch has to hold.
+* Only the composition directly enclosing the schema absorbs its failure. A property which can never be valid fails
+  the generation whenever it is provided - also when it is optional (the schema stays satisfiable by omitting it), and
+  also when it belongs to an object, or to array items, inside a composition branch:
+
+  .. code-block:: json
+
+      {
+          "anyOf": [
+              {
+                  "type": "object",
+                  "properties": {
+                      "kind": {
+                          "type": "string",
+                          "const": 5
+                      }
+                  }
+              },
+              {
+                  "type": "string"
+              }
+          ]
+      }
+
+  The const of ``kind`` fails the generation although the first branch still matches every object without ``kind``.
+  An impossible property is almost always an authoring error, so it is reported loudly instead of silently narrowing
+  the branch to the objects which omit the property.
 
 Numbers are compared by their value: ``1.0`` is an acceptable value of an ``integer`` property. Implicit null is
 applied like at runtime, so ``null`` in the enum of an optional property is acceptable with implicit null enabled.

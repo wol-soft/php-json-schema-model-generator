@@ -170,6 +170,18 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 1,
                 true,
             ],
+            // Only the composition directly enclosing a schema absorbs its failure: a property of an
+            // object inside an anyOf branch is rejected like a top-level property, although the
+            // branch still matches every object without the property. Warning instead was rejected:
+            // an impossible property is almost always an authoring error.
+            'property of an object inside an anyOf branch' => [
+                'PropertyOfObjectInsideAnyOfBranchContradictsItsAllOfBranch.json',
+                "'kind'",
+                "'string'",
+                "'integer'",
+                1,
+                true,
+            ],
             // The pointer `/properties/anyOf` names a property, not a composition branch.
             'property named like a composition keyword' => [
                 'PropertyNamedLikeCompositionKeywordConflictsWithAllOfBranch.json',

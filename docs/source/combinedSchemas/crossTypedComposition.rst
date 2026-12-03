@@ -189,7 +189,10 @@ The check follows these rules:
   makes that branch dead (or the ``not`` always hold), the schema stays satisfiable: its conflicts with the
   declared type are reported with a warning instead of a ``SchemaException``. For example
   ``{"type": "string", "not": {"allOf": [{"type": "integer"}]}}`` accepts every string. An ``allOf`` inside an
-  ``allOf`` branch is rejected like the outer one.
+  ``allOf`` branch is rejected like the outer one. Only the composition directly enclosing the schema absorbs
+  the conflict: a property of an object (or array items) inside a branch is rejected like a top-level property,
+  although the branch still matches every object without the property. See
+  `Values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 * ``integer`` is a subtype of ``number``: ``{"type": "number", "allOf": [{"type": "integer"}]}`` is valid
   and generates an ``int`` property. The ``number`` keywords of the property and of its branches are then
   applied as ``integer`` keywords: the ``int`` to ``float`` cast is dropped, and ``minimum``, ``maximum``,

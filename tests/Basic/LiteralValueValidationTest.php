@@ -17,6 +17,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * enum value with a warning, a const, a default or an enum without any acceptable value with a SchemaException (a
  * warning inside a branch of an anyOf, oneOf, not, if, then or else, which only makes the branch dead).
  *
+ * A property which can never be valid fails the generation whenever it is provided, also when it is optional: the
+ * property of PropertyTemplate.json is optional, so every rejection pins that an optional property is no exception.
+ *
  * The existing validators are executed instead of re-implementing the keywords: a re-implementation would drift from
  * the generated checks and miss the validators of custom drafts and formats. A validator which can't be executed on its
  * own (one rendered from a template, one referencing a generated class, everything after a filter) leaves the value
@@ -99,6 +102,15 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 '{"type": "string", "allOf": [{"const": "a", "minLength": 2}]}',
                 "Composition branch at '/properties/property/allOf/0' of property 'property' in file {file} can"
                     . " never be satisfied: its const \"a\" violates 'minLength' 2",
+            ],
+            // Only the composition directly enclosing a schema absorbs its failure: a property of an object inside an
+            // anyOf branch fails the generation like a top-level property, although the branch still matches every
+            // object without the property. Warning instead was rejected: an impossible property is almost always an
+            // authoring error, and the branch would silently be narrowed to the objects omitting it.
+            'const on a property of an object inside an anyOf branch' => [
+                '{"anyOf": [{"type": "object", "properties": {"kind": {"type": "string", "const": 5}}},'
+                    . ' {"type": "string"}]}',
+                "Property 'kind' in file {file} can never be valid: its const 5 violates 'type' 'string'",
             ],
         ];
     }
