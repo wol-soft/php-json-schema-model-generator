@@ -58,17 +58,26 @@ class CompositionTypeTransfer
             }
         }
 
-        // For anyOf/oneOf: a true branch always satisfies the composition for any value,
-        // so the property type cannot be narrowed — leave it untyped.
-        // For allOf: exclude true branches from type computation; they contribute no constraint.
+        // allOf: a true branch contributes no constraint, so it is excluded from the type computation.
+        // anyOf / oneOf: a true branch accepts every value the property accepts itself, so it contributes the declared
+        // type to the union, like an untyped branch which inherits the declared type (`{}` under a declared number is a
+        // number branch). Without a declared type it accepts every value and the property stays untyped. Leaving a
+        // declared property untouched by a true branch was rejected: a number kept its int-to-float cast, so next to
+        // an integer branch `[integer, true]` behaved unlike `[integer, {}]` (oneOf accepted, as 5.0, the int 5
+        // matching both branches).
         $activeBranches = array_values(array_filter(
             $compositionProperties,
             static fn(CompositionPropertyDecorator $compositionProperty): bool =>
                 !$compositionProperty->isAlwaysTrueBranch(),
         ));
+        $alwaysTrueTypeNames = [];
 
         if (!$isAllOf && count($activeBranches) < count($compositionProperties)) {
-            return;
+            $alwaysTrueTypeNames = DeclaredTypeNames::ofProperty($property);
+
+            if ($alwaysTrueTypeNames === null) {
+                return;
+            }
         }
 
         $hasBranchWithRequiredProperty = array_filter(
@@ -88,7 +97,12 @@ class CompositionTypeTransfer
             return;
         }
 
-        self::transferAnyOfOneOfType($property, $compositionProperties, $hasBranchWithOptionalProperty);
+        self::transferAnyOfOneOfType(
+            $property,
+            $activeBranches,
+            $hasBranchWithOptionalProperty,
+            $alwaysTrueTypeNames,
+        );
     }
 
     /**
@@ -202,14 +216,17 @@ class CompositionTypeTransfer
      * An explicit null-type branch ({type:null}) is NOT treated as untyped — it adds nullable=true
      * to the typed union rather than removing the type hint.
      *
-     * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param CompositionPropertyDecorator[] $compositionProperties the branches which aren't `true`
+     * @param string[] $alwaysTrueTypeNames the declared type of the property if it has a `true` branch, which accepts
+     *                                      every value of the declared type
      */
     private static function transferAnyOfOneOfType(
         PropertyInterface $property,
         array $compositionProperties,
         bool $hasBranchWithOptionalProperty,
+        array $alwaysTrueTypeNames,
     ): void {
-        $hasExplicitNullBranch = false;
+        $hasExplicitNullBranch = in_array('null', $alwaysTrueTypeNames, true);
 
         foreach ($compositionProperties as $compositionProperty) {
             if ($compositionProperty->getType() !== null) {
@@ -231,12 +248,17 @@ class CompositionTypeTransfer
             static fn(CompositionPropertyDecorator $branch): bool => $branch->getType() !== null,
         ));
 
-        if (empty($typedBranches)) {
+        $alwaysTrueNonNullNames = array_values(array_filter(
+            $alwaysTrueTypeNames,
+            static fn(string $typeName): bool => $typeName !== 'null',
+        ));
+
+        if (empty($typedBranches) && $alwaysTrueNonNullNames === []) {
             // Only explicit null branches; no scalar type to build a union from.
             return;
         }
 
-        $allNames = array_merge(...array_map(
+        $allNames = array_merge([], ...array_map(
             static fn(CompositionPropertyDecorator $branch): array => $branch->getType()->getNames(),
             $typedBranches,
         ));
@@ -249,7 +271,7 @@ class CompositionTypeTransfer
         // number branch under a declared number would give [int, float] ∩ [float] = [float],
         // dropping the int the integer branch accepts (int is a subtype of float only within a
         // single intersection). Union of the narrowed branches is [int] ∪ [float] = [int, float].
-        $nonNullNames = array_values(array_unique(array_merge(...array_map(
+        $nonNullNames = array_values(array_unique(array_merge($alwaysTrueNonNullNames, ...array_map(
             static fn(CompositionPropertyDecorator $branch): array => self::narrowToDeclaredType(
                 $property,
                 array_values(array_filter(

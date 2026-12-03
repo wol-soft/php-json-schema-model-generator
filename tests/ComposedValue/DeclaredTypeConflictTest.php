@@ -706,6 +706,10 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
      *   whichever order the branches are written (numberBranchFirst), also for a branch which only inherits the number
      *   type (inheritedNumberBranch). Keeping their cast was rejected: the stored value depended on the order of the
      *   branches (`[number, integer]` stored 5.0, `[integer, number]` stored 5).
+     *   A `true` branch accepts every number like an untyped branch which inherits the number type, so both are typed
+     *   int | float alike (trueBranch, emptyBranch). Leaving the property of a `true` branch untouched was rejected: it
+     *   kept its int-to-float cast, so the integer branch never matched and oneOf accepted (and stored as 5.0) an int
+     *   which matches both branches.
      * - A number branch of an integer property is narrowed to int together with the property, and its range keywords
      *   are rebuilt for the integer type (integerWithNumberBranch): the number type registers them behind an
      *   `is_float` guard, which never holds once the int-to-float cast of the branch is gone. A multi-type declaration
@@ -781,7 +785,15 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('text', (new $className(['deadMultiTypeBranch' => 'text']))->getDeadMultiTypeBranch());
 
         // Integer and number branches under a declared number.
-        foreach (['getIntOrFloat', 'getRangedProperty', 'getIntOrFloatMultiType'] as $getter) {
+        $intOrFloatGetters = [
+            'getIntOrFloat',
+            'getRangedProperty',
+            'getIntOrFloatMultiType',
+            'getTrueBranch',
+            'getEmptyBranch',
+        ];
+
+        foreach ($intOrFloatGetters as $getter) {
             $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
         }
 
@@ -791,6 +803,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(12.5, (new $className(['inheritedNumberBranch' => 12.5]))->getInheritedNumberBranch());
         $this->assertSame(5.5, (new $className(['numberBranchFirst' => 5.5]))->getNumberBranchFirst());
         $this->assertSame(5.5, (new $className(['intOrFloatMultiType' => 5.5]))->getIntOrFloatMultiType());
+        $this->assertSame(5.5, (new $className(['trueBranch' => 5.5]))->getTrueBranch());
+        $this->assertSame(5.5, (new $className(['emptyBranch' => 5.5]))->getEmptyBranch());
         $this->assertNull((new $className(['intOrFloat' => null]))->getIntOrFloat());
         $this->assertSame(2, (new $className(['rangedProperty' => 2]))->getRangedProperty());
         $this->assertSame(12, (new $className(['rangedProperty' => 12]))->getRangedProperty());
@@ -895,6 +909,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             'intOrFloatMultiType' => 5,
             'enumProperty' => 1,
             'numberBranchFirst' => 5,
+            'trueBranch' => 5,
+            'emptyBranch' => 5,
         ];
 
         foreach ($integersMatchingBothBranches as $propertyName => $integer) {

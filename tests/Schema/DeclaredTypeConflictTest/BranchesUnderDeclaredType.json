@@ -64,6 +64,24 @@
         }
       ]
     },
+    "trueBranch": {
+      "type": "number",
+      "%1$s": [
+        {
+          "type": "integer"
+        },
+        true
+      ]
+    },
+    "emptyBranch": {
+      "type": "number",
+      "%1$s": [
+        {
+          "type": "integer"
+        },
+        {}
+      ]
+    },
     "enumProperty": {
       "type": "number",
       "enum": [
