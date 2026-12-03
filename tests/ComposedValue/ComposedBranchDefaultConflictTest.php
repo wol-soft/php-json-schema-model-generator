@@ -95,4 +95,28 @@ class ComposedBranchDefaultConflictTest extends AbstractPHPModelGeneratorTestCas
         $branchB = new $className(['kind' => 'B']);
         $this->assertSame(30, $branchB->getTimeout());
     }
+
+    /**
+     * A null default is no conflict with a branch default: the class doesn't assign a null default, so it doesn't
+     * block the default of a matching branch either. Treating it like an assigned default was rejected: the root null
+     * default next to a branch default and a null branch default next to the default of another branch failed the
+     * generation as conflicting defaults.
+     */
+    public function testNullDefaultDoesNotConflictWithBranchDefaults(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NullDefaultNextToBranchDefaults.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        // The branch stating null defaults matches: nothing is assigned
+        $branchA = new $className(['kind' => 'A']);
+        $this->assertNull($branchA->getTimeout());
+        $this->assertNull($branchA->getRetries());
+
+        // The branch with assigned defaults matches: they replace the root null default
+        $branchB = new $className(['kind' => 'B']);
+        $this->assertSame(30, $branchB->getTimeout());
+        $this->assertSame(3, $branchB->getRetries());
+    }
 }

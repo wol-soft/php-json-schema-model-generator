@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "retry_count": {
+      "type": ["integer", "null"],
+      "default": null
+    }
+  },
+  "patternProperties": {
+    "^retry_": {
+      "type": ["integer", "null"],
+      "default": 3
+    }
+  }
+}

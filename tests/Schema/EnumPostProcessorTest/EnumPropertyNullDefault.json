@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "string",
+      "enum": ["first", "second"],
+      "default": null
+    }
+  }
+}

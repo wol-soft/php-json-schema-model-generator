@@ -449,6 +449,27 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * Draft 2019-09+: a null default is no conflict with the default of the other declaration, whichever side states
+     * it: the class doesn't assign a null default, so the assigned default of the other declaration replaces it.
+     * Comparing the null default like any other default was rejected: the schema states null as the value of a
+     * property which isn't provided, which the other default narrows rather than contradicts.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testNullDefaultIsReplacedByTheDefaultOfTheOtherDeclaration(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NullDefaultNextToReferenceDefault.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $object = new $className([]);
+        // The null default of the sibling is replaced by the default of the definition
+        $this->assertSame('World', $object->getName());
+        // The null default of the definition is replaced by the default of the sibling
+        $this->assertSame('Hello', $object->getTitle());
+    }
+
+    /**
      * Draft 2019-09+: PropertyMerger::merge() reconciles defaults on every path that can merge a
      * $ref'd property into a sibling-declared slot, not just the typed intersection path exercised
      * by testDefaultValuesConflictThrowsSchemaException() above. When the $ref'd definition's

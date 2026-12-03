@@ -23,11 +23,6 @@ use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-/**
- * Class ArrayPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
 #[ApplicableDrafts]
 class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
@@ -114,6 +109,20 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $setterType = $this->getParameterType($className, 'setProperty');
         $this->assertSame($implicitNull, $setterType->allowsNull());
         $this->assertSame('array', $setterType->getName());
+    }
+
+    /**
+     * A stated null default replaces the empty array default, but isn't assigned: the not provided value is still
+     * turned into an empty array, so the getter typed `array` never returns null.
+     */
+    public function testNotProvidedArrayWithNullDefaultIsEmptyWithDefaultArraysToEmptyArrayEnabled(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayPropertyNullDefault.json',
+            (new GeneratorConfiguration())->setDefaultArraysToEmptyArray(true),
+        );
+
+        $this->assertSame([], (new $className())->getProperty());
     }
 
     #[DataProvider('defaultArraysToEmptyArrayDataProvider')]

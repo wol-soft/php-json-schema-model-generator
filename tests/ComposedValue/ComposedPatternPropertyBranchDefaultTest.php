@@ -142,6 +142,21 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
     }
 
     /**
+     * A null default of the root property is no conflict with the default of a matching pattern: the class doesn't
+     * assign the null default, so the pattern default is propagated like to a property without a default.
+     */
+    public function testPatternDefaultReplacesRootNullDefault(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PatternPropertyDefaultReplacesRootNullDefault.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(3, (new $className([]))->getRetryCount());
+        $this->assertNull((new $className(['retry_count' => null]))->getRetryCount());
+    }
+
+    /**
      * @return array<string, array{string, string}>
      */
     public static function patternDefaultConflictProvider(): array

@@ -519,6 +519,21 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('_2Value', $object->getProperty()->name);
     }
 
+    /**
+     * A null default isn't mapped to a case of the enum: the class doesn't assign it, so a property which isn't
+     * provided stays null like a property without a default. Mapping it was rejected: null names no case, and the
+     * generation crashed.
+     */
+    public function testNullDefaultIsNotMappedToACase(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile('EnumPropertyNullDefault.json');
+
+        $this->assertNull((new $className())->getProperty());
+        $this->assertSame('second', (new $className(['property' => 'second']))->getProperty()->value);
+    }
+
     public function testNotProvidedRequiredEnumThrowsAnException(): void
     {
         $this->addPostProcessor();

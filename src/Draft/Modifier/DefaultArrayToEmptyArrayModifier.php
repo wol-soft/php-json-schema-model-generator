@@ -36,8 +36,10 @@ class DefaultArrayToEmptyArrayModifier implements ModifierInterface
             );
         }
 
-        // A null default isn't assigned by the generated class, so the empty array replaces it like a missing default
-        if (DefaultValue::assignedTo($property) === null) {
+        // A default the schema states is set afterwards by the DefaultValueModifier (registered for every type, so
+        // it runs after the modifiers of the array type) and replaces the empty array. A stated null default
+        // therefore isn't assigned; the decorator above still turns the not provided value into an empty array.
+        if ($property->getDefaultValue() === null) {
             $property->setDefaultValue(DefaultValue::fromValue([]));
         }
     }

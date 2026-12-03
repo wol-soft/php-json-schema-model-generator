@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "properties": {
+    "timeout": {
+      "type": ["integer", "null"],
+      "default": null
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["A"]
+        },
+        "retries": {
+          "type": ["integer", "null"],
+          "default": null
+        }
+      },
+      "required": ["kind"]
+    },
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["B"]
+        },
+        "timeout": {
+          "type": ["integer", "null"],
+          "default": 30
+        },
+        "retries": {
+          "type": ["integer", "null"],
+          "default": 3
+        }
+      },
+      "required": ["kind"]
+    }
+  ]
+}
