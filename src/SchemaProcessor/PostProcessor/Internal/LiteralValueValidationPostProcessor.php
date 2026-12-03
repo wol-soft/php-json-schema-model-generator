@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
@@ -25,6 +26,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\CompositionBranchPosition;
 use Throwable;
 use PHPModelGenerator\Utils\RenderedDefault;
+use WeakMap;
 
 /**
  * Validates the values a schema lists itself (`const`, `enum`, `default`) against the validators of their property
@@ -50,17 +52,26 @@ class LiteralValueValidationPostProcessor extends PostProcessor
 {
     private PropertyValueEvaluator $evaluator;
 
-    /** @var array<string, true> the schemas (file and pointer) which were validated already, a definition is validated once */
-    private array $validatedSchemas = [];
+    /**
+     * The properties which were validated already. Every reference to a definition sharing one property (see
+     * SchemaDefinition::resolveReference()) shares its validators, so the definition is validated once per property.
+     * Keying by the file and the pointer of the schema was rejected: a definition referenced by an optional and by a
+     * required property becomes two properties with different validators (implicit null), and only the one referenced
+     * first was validated.
+     *
+     * @var WeakMap<PropertyInterface, true>
+     */
+    private WeakMap $validatedProperties;
 
     public function __construct()
     {
         $this->evaluator = new PropertyValueEvaluator();
+        $this->validatedProperties = new WeakMap();
     }
 
     public function preProcess(): void
     {
-        $this->validatedSchemas = [];
+        $this->validatedProperties = new WeakMap();
     }
 
     /**
@@ -82,14 +93,13 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      */
     private function validateProperty(PropertyInterface $property, GeneratorConfiguration $generatorConfiguration): void
     {
-        $jsonSchema = $property->getJsonSchema();
-        $schemaKey = $jsonSchema->getFile() . '#' . $jsonSchema->getPointer();
+        $validatedProperty = $property instanceof PropertyProxy ? $property->getProxiedProperty() : $property;
 
-        if (isset($this->validatedSchemas[$schemaKey])) {
+        if (isset($this->validatedProperties[$validatedProperty])) {
             return;
         }
 
-        $this->validatedSchemas[$schemaKey] = true;
+        $this->validatedProperties[$validatedProperty] = true;
 
         // The literals are read from the validators of the property instead of its schema: a `$ref` with sibling
         // keywords (Draft 2019-09 on) holds the validators of the definition together with the ones of the siblings,

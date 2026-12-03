@@ -63,6 +63,21 @@ class PropertyProxy extends AbstractProperty
     }
 
     /**
+     * The property at the end of the proxy chain, which every proxy of the chain delegates to: two proxies sharing it
+     * share its validators. An unresolved proxy delegates to nothing yet and is returned itself.
+     */
+    public function getProxiedProperty(): PropertyInterface
+    {
+        if (!$this->definitionsCollection->offsetExists($this->key)) {
+            return $this;
+        }
+
+        $property = $this->getProperty();
+
+        return $property instanceof self ? $property->getProxiedProperty() : $property;
+    }
+
+    /**
      * Get the property out of the resolved definitions collection to proxy function calls
      */
     protected function getProperty(): PropertyInterface

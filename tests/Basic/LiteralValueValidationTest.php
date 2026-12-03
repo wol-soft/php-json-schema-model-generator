@@ -214,6 +214,45 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A definition referenced by an optional and by a required property becomes two properties with different
+     * validators: with implicit null the optional one accepts the null of the enum, the required one accepts no value.
+     * Each of them is validated, whichever is processed first. Validating a definition once per pointer was rejected:
+     * when the optional reference came first, the required one was never validated and its class rejected every value.
+     */
+    #[DataProvider('definitionReferencedTwiceDataProvider')]
+    public function testDefinitionReferencedInDifferentContextsIsValidatedInEachContext(
+        string $firstProperty,
+        string $secondProperty,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . str_replace(
+                preg_quote('{file}', '/'),
+                '\S+\.json',
+                preg_quote(
+                    "Definition at '/\$defs/definition' referenced by property 'mandatory' in file {file} can never"
+                        . " be valid: every enum value violates the schema of the property: null ('type' 'string')",
+                    '/',
+                ),
+            ) . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFileTemplate(
+            'DefinitionReferencedTwiceTemplate.json',
+            [$firstProperty, $secondProperty],
+            escape: false,
+        );
+    }
+
+    public static function definitionReferencedTwiceDataProvider(): array
+    {
+        return [
+            'optional reference first' => ['optional', 'mandatory'],
+            'required reference first' => ['mandatory', 'optional'],
+        ];
+    }
+
+    /**
      * From Draft 2019-09 on, the keywords beside a `$ref` apply together with the referenced definition, so the
      * literals of the definition are checked against the keywords beside the reference and a literal beside the
      * reference against the keywords of the definition. A violated keyword of the definition is named with its value
