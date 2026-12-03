@@ -477,6 +477,11 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
      * The enum and const of a multi-type property with an object type are checked once. Applying the universal
      * modifiers (enum, const, filter, default) to the object variant as well was rejected: the multi-type property
      * applies them itself and took over the validators of the object variant, so every violation was reported twice.
+     *
+     * The value normalization of a numeric enum literal (objectOrNumberEnum, see NumericLiteralEqualityTest) is
+     * applied to the value the property holds, here the instance of the nested object built from an array input. The
+     * input is evaluated once: repeating it in every arm of the normalization was rejected, the nested object was built
+     * once per arm, and an invalid one was reported once per arm.
      */
     public function testEnumAndConstOfAMultiTypePropertyWithAnObjectTypeAreCheckedOnce(): void
     {
@@ -496,6 +501,27 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
                 Value for 'enumProperty' must be one of ["x",{"name":"a"},null], got "y"
                 Value for 'constProperty' must be "x", got "y"
                 MSG,
+                $exception->getMessage(),
+            );
+        }
+
+        $this->assertSame(1, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
+
+        try {
+            new $className(['objectOrNumberEnum' => ['name' => 5]]);
+            $this->fail('Expected an ErrorRegistryException for the invalid nested object');
+        } catch (ErrorRegistryException $exception) {
+            // The enum is checked against the exception the failed instantiation leaves as the value, which is a
+            // separate defect of every nested object property with an enum: its message renders the exception.
+            $this->assertMatchesRegularExpression(
+                '/^' . preg_quote(
+                    <<<'MSG'
+                    Invalid nested object for property 'objectOrNumberEnum':
+                      - Invalid type for 'name': requires 'string', got 'integer'
+                    Value for 'objectOrNumberEnum' must be one of [1,{"name":"a"},null], got {"errors":
+                    MSG,
+                    '/',
+                ) . '.*}$/',
                 $exception->getMessage(),
             );
         }

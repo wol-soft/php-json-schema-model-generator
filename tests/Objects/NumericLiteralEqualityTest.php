@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
-use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -30,40 +29,6 @@ use TypeError;
 #[ApplicableDrafts]
 class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
 {
-    /**
-     * The value normalization is applied to the value the property holds, here the instance of the nested object built
-     * from an array input. The input is evaluated once: repeating it in every arm of the normalization was rejected,
-     * the nested object was built once per arm, and an invalid one was reported once per arm.
-     */
-    public function testValueNormalizationBuildsTheNestedObjectOnce(): void
-    {
-        $className = $this->generateClassFromFile(
-            'NumericLiteralOfAnObjectProperty.json',
-            (new GeneratorConfiguration())->setCollectErrors(true),
-        );
-
-        $this->assertSame(1, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
-
-        try {
-            new $className(['objectOrNumberEnum' => ['name' => 5]]);
-            $this->fail('Expected an ErrorRegistryException for the invalid nested object');
-        } catch (ErrorRegistryException $exception) {
-            // The enum is checked against the exception the failed instantiation leaves as the value, which is a
-            // separate defect of every nested object property with an enum: its message renders the exception.
-            $this->assertMatchesRegularExpression(
-                '/^' . preg_quote(
-                    <<<'MSG'
-                    Invalid nested object for property 'objectOrNumberEnum':
-                      - Invalid type for 'name': requires 'string', got 'integer'
-                    Value for 'objectOrNumberEnum' must be one of [1,{"name":"a"},null], got {"errors":
-                    MSG,
-                    '/',
-                ) . '.*}$/',
-                $exception->getMessage(),
-            );
-        }
-    }
-
     private const string REJECTED = 'rejected';
     private const string TYPE_ERROR = 'TypeError';
     private const array ENUM_INPUTS = [1, 1.0, 1.5, 2, 2.0, 2.5, 'a'];

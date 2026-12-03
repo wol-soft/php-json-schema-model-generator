@@ -29,6 +29,24 @@
         }
       },
       "const": "x"
+    },
+    "objectOrNumberEnum": {
+      "type": [
+        "integer",
+        "number",
+        "object"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "enum": [
+        1,
+        {
+          "name": "a"
+        }
+      ]
     }
   }
 }
