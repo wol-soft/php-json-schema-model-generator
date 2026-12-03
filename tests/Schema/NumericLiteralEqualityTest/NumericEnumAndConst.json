@@ -72,6 +72,35 @@
       ],
       "default": 1
     },
+    "integerWithFloatDefault": {
+      "type": "integer",
+      "default": 5.0
+    },
+    "narrowedWithFloatDefault": {
+      "type": "number",
+      "default": 5.0,
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "narrowedByAllOfBranchWithFloatDefault": {
+      "type": "number",
+      "default": 5.0
+    },
+    "intOrFloatWithFloatDefault": {
+      "type": "number",
+      "default": 5.0,
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
     "branchEnum": {
       "anyOf": [
         {
@@ -126,6 +155,9 @@
           "type": "integer"
         },
         "constNarrowedByAllOfBranch": {
+          "type": "integer"
+        },
+        "narrowedByAllOfBranchWithFloatDefault": {
           "type": "integer"
         }
       }

@@ -89,6 +89,14 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
 
         // An integer default of an enum listing the float is valid and cast like the input.
         $this->assertSame(1.0, $object->getEnumWithDefault());
+        // The integral float default of an integer is the int, like a const or an enum value of an integer. Keeping
+        // the float was rejected: the generated class rejected its own default as no integer.
+        $this->assertSame(5, $object->getIntegerWithFloatDefault());
+        // The same holds for a number narrowed to int by its allOf or by an allOf branch of the object, while an
+        // int | float keeps the float it hands out for the input 5.0 as well.
+        $this->assertSame(5, $object->getNarrowedWithFloatDefault());
+        $this->assertSame(5, $object->getNarrowedByAllOfBranchWithFloatDefault());
+        $this->assertSame(5.0, $object->getIntOrFloatWithFloatDefault());
 
         // A const of a number is typed by the number, not by the int literal.
         $this->assertEqualsCanonicalizing(['float', 'null'], $this->getReturnTypeNames($className, 'getNumberConst'));

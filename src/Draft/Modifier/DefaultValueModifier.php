@@ -58,12 +58,29 @@ class DefaultValueModifier implements ModifierInterface
             // with its output type, and an int output (e.g. a rounding filter) doesn't stop the
             // number from casting its input, so its default has to be cast as well.
             if ($phpType === 'float' && is_int($default)) {
-                if ($this->typeCheckAcceptsInt($property)) {
+                if ($this->typeCheckAccepts($property, 'int')) {
                     $property->setDefaultValue($default);
                     return;
                 }
 
                 $default = (float) $default;
+            }
+
+            // An integral float is the integer of the same value (JSON Schema compares numbers by their value, like
+            // for the const and enum values of an integer), so a property holding only ints - an integer, or a number
+            // its composition narrowed to int - holds the int. Keeping the float was rejected: the type check of the
+            // generated class rejected its own default.
+            if (
+                ($phpType === 'int'
+                    || ($phpType === 'float'
+                        && $this->typeCheckAccepts($property, 'int')
+                        && !$this->typeCheckAccepts($property, 'float')))
+                && is_float($default)
+                && floor($default) === $default
+                && abs($default) <= PHP_INT_MAX
+            ) {
+                $property->setDefaultValue((int) $default);
+                return;
             }
 
             $typeCheckFn = 'is_' . $phpType;
@@ -88,12 +105,12 @@ class DefaultValueModifier implements ModifierInterface
         $property->setDefaultValue($default);
     }
 
-    private function typeCheckAcceptsInt(PropertyInterface $property): bool
+    private function typeCheckAccepts(PropertyInterface $property, string $phpType): bool
     {
         foreach ($property->getValidators() as $validator) {
             $typeCheck = $validator->getValidator();
 
-            if ($typeCheck instanceof TypeCheckInterface && in_array('int', $typeCheck->getTypes(), true)) {
+            if ($typeCheck instanceof TypeCheckInterface && in_array($phpType, $typeCheck->getTypes(), true)) {
                 return true;
             }
         }

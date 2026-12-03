@@ -256,7 +256,7 @@ class NumberRetyper
 
         $this->applyIntegerTypeModifiers($candidate);
         NumericLiteral::rebuildLiteralValidators($candidate);
-        self::restoreIntegerDefault($candidate);
+        self::restoreIntegerDefault($candidate, $keepFloat);
     }
 
     /**
@@ -310,21 +310,32 @@ class NumberRetyper
 
         $this->applyIntegerTypeModifiers($multiTypeProperty);
         NumericLiteral::rebuildLiteralValidators($multiTypeProperty);
-        self::restoreIntegerDefault($multiTypeProperty);
+        self::restoreIntegerDefault($multiTypeProperty, $keepFloat);
     }
 
     /**
      * Gives a retyped property the integer default the schema declares back, after the number had
      * cast it to float: an int property can't hold the float, and an int | float property hands
      * out an int input as provided, so the default stays the int as well. A default the schema
-     * declares as a float is kept.
+     * declares as a float is kept by an int | float property (it hands out the input 5.0 as the
+     * float as well), while an int property holds an integral float default as the int: keeping
+     * the float was rejected, the int property rejected its own default.
+     *
+     * @param bool $keepFloat true for a property retyped to `int | float`, false for `int`
      */
-    private static function restoreIntegerDefault(PropertyInterface $property): void
+    private static function restoreIntegerDefault(PropertyInterface $property, bool $keepFloat): void
     {
         $json = $property->getJsonSchema()->getJson();
+        $default = $json['default'] ?? null;
 
-        if ($property->getDefaultValue() !== null && is_int($json['default'] ?? null)) {
-            $property->setDefaultValue($json['default']);
+        if ($property->getDefaultValue() === null) {
+            return;
+        }
+
+        if (is_int($default)) {
+            $property->setDefaultValue($default);
+        } elseif (!$keepFloat && is_float($default) && floor($default) === $default && abs($default) <= PHP_INT_MAX) {
+            $property->setDefaultValue((int) $default);
         }
     }
 
