@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
+use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\RenderException;
@@ -469,6 +470,34 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
             } catch (ValidationException $exception) {
                 $this->assertSame("Value for 'value' must not be smaller than 2", $exception->getMessage());
             }
+        }
+    }
+
+    /**
+     * The enum and const of a multi-type property with an object type are checked once. Applying the universal
+     * modifiers (enum, const, filter, default) to the object variant as well was rejected: the multi-type property
+     * applies them itself and took over the validators of the object variant, so every violation was reported twice.
+     */
+    public function testEnumAndConstOfAMultiTypePropertyWithAnObjectTypeAreCheckedOnce(): void
+    {
+        $className = $this->generateClassFromFile(
+            'MultiTypeObjectPropertyWithLiterals.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $this->assertSame('x', (new $className(['enumProperty' => 'x', 'constProperty' => 'x']))->getEnumProperty());
+
+        try {
+            new $className(['enumProperty' => 'y', 'constProperty' => 'y']);
+            $this->fail('Expected an ErrorRegistryException');
+        } catch (ErrorRegistryException $exception) {
+            $this->assertSame(
+                <<<'MSG'
+                Value for 'enumProperty' must be one of ["x",{"name":"a"},null], got "y"
+                Value for 'constProperty' must be "x", got "y"
+                MSG,
+                $exception->getMessage(),
+            );
         }
     }
 }

@@ -833,6 +833,7 @@ class PropertyFactory
         bool $required,
         bool $isArrayItem = false,
         bool $guarded = false,
+        bool $applyUniversalModifiers = true,
     ): PropertyInterface {
         $json     = $propertySchema->getJson();
         $property = $this->buildProperty(
@@ -882,7 +883,9 @@ class PropertyFactory
         }
 
         // Universal modifiers (filter, enum, default, const) run on the outer property.
-        $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
+        if ($applyUniversalModifiers) {
+            $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
+        }
 
         return $property;
     }
@@ -1272,7 +1275,10 @@ class PropertyFactory
             $subJson['type'] = $type;
             $subSchema       = $propertySchema->withJson($subJson);
 
-            // For type=object, delegate to the same object path (processSchema + wireObjectProperty).
+            // For type=object, delegate to the same object path (processSchema + wireObjectProperty). The universal
+            // modifiers run once on the multi-type property (finalizeMultiTypeProperty()), like for the other
+            // variants: applying them to the object variant too was rejected, its validators are taken over by the
+            // multi-type property, so an enum or const violation was reported twice.
             $subProperty = $type === 'object'
                 ? $this->createObjectProperty(
                     $schemaProcessor,
@@ -1281,6 +1287,7 @@ class PropertyFactory
                     $subSchema,
                     $required,
                     $isArrayItem,
+                    applyUniversalModifiers: false,
                 )
                 : $this->createSubTypeProperty(
                     $schemaProcessor,
