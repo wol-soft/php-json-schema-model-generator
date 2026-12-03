@@ -423,17 +423,6 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->generateEnumClass('string', []);
     }
 
-    public function testInvalidDefaultValueThrowsAnException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/^Invalid default value 11 for property 'property' in file .+\\.json: it violates 'enum' \\[10,\"11\"\\]"
-                . ' at line \\d+, column \\d+$/',
-        );
-
-        $this->generateClassFromFile('EnumPropertyInvalidDefaultValue.json');
-    }
-
     protected function generateEnumClass(string $type, array $enumValues, $required = false): string
     {
         $enumValues = array_map(static fn($item): string => var_export($item, true), $enumValues);

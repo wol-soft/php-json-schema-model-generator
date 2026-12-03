@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use ReflectionProperty;
 use TypeError;
@@ -76,7 +74,7 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
      * int | float by an integer and a number anyOf branch, untyped) with the value sets of an enum (only ints, only
      * fractional floats, only floats equal to ints, ints and floats, a float equal to an int and a fractional float, no
      * numbers) and a const (an int, a fractional float, a float equal to an int, a string). The combinations which can
-     * never be valid are rejected at generation time (see testNumericTypeCombinationWhichCanNeverBeValidIsRejected).
+     * never be valid are rejected at generation time (see LiteralValueValidationTest).
      *
      * Per property: the getter type, the setter parameter type, then for every input (ENUM_INPUTS or CONST_INPUTS) the
      * value the getter returns after the constructor and after the setter received the input, REJECTED for a
@@ -478,68 +476,5 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 [self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR, 'a'],
             ],
         ];
-    }
-
-    public static function numericTypeCombinationWhichCanNeverBeValidDataProvider(): array
-    {
-        $enumViolation = 'every enum value violates the schema of the property: ';
-
-        return [
-            'integer, no numbers' => [
-                '{"type": "integer", "enum": ["a", "b"]}',
-                $enumViolation . "\"a\" ('type' 'integer'), \"b\" ('type' 'integer')",
-            ],
-            'number, no numbers' => [
-                '{"type": "number", "enum": ["a", "b"]}',
-                $enumViolation . "\"a\" ('type' 'number'), \"b\" ('type' 'number')",
-            ],
-            'integer or number, no numbers' => [
-                '{"type": ["integer", "number"], "enum": ["a", "b"]}',
-                $enumViolation . "\"a\" ('type' ['integer', 'number']), \"b\" ('type' ['integer', 'number'])",
-            ],
-            'retyped number, no numbers' => [
-                '{"type": "number", "anyOf": [{"type": "integer"}, {"type": "number"}], "enum": ["a", "b"]}',
-                $enumViolation . "\"a\" ('type' ['integer', 'number']), \"b\" ('type' ['integer', 'number'])",
-            ],
-            'integer, only fractional floats' => [
-                '{"type": "integer", "enum": [1.5, 2.5]}',
-                $enumViolation . "1.5 ('type' 'integer'), 2.5 ('type' 'integer')",
-            ],
-            'integer, fractional const' => [
-                '{"type": "integer", "const": 5.5}',
-                "its const 5.5 violates 'type' 'integer'",
-            ],
-            'integer, string const' => [
-                '{"type": "integer", "const": "a"}',
-                "its const \"a\" violates 'type' 'integer'",
-            ],
-            'number, string const' => ['{"type": "number", "const": "a"}', "its const \"a\" violates 'type' 'number'"],
-            'integer or number, string const' => [
-                '{"type": ["integer", "number"], "const": "a"}',
-                "its const \"a\" violates 'type' ['integer', 'number']",
-            ],
-            'retyped number, string const' => [
-                '{"type": "number", "anyOf": [{"type": "integer"}, {"type": "number"}], "const": "a"}',
-                "its const \"a\" violates 'type' ['integer', 'number']",
-            ],
-        ];
-    }
-
-    /**
-     * The combinations of the matrix above which can never be valid: no enum value or the const has a type the
-     * property accepts.
-     */
-    #[DataProvider('numericTypeCombinationWhichCanNeverBeValidDataProvider')]
-    public function testNumericTypeCombinationWhichCanNeverBeValidIsRejected(
-        string $propertySchema,
-        string $reason,
-    ): void {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            '/^' . preg_quote("Property 'property' in file ", '/') . '\S+\.json'
-                . preg_quote(" can never be valid: $reason", '/') . ' at line \d+, column \d+$/',
-        );
-
-        $this->generateClassFromFileTemplate('PropertyTemplate.json', [$propertySchema], escape: false);
     }
 }

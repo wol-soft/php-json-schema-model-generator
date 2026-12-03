@@ -59,6 +59,8 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     {
         $constViolation = "Property 'property' in file {file} can never be valid: its const %s violates %s";
         $defaultViolation = "Invalid default value %s for property 'property' in file {file}: it violates %s";
+        $enumViolation = "Property 'property' in file {file} can never be valid: every enum value violates the schema"
+            . ' of the property: %s';
 
         return [
             'const of another type' => [
@@ -91,20 +93,52 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             ],
             'enum without a value of the type' => [
                 '{"type": "integer", "enum": ["a", "b"]}',
-                "Property 'property' in file {file} can never be valid: every enum value violates the schema of the"
-                    . " property: \"a\" ('type' 'integer'), \"b\" ('type' 'integer')",
+                sprintf($enumViolation, "\"a\" ('type' 'integer'), \"b\" ('type' 'integer')"),
+            ],
+            // The numeric types: a number accepts no string, an integer no fractional float, a number retyped to
+            // int | float by its anyOf (see NumericLiteralEqualityTest) neither.
+            'number enum without a number' => [
+                '{"type": "number", "enum": ["a", "b"]}',
+                sprintf($enumViolation, "\"a\" ('type' 'number'), \"b\" ('type' 'number')"),
+            ],
+            'integer or number enum without a number' => [
+                '{"type": ["integer", "number"], "enum": ["a", "b"]}',
+                sprintf(
+                    $enumViolation,
+                    "\"a\" ('type' ['integer', 'number']), \"b\" ('type' ['integer', 'number'])",
+                ),
+            ],
+            'retyped number enum without a number' => [
+                '{"type": "number", "anyOf": [{"type": "integer"}, {"type": "number"}], "enum": ["a", "b"]}',
+                sprintf(
+                    $enumViolation,
+                    "\"a\" ('type' ['integer', 'number']), \"b\" ('type' ['integer', 'number'])",
+                ),
+            ],
+            'integer enum with only fractional floats' => [
+                '{"type": "integer", "enum": [1.5, 2.5]}',
+                sprintf($enumViolation, "1.5 ('type' 'integer'), 2.5 ('type' 'integer')"),
+            ],
+            'string const of a number' => [
+                '{"type": "number", "const": "a"}',
+                sprintf($constViolation, '"a"', "'type' 'number'"),
+            ],
+            'string const of an integer or number' => [
+                '{"type": ["integer", "number"], "const": "a"}',
+                sprintf($constViolation, '"a"', "'type' ['integer', 'number']"),
+            ],
+            'string const of a retyped number' => [
+                '{"type": "number", "anyOf": [{"type": "integer"}, {"type": "number"}], "const": "a"}',
+                sprintf($constViolation, '"a"', "'type' ['integer', 'number']"),
             ],
             'default too short' => [
                 '{"type": "string", "minLength": 3, "default": "ab"}',
                 sprintf($defaultViolation, '"ab"', "'minLength' 3"),
             ],
-            'default of another type' => [
-                '{"type": "integer", "default": "a"}',
-                sprintf($defaultViolation, '"a"', "'type' 'integer'"),
-            ],
+            // The int 11 is no string: the enum compares strictly.
             'default not listed by the enum' => [
-                '{"type": "integer", "enum": [1, 2], "default": 3}',
-                sprintf($defaultViolation, '3', "'enum' [1,2]"),
+                '{"enum": [10, "11"], "default": 11}',
+                sprintf($defaultViolation, '11', "'enum' [10,\"11\"]"),
             ],
             // An explicit null default is a value like any other: without implicit null the optional property
             // rejects null. Treating a null default as "no default" was rejected: it skipped exactly these checks.
