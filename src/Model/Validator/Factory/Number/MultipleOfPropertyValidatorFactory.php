@@ -29,10 +29,15 @@ class MultipleOfPropertyValidatorFactory extends SimplePropertyValidatorFactory
             // The modulo operator truncates its operands to int, so it only works for an integer
             // divisor: a fractional one (`{"type": "integer", "multipleOf": 0.5}`, valid JSON Schema)
             // would be truncated to 0 and throw a DivisionByZeroError at runtime. Such a divisor
-            // takes the fmod() check below, like a number.
+            // takes the float check below, like a number.
             $check = "{$this->typeCheck}(\$value) && \$value % $value != 0";
         } else {
-            $check = "{$this->typeCheck}(\$value) && fmod(\$value, $value) != 0";
+            // The quotient has to be integral, up to the rounding error of the division (a few units in the last
+            // place, relative to the quotient). fmod() was rejected: a divisor without an exact float representation
+            // leaves a remainder close to the divisor instead of 0 (fmod(3, 0.1) is about 0.0999), so 3 was no
+            // multiple of 0.1.
+            $check = "{$this->typeCheck}(\$value) && (static fn(float \$quotient): bool =>"
+                . " abs(\$quotient - round(\$quotient)) > 4 * PHP_FLOAT_EPSILON * abs(\$quotient))(\$value / $value)";
         }
 
         return new PropertyValidator(

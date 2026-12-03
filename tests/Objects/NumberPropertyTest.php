@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use Override;
 use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -104,13 +105,13 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    #[\Override]
+    #[Override]
     protected function getMultipleOfFile(): string
     {
         return 'NumberPropertyMultipleOf.json';
     }
 
-    #[\Override]
+    #[Override]
     public static function validMultipleOfDataProvider(): iterable
     {
         return [
@@ -128,11 +129,15 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             '0.0 is multiple of 0.0' => [.0, .0],
             // check mixed multiples
             '3 is multiple of 1.5' => [1.5, 3],
+            // 0.1 has no exact float representation, fmod(0.3, 0.1) is about 0.0999
+            '0.3 is multiple of 0.1' => [0.1, 0.3],
+            '0.7 is multiple of 0.1' => [0.1, 0.7],
+            '7 is multiple of 0.1' => [0.1, 7],
             'Null is multiple of 2' => [2, null],
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function invalidMultipleOfDataProvider(): iterable
     {
         return [
@@ -153,16 +158,17 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             // check mixed multiples
             '4 is multiple of 1.5' => [1.5, 4],
             '2.7 is multiple of 2' => [2, 2.7],
+            '0.35 is multiple of 0.1' => [0.1, 0.35],
         ];
     }
 
-    #[\Override]
+    #[Override]
     protected function getRangeFile(bool $exclusive): string
     {
         return $exclusive ? 'NumberPropertyRangeExclusive.json' : 'NumberPropertyRange.json';
     }
 
-    #[\Override]
+    #[Override]
     public static function validRangeDataProvider(): iterable
     {
         return [
@@ -176,7 +182,7 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function invalidRangeDataProvider(): iterable
     {
         return [
@@ -186,7 +192,7 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             'Too small number float' => [-1.7, "Value for 'property' must not be smaller than -1.6", 'minimum'],
         ];
     }
-    #[\Override]
+    #[Override]
     public static function validExclusiveRangeDataProvider(): iterable
     {
         return [
@@ -200,7 +206,7 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function invalidExclusiveRangeDataProvider(): iterable
     {
         return [

@@ -197,7 +197,7 @@ To add a multiple of validation to the property use the `multipleOf` keyword.
 
 .. warning::
 
-    If using multipleOf with `number` properties, or with a fractional value (e.g. ``0.5``) on `integer` properties, the php core function fmod() will be used for validation following the IEEE-754 standard.
+    If using multipleOf with `number` properties, or with a fractional value (e.g. ``0.1``) on `integer` properties, the value is a multiple when the quotient of the value and the multipleOf value is integral, up to the rounding error of the floating point division (IEEE-754). So ``0.3`` is a multiple of ``0.1``, although ``0.1`` has no exact floating point representation.
 
 .. code-block:: json
 
