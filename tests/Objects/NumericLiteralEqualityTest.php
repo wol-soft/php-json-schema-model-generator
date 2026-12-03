@@ -10,7 +10,6 @@ use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use ReflectionProperty;
@@ -154,45 +153,6 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 ) . '.*}$/',
                 $exception->getMessage(),
             );
-        }
-    }
-
-    /**
-     * A number merged with a sibling `integer` declaration of a `$ref` (in the drafts which apply the siblings of a
-     * `$ref`) is narrowed to an int property after its enum and const were built for the float the number held. They
-     * are built again for the int, so they compare the int 1 with the int literal. Keeping them built for the float
-     * was rejected: they compared the int with the float (1.0, 5.0) and rejected every value.
-     */
-    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testEnumAndConstOfANumberNarrowedToIntByAReferenceSiblingCompareTheInt(): void
-    {
-        $className = $this->generateClassFromFile(
-            'NumericLiteralNarrowedByReferenceSibling.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
-        );
-
-        $this->assertSame(1, (new $className(['narrowedByReferenceSibling' => 1]))->getNarrowedByReferenceSibling());
-        $this->assertSame(
-            5,
-            (new $className(['constNarrowedByReferenceSibling' => 5]))->getConstNarrowedByReferenceSibling(),
-        );
-
-        // property => [input, expected message]
-        $rejectedValues = [
-            'narrowedByReferenceSibling' => [
-                2,
-                "Value for 'narrowedByReferenceSibling' must be one of [1,2.5,null], got 2",
-            ],
-            'constNarrowedByReferenceSibling' => [6, "Value for 'constNarrowedByReferenceSibling' must be 5, got 6"],
-        ];
-
-        foreach ($rejectedValues as $propertyName => [$input, $expectedMessage]) {
-            try {
-                new $className([$propertyName => $input]);
-                $this->fail("Expected a ValidationException for $propertyName");
-            } catch (ValidationException $exception) {
-                $this->assertSame($expectedMessage, $exception->getMessage());
-            }
         }
     }
 

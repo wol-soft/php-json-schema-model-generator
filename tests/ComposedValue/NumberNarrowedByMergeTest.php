@@ -87,6 +87,10 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
      * defaults are compared by their JSON value, so they don't conflict, and the int property keeps the int 5.
      * Comparing the rendered defaults was rejected: '5' and '5.0' failed the generation with "Conflicting default
      * values" although both declarations state the same value.
+     *
+     * enumerated / constant: the enum and const of the definition were built for the float the number held. They are
+     * built again for the int, so they compare the int 1 with the int literal. Keeping them built for the float was
+     * rejected: they compared the int with the float (1.0, 5.0) and rejected every value.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     public function testNumberNarrowedToIntByAReferenceSiblingIsRetyped(): void
@@ -110,6 +114,17 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(
             "Invalid type for 'ranged': requires 'int', got 'double'",
             $this->getValidationMessage($className, ['ranged' => 8.5]),
+        );
+
+        $this->assertSame(1, (new $className(['enumerated' => 1]))->getEnumerated());
+        $this->assertSame(5, (new $className(['constant' => 5]))->getConstant());
+        $this->assertSame(
+            "Value for 'enumerated' must be one of [1,2.5,null], got 2",
+            $this->getValidationMessage($className, ['enumerated' => 2]),
+        );
+        $this->assertSame(
+            "Value for 'constant' must be 5, got 6",
+            $this->getValidationMessage($className, ['constant' => 6]),
         );
     }
 
