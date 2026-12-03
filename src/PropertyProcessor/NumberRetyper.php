@@ -269,7 +269,7 @@ class NumberRetyper
 
         $this->applyIntegerTypeModifiers($candidate);
         NumericLiteral::rebuildLiteralValidators($candidate);
-        self::restoreIntegerDefault($candidate, $keepFloat);
+        self::restoreIntegerDefault($candidate);
     }
 
     /**
@@ -323,7 +323,7 @@ class NumberRetyper
 
         $this->applyIntegerTypeModifiers($multiTypeProperty);
         NumericLiteral::rebuildLiteralValidators($multiTypeProperty);
-        self::restoreIntegerDefault($multiTypeProperty, $keepFloat);
+        self::restoreIntegerDefault($multiTypeProperty);
     }
 
     /**
@@ -333,22 +333,16 @@ class NumberRetyper
      * declares as a float is kept by an int | float property (it hands out the input 5.0 as the
      * float as well), while an int property holds an integral float default as the int: keeping
      * the float was rejected, the int property rejected its own default.
-     *
-     * @param bool $keepFloat true for a property retyped to `int | float`, false for `int`
      */
-    private static function restoreIntegerDefault(PropertyInterface $property, bool $keepFloat): void
+    private static function restoreIntegerDefault(PropertyInterface $property): void
     {
-        $json = $property->getJsonSchema()->getJson();
-        $default = $json['default'] ?? null;
+        // The default is fitted from the value the schema declares, which is kept by the default of the property:
+        // reading it from the schema of the property was rejected, next to a `$ref` the schema holds the siblings only,
+        // so a default declared by the definition stayed the float, which the int property rejected.
+        $defaultValue = DefaultValue::assignedTo($property);
 
-        if (DefaultValue::assignedTo($property) === null) {
-            return;
-        }
-
-        if (is_int($default)) {
-            $property->setDefaultValue(DefaultValue::fromValue($default));
-        } elseif (!$keepFloat && is_float($default) && floor($default) === $default && abs($default) <= PHP_INT_MAX) {
-            $property->setDefaultValue(DefaultValue::fromValue((int) $default));
+        if ($defaultValue !== null) {
+            $property->setDefaultValue(NumericLiteral::fitDefault($property, $defaultValue));
         }
     }
 

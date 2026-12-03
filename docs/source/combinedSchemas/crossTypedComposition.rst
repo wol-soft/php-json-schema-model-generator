@@ -185,14 +185,25 @@ The check follows these rules:
   branches conflict the schema is rejected with a ``SchemaException``. This also applies to the ``then`` and
   ``else`` schemas at the schema root, which are checked against ``object``. The ``if`` condition itself is not
   checked.
-* A composition inside a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` only
+* A composition below a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` only
   makes that branch dead (or the ``not`` always hold), the schema stays satisfiable: its conflicts with the
   declared type are reported with a warning instead of a ``SchemaException``. For example
-  ``{"type": "string", "not": {"allOf": [{"type": "integer"}]}}`` accepts every string. An ``allOf`` inside an
-  ``allOf`` branch is rejected like the outer one. Only the composition directly enclosing the schema absorbs
-  the conflict: a property of an object (or array items) inside a branch is rejected like a top-level property,
-  although the branch still matches every object without the property. See
+  ``{"type": "string", "not": {"allOf": [{"type": "integer"}]}}`` accepts every string. This also applies to a
+  property of an object, or to the items of an array, inside such a branch: the branch only rejects the objects
+  providing the property, the other branches still accept the value. An ``allOf`` inside an ``allOf`` branch is
+  rejected like the outer one. The warning names the pointer of the dead branch:
+
+  .. code-block:: text
+
+      allOf branch #1 at '/properties/property/anyOf/0/properties/kind/allOf/0' for property 'kind' in file ... declares the type 'integer' which does not overlap the declared type 'string' and can never be satisfied
+
+  An ``anyOf`` or ``oneOf`` whose branches are dead partly through their types and partly through their values
+  (an ``enum`` or ``const`` the property rejects) is rejected as well, see
   `Values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
+* ``allOf`` branches which contradict each other (``{"allOf": [{"type": "string"}, {"type": "integer"}]}``) fail
+  the generation in every position, also below a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or
+  ``else``. Unlike a branch whose type doesn't overlap the declared type, which may be a deliberately tolerant
+  variant, branches contradicting each other are always an authoring error.
 * ``integer`` is a subtype of ``number``: ``{"type": "number", "allOf": [{"type": "integer"}]}`` is valid
   and generates an ``int`` property. The ``number`` keywords of the property and of its branches are then
   applied as ``integer`` keywords: the ``int`` to ``float`` cast is dropped, and ``minimum``, ``maximum``,

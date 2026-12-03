@@ -10,10 +10,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
-use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeConflictChecker;
 use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
-use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
-use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -80,11 +77,7 @@ class AnyOfValidatorFactory
                     $schema,
                 ): void {
                     if (++$resolvedCompositions === count($compositionProperties)) {
-                        (new BranchTypeConflictChecker($schemaProcessor->getGeneratorConfiguration()))
-                            ->assertSatisfiable($property, $compositionProperties, $this->key);
-                        (new CompositionTypeTransfer())->transfer($property, $compositionProperties, false);
-                        (new NumberRetyper($schemaProcessor, $schema))
-                            ->retypeForNarrowedType($property, $compositionProperties);
+                        $this->resolveBranchTypes($schemaProcessor, $schema, $property, $compositionProperties);
 
                         $mergedProperty = !($property instanceof BaseProperty)
                             ? $schemaProcessor->createMergedProperty(

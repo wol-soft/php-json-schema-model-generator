@@ -15,6 +15,7 @@ use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
+use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
@@ -139,38 +140,50 @@ class PropertyValueEvaluator
             static fn(ValueEvaluation $result): bool => $result->isUndecided(),
         ));
 
-        switch ($validator->getCompositionProcessor()) {
-            case AllOfValidatorFactory::class:
-                foreach ($evaluations as $index => $evaluation) {
-                    if ($evaluation->isViolated()) {
-                        return ValueEvaluation::violated(
-                            sprintf('%s in allOf branch #%d', $evaluation->getViolation(), $index + 1),
-                        );
-                    }
-                }
+        $compositionProcessor = $validator->getCompositionProcessor();
 
-                return $undecided > 0 ? ValueEvaluation::undecided() : ValueEvaluation::valid();
-            case AnyOfValidatorFactory::class:
-                return match (true) {
-                    $valid > 0 => ValueEvaluation::valid(),
-                    $undecided > 0 => ValueEvaluation::undecided(),
-                    default => ValueEvaluation::violated("'anyOf' (no branch matches)"),
-                };
-            case NotValidatorFactory::class:
-                return match (true) {
-                    $valid > 0 => ValueEvaluation::violated("'not'"),
-                    $undecided > 0 => ValueEvaluation::undecided(),
-                    default => ValueEvaluation::valid(),
-                };
-            default:
-                // oneOf
-                return match (true) {
-                    $valid > 1 => ValueEvaluation::violated("'oneOf' ($valid branches match)"),
-                    $undecided > 0 => ValueEvaluation::undecided(),
-                    $valid === 1 => ValueEvaluation::valid(),
-                    default => ValueEvaluation::violated("'oneOf' (no branch matches)"),
-                };
+        // Matched like the SchemaProcessor matches the factories, so the factory of a custom draft extending one is
+        // evaluated like the keyword it extends. Any other factory is undecided: treating it as a oneOf was rejected,
+        // its keyword may combine the branches differently.
+        return match (true) {
+            is_a($compositionProcessor, AllOfValidatorFactory::class, true) => self::combineAllOf(
+                $evaluations,
+                $undecided > 0,
+            ),
+            is_a($compositionProcessor, AnyOfValidatorFactory::class, true) => match (true) {
+                $valid > 0 => ValueEvaluation::valid(),
+                $undecided > 0 => ValueEvaluation::undecided(),
+                default => ValueEvaluation::violated("'anyOf' (no branch matches)"),
+            },
+            is_a($compositionProcessor, OneOfValidatorFactory::class, true) => match (true) {
+                $valid > 1 => ValueEvaluation::violated("'oneOf' ($valid branches match)"),
+                $undecided > 0 => ValueEvaluation::undecided(),
+                $valid === 1 => ValueEvaluation::valid(),
+                default => ValueEvaluation::violated("'oneOf' (no branch matches)"),
+            },
+            is_a($compositionProcessor, NotValidatorFactory::class, true) => match (true) {
+                $valid > 0 => ValueEvaluation::violated("'not'"),
+                $undecided > 0 => ValueEvaluation::undecided(),
+                default => ValueEvaluation::valid(),
+            },
+            default => ValueEvaluation::undecided(),
+        };
+    }
+
+    /**
+     * @param ValueEvaluation[] $evaluations
+     */
+    private static function combineAllOf(array $evaluations, bool $undecided): ValueEvaluation
+    {
+        foreach ($evaluations as $index => $evaluation) {
+            if ($evaluation->isViolated()) {
+                return ValueEvaluation::violated(
+                    sprintf('%s in allOf branch #%d', $evaluation->getViolation(), $index + 1),
+                );
+            }
         }
+
+        return $undecided ? ValueEvaluation::undecided() : ValueEvaluation::valid();
     }
 
     private function evaluateConditional(ConditionalPropertyValidator $validator, mixed $value): ValueEvaluation

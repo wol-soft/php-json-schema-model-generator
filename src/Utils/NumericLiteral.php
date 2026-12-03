@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\ConstValidator;
@@ -28,39 +29,51 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInte
  */
 class NumericLiteral
 {
+    /** 2^63, the first float beyond the int range */
+    private const float INT_RANGE_END = 9223372036854775808.0;
+
     /**
-     * Prepares the literals of an enum / const for the strict comparison of the generated check. Where the literals
-     * can't be converted, the value normalization is registered on $property. Preparing the literals again after the
-     * type check of the property changed requires removing the normalization first (see removeNormalization()).
+     * The literals of an enum / const as the strict comparison of the generated check compares them: converted to the
+     * numeric type of $property where its type check admits a single one, unchanged otherwise (see
+     * registerNormalization() for that case).
      *
      * @return array the literals to compare against
      */
-    public static function prepareLiterals(PropertyInterface $property, array $literals): array
+    public static function comparedLiterals(PropertyInterface $property, array $literals): array
     {
         $numericTypes = self::getValidatedNumericTypes($property);
 
-        if ($numericTypes !== null && count($numericTypes) === 1) {
-            return array_map(
-                static fn(mixed $literal): mixed => self::convert($literal, $numericTypes[0]),
-                $literals,
-            );
+        if ($numericTypes === null || count($numericTypes) !== 1) {
+            return $literals;
         }
 
-        // A type check without a numeric type rejects every number before the comparison
-        if ($numericTypes === []) {
-            return $literals;
+        return array_map(static fn(mixed $literal): mixed => self::convert($literal, $numericTypes[0]), $literals);
+    }
+
+    /**
+     * Registers the value normalization on $property for literals which comparedLiterals() can't convert, as the type
+     * check of the property doesn't fix the numeric type of the value. Registering the literals again after the type
+     * check of the property changed requires removing the normalization first (see removeNormalization()). Kept apart
+     * from comparedLiterals() so the conversion of the literals has no side effect on the property.
+     */
+    public static function registerNormalization(PropertyInterface $property, array $literals): void
+    {
+        $numericTypes = self::getValidatedNumericTypes($property);
+
+        // A single numeric type converts the literals, a type check without a numeric type rejects every number
+        // before the comparison.
+        if ($numericTypes !== null && count($numericTypes) <= 1) {
+            return;
         }
 
         $integralLiterals = array_values(array_filter(
             $literals,
-            static fn(mixed $literal): bool => is_int($literal) || (is_float($literal) && floor($literal) === $literal),
+            static fn(mixed $literal): bool => self::toInteger($literal) !== null,
         ));
 
         if ($integralLiterals !== []) {
             $property->addDecorator(new NumericLiteralNormalizationDecorator($integralLiterals));
         }
-
-        return $literals;
     }
 
     /**
@@ -89,18 +102,21 @@ class NumericLiteral
 
         foreach ($literalValidators as $literalValidator) {
             $validator = $literalValidator->getValidator();
+            $literals = $validator instanceof EnumValidator ? $validator->getAllowedValues() : [$validator->getConst()];
+
+            self::registerNormalization($property, $literals);
 
             $rebuiltValidator = $validator instanceof EnumValidator
                 ? new EnumValidator(
                     $property,
-                    $validator->getAllowedValues(),
-                    self::prepareLiterals($property, $validator->getAllowedValues()),
+                    $literals,
+                    self::comparedLiterals($property, $literals),
                     $validator->isImplicitNullAdded(),
                 )
                 : new ConstValidator(
                     $property,
                     $validator->getConst(),
-                    self::prepareLiterals($property, [$validator->getConst()])[0],
+                    self::comparedLiterals($property, $literals)[0],
                     $validator->isImplicitNullAllowed(),
                 );
 
@@ -110,6 +126,45 @@ class NumericLiteral
                 $literalValidator->getSourceKey(),
             );
         }
+    }
+
+    /**
+     * The default $defaultValue in the numeric type the type checks of $property hold, converted from the value the
+     * schema declares: an int for a property admitting only ints (5 for a declared 5.0), a float for a property
+     * admitting only floats (5.0 for a declared 5), the declared value for a property admitting both or no type check.
+     * Used wherever the type of a property changes after its default was converted (a number narrowed to int, the
+     * default of a referenced `number` definition taken over by an `integer` sibling). Converting the converted value
+     * was rejected: an `int | float` property can't tell the declared 5 from the declared 5.0 by the float 5.0.
+     */
+    public static function fitDefault(PropertyInterface $property, DefaultValue $defaultValue): DefaultValue
+    {
+        if (!$defaultValue->hasValue()) {
+            return $defaultValue;
+        }
+
+        $declaredValue = $defaultValue->getDeclaredValue();
+
+        if (!is_int($declaredValue) && !is_float($declaredValue)) {
+            return $defaultValue;
+        }
+
+        $numericTypes = self::getValidatedNumericTypes($property);
+
+        if ($numericTypes === ['int']) {
+            $integerValue = self::toInteger($declaredValue);
+
+            return $integerValue === null
+                ? $defaultValue
+                : DefaultValue::fromConvertedValue($integerValue, $declaredValue);
+        }
+
+        if ($numericTypes === ['float']) {
+            return DefaultValue::fromConvertedValue((float) $declaredValue, $declaredValue);
+        }
+
+        // An int | float property and a property without a type check hold the value as declared. A type check
+        // without a numeric type rejects the number whatever it is converted to.
+        return $numericTypes === [] ? $defaultValue : DefaultValue::fromValue($declaredValue);
     }
 
     /**
@@ -131,22 +186,46 @@ class NumericLiteral
         return $typeNames === null ? null : array_values(array_intersect(['int', 'float'], $typeNames));
     }
 
+    /**
+     * The int of the same value as $value: $value itself for an int, the int counterpart of an integral float, null for
+     * any other value. A float beyond the int range (2^63 and above, below -2^63) has no int counterpart: casting it
+     * was rejected, PHP wraps it around (2^63 becomes PHP_INT_MIN). The bound is checked against 2^63 instead of
+     * PHP_INT_MAX: PHP_INT_MAX compared with a float is converted to the float 2^63, so `<= PHP_INT_MAX` let 2^63 pass.
+     */
+    public static function toInteger(mixed $value): ?int
+    {
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (
+            !is_float($value)
+            || floor($value) !== $value
+            || $value >= self::INT_RANGE_END
+            || $value < -self::INT_RANGE_END
+        ) {
+            return null;
+        }
+
+        return (int) $value;
+    }
+
     private static function convert(mixed $literal, string $numericType): mixed
     {
         if ($numericType === 'float' && is_int($literal)) {
             return (float) $literal;
         }
 
-        // Only an integral float has an int counterpart; any other float never matches an int value.
-        if ($numericType === 'int' && is_float($literal) && floor($literal) === $literal) {
-            return (int) $literal;
+        // Only an integral float within the int range has an int counterpart; any other float never matches an int.
+        if ($numericType === 'int' && is_float($literal)) {
+            return self::toInteger($literal) ?? $literal;
         }
 
         return $literal;
     }
 
     /**
-     * Removes the value normalizations registered by prepareLiterals(), for literals which are prepared again
+     * Removes the value normalizations registered by registerNormalization(), for literals which are registered again
      */
     public static function removeNormalization(PropertyInterface $property): void
     {

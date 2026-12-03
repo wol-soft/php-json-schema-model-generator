@@ -106,6 +106,9 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             // 0.1 has no exact float representation, fmod(3, 0.1) is about 0.0999
             '3 is multiple of 0.1' => [0.1, 3],
             '7 is multiple of 0.1' => [0.1, 7],
+            // an integral float divisor is the int of the same value, checked exactly with the modulo operator
+            '6 is multiple of 2.0' => [2.0, 6],
+            'PHP_INT_MAX is multiple of 7' => [7, PHP_INT_MAX],
         ];
     }
 
@@ -122,6 +125,9 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             '3 is multiple of 0.4' => [0.4, 3],
             '4 is multiple of 1.5' => [1.5, 4],
             '3 is multiple of 0.7' => [0.7, 3],
+            '7 is multiple of 2.0' => [2.0, 7],
+            // beyond 2^53 an int converted to float loses its last digits, the modulo operator keeps them
+            'PHP_INT_MAX - 1 is multiple of 7' => [7, PHP_INT_MAX - 1],
         ];
     }
 

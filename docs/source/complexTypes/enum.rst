@@ -114,18 +114,24 @@ generation time against the other keywords of their property, with the same vali
   of the definition are checked against the keywords next to the reference and vice versa:
   ``{"$ref": "#/$defs/letter", "minLength": 2}`` with ``"letter": {"type": "string", "const": "a"}`` fails with
   ``Property 'example' in file ... can never be valid: its const "a" violates 'minLength' 2``.
-* Inside a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` such a value only makes the branch
-  dead, so it is reported with a warning instead (``Composition branch at '/properties/example/anyOf/0' of property
-  'example' in file ... can never be satisfied: ...``). Inside an ``allOf`` branch it fails the generation, as every
-  branch has to hold.
-* Only the composition directly enclosing the schema absorbs its failure. A property which can never be valid fails
-  the generation whenever it is provided - also when it is optional (the schema stays satisfiable by omitting it), and
-  also when it belongs to an object, or to array items, inside a composition branch:
+* An ``anyOf`` or ``oneOf`` whose every branch can never be satisfied - through its values, or through a type which
+  doesn't overlap the type of the property - and an ``if`` / ``then`` / ``else`` whose ``then`` and ``else`` both can't,
+  fail the generation like the values they consist of:
+
+  .. code-block:: text
+
+      Property 'example' in file ... can never be valid: no anyOf branch can be satisfied: #1 (its const 1 violates 'type' 'string'), #2 (its const 2 violates 'type' 'string')
+      Property 'example' in file ... can never be valid: neither the then nor the else branch can be satisfied: then (...), else (...)
+
+* Below a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` such a schema only makes the branch
+  dead while the other branches still accept the value, so it is reported with a warning naming the branch instead.
+  This applies to the branch itself, to compositions inside it, and to the properties of an object and the items of an
+  array inside it:
 
   .. code-block:: json
 
       {
-          "anyOf": [
+          "oneOf": [
               {
                   "type": "object",
                   "properties": {
@@ -141,16 +147,39 @@ generation time against the other keywords of their property, with the same vali
           ]
       }
 
-  The const of ``kind`` fails the generation although the first branch still matches every object without ``kind``.
-  An impossible property is almost always an authoring error, so it is reported loudly instead of silently narrowing
-  the branch to the objects which omit the property.
+  .. code-block:: text
+
+      Property 'kind' at '/oneOf/0/properties/kind' below the composition branch at '/oneOf/0' in file ... can never be valid: its const 5 violates 'type' 'string'
+
+  The first branch only matches the objects without ``kind``, the second branch every string. A branch which can never
+  be satisfied itself is reported as ``Composition branch at '/properties/example/anyOf/0' of property 'example' in
+  file ... can never be satisfied: ...``, an invalid default below a branch as ``Invalid default value ... for property
+  '...' at '...' below the composition branch at '...' in file ...: it violates ...``. Inside an ``allOf`` branch the
+  value fails the generation, as every branch has to hold.
 * A definition which can never be valid fails the generation wherever it is referenced, also as a single branch of an
-  ``anyOf``. The message names the definition, as the referencing property may still be satisfiable through its other
-  branches: ``Definition at '/$defs/letter' referenced by property 'example' in file ... can never be valid: ...``.
+  ``anyOf``: a definition is checked on its own, independently of the places referencing it. The message names the
+  definition, as the referencing property may still be satisfiable through its other branches:
+  ``Definition at '/$defs/letter' referenced by property 'example' in file ... can never be valid: ...``.
+* A property which can never be valid fails the generation whenever it is provided outside of such a branch - also
+  when it is optional (the schema stays satisfiable by omitting it).
 
 Numbers are compared by their value: ``1.0`` is an acceptable value of an ``integer`` property. Implicit null is
 applied like at runtime, so ``null`` in the enum, or as the ``default``, of an optional property is acceptable with
-implicit null enabled. An explicit ``"default": null`` is checked like any other default.
+implicit null enabled. Without implicit null, the ``"default": null`` of an optional property which rejects null is
+reported with a warning only (``Null default of optional property 'example' in file ... violates 'type' 'string': it is
+ignored, the property is null whenever it is not provided``): the generated class doesn't assign a null default, so it
+behaves like the schema without it. The null default of a required property fails the generation like any other
+invalid default.
+
+.. note::
+
+    Numbers are compared by their value at the top level of a value only. Nested in an array or object value of an
+    ``enum`` or ``const`` the comparison stays strict, so ``{"const": [1]}`` doesn't accept ``[1.0]`` although JSON
+    Schema counts both as the same value.
+
+The validators of the property are executed during the generation, including the validators of custom
+`formats <../types/string.html>`__: a format validator is called with the values of the schema at generation time
+as well as with the input at runtime.
 
 Only a value which is certain to be rejected is reported. A rule which can't be evaluated at generation time leaves the
 value unchecked: the rules applied after a `filter <../nonStandardExtensions/filter.html>`__ (the filter isn't executed

@@ -10,6 +10,7 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeConverter;
 
 class DefaultValueModifier implements ModifierInterface
@@ -70,23 +71,25 @@ class DefaultValueModifier implements ModifierInterface
                     return;
                 }
 
-                $default = (float) $default;
+                $property->setDefaultValue(DefaultValue::fromConvertedValue((float) $default, $default));
+                return;
             }
 
             // An integral float is the integer of the same value (JSON Schema compares numbers by their value, like
             // for the const and enum values of an integer), so a property holding only ints - an integer, or a number
             // its composition narrowed to int - holds the int. Keeping the float was rejected: the type check of the
             // generated class rejected its own default.
+            $integerDefault = NumericLiteral::toInteger($default);
+
             if (
-                ($phpType === 'int'
+                $integerDefault !== null
+                && is_float($default)
+                && ($phpType === 'int'
                     || ($phpType === 'float'
                         && $this->typeCheckAccepts($property, 'int')
                         && !$this->typeCheckAccepts($property, 'float')))
-                && is_float($default)
-                && floor($default) === $default
-                && abs($default) <= PHP_INT_MAX
             ) {
-                $property->setDefaultValue(DefaultValue::fromValue((int) $default));
+                $property->setDefaultValue(DefaultValue::fromConvertedValue($integerDefault, $default));
                 return;
             }
 

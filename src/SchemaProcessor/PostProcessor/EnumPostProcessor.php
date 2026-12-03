@@ -29,6 +29,7 @@ use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\Utils\ArrayHash;
 use PHPModelGenerator\Utils\NormalizedName;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
@@ -345,8 +346,8 @@ class EnumPostProcessor extends PostProcessor
             return $json;
         }
 
-        $convert = static fn(mixed $value): mixed => is_float($value) && floor($value) === $value
-            ? (int) $value
+        $convert = static fn(mixed $value): mixed => is_float($value)
+            ? NumericLiteral::toInteger($value) ?? $value
             : $value;
 
         $json['enum'] = array_map($convert, $json['enum']);

@@ -5,11 +5,12 @@ declare(strict_types=1);
 namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Utils\NumericLiteral;
 
 /**
  * Replaces a number which equals an integral `enum` / `const` literal of the other numeric PHP type with the literal
  * (5.0 with 5 for `const: 5`, 1 with 1.0 for `enum: [1.0]`) before the strict comparison of the enum / const check
- * runs. Used where the type of the value isn't fixed by the property (see NumericLiteral::prepareLiterals()).
+ * runs. Used where the type of the value isn't fixed by the property (see NumericLiteral::registerNormalization()).
  *
  * The value is replaced with the literal instead of being left as provided, as the type hint of the property is
  * derived from the literals: `{"const": 5}` generates an `int` getter, which can't return 5.0.
@@ -17,7 +18,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 class NumericLiteralNormalizationDecorator implements PropertyDecoratorInterface
 {
     /**
-     * @param array<int|float> $literals the integral numeric literals, as the schema states them
+     * @param array<int|float> $literals the integral numeric literals within the int range, as the schema states them
      */
     public function __construct(private readonly array $literals)
     {}
@@ -34,7 +35,7 @@ class NumericLiteralNormalizationDecorator implements PropertyDecoratorInterface
             static fn(int | float $literal): string => sprintf(
                 '$value == %1$s && (int) $value === %2$s => %1$s',
                 var_export($literal, true),
-                var_export((int) $literal, true),
+                var_export(NumericLiteral::toInteger($literal), true),
             ),
             $this->literals,
         );

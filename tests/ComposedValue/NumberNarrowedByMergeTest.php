@@ -114,6 +114,13 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getRanged'));
         $this->assertSame(8, (new $className(['ranged' => 8]))->getRanged());
         $this->assertSame(5, (new $className([]))->getDefaulted());
+
+        // A default declared only by the definition is restored to the int as well. Reading the default from the
+        // schema of the property was rejected: next to a `$ref` it holds the siblings only, so the default stayed the
+        // float the number cast it to and was reported as no integer.
+        $this->assertSame(5, (new $className([]))->getDefinitionDefaulted());
+        $this->assertSame(7, (new $className([]))->getDefinitionFloatDefaulted());
+
         $this->assertInstantiationFailsWithMessage(
             $className,
             ['ranged' => 4],

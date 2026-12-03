@@ -193,7 +193,10 @@ class PropertyMerger
             $incomingDefault !== null
             && ($existingDefault === null || ($existingDefault->isNull() && !$incomingDefault->isNull()))
         ) {
-            $existing->setDefaultValue($incomingDefault);
+            // The incoming default was converted for the type of the incoming declaration (5.0 for a `number`), which
+            // the merged property may not hold (an `integer` sibling of the referenced number): it is fitted to the
+            // merged property. Taking it over as converted was rejected: the int property rejected its default 5.0.
+            $existing->setDefaultValue(NumericLiteral::fitDefault($existing, $incomingDefault));
         }
     }
 
@@ -206,12 +209,14 @@ class PropertyMerger
      */
     private function declareEqualDefaults(PropertyInterface $existing, PropertyInterface $incoming): bool
     {
-        $existingJson = $existing->getJsonSchema()->getJson();
-        $incomingJson = $incoming->getJsonSchema()->getJson();
+        $existingDefault = $existing->getDefaultValue();
+        $incomingDefault = $incoming->getDefaultValue();
 
-        return array_key_exists('default', $existingJson)
-            && array_key_exists('default', $incomingJson)
-            && JsonValue::equals($existingJson['default'], $incomingJson['default']);
+        return $existingDefault !== null
+            && $incomingDefault !== null
+            && $existingDefault->hasValue()
+            && $incomingDefault->hasValue()
+            && JsonValue::equals($existingDefault->getDeclaredValue(), $incomingDefault->getDeclaredValue());
     }
 
     /**
@@ -519,8 +524,8 @@ class PropertyMerger
         PropertyType $existingOutput,
         array $intersection,
         bool $hasNull,
-        ?SchemaProcessor $schemaProcessor = null,
-        ?Schema $schema = null,
+        ?SchemaProcessor $schemaProcessor,
+        ?Schema $schema,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 

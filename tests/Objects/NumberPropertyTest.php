@@ -133,6 +133,9 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             '0.3 is multiple of 0.1' => [0.1, 0.3],
             '0.7 is multiple of 0.1' => [0.1, 0.7],
             '7 is multiple of 0.1' => [0.1, 7],
+            // an integral divisor is checked exactly, also beyond 2^53 where every float quotient is integral
+            '1e20 is multiple of 4' => [4, 1e20],
+            '1e20 is multiple of 4.0' => [4.0, 1e20],
             'Null is multiple of 2' => [2, null],
         ];
     }
@@ -159,6 +162,10 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             '4 is multiple of 1.5' => [1.5, 4],
             '2.7 is multiple of 2' => [2, 2.7],
             '0.35 is multiple of 0.1' => [0.1, 0.35],
+            // 1e20 is exactly 100000000000000000000, which leaves the remainder 1. Checking the quotient only was
+            // rejected: beyond 2^53 every float quotient is integral, so 1e20 was accepted.
+            '1e20 is multiple of 3' => [3, 1e20],
+            '1e20 is multiple of 3.0' => [3.0, 1e20],
         ];
     }
 

@@ -26,13 +26,13 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 {
     protected const EXTERNAL_JSON_DIRECTORIES = ['../DeclaredTypeConflictTest_external'];
 
-    private const string DEAD_BRANCH_WARNING = "{keyword} branch #{branch} for property '{property}' in file {file}"
-        . ' declares the type {branchType} which does not overlap the declared type {declaredType} and can never be'
-        . ' satisfied';
+    private const string DEAD_BRANCH_WARNING = "{keyword} branch #{branch} at '{pointer}' for property '{property}'"
+        . ' in file {file} declares the type {branchType} which does not overlap the declared type {declaredType} and'
+        . ' can never be satisfied';
 
-    private const string DEAD_CONDITIONAL_BRANCH_WARNING = "'{keyword}' branch for property '{property}' in file"
-        . ' {file} declares the type {branchType} which does not overlap the declared type {declaredType} and can'
-        . ' never be satisfied';
+    private const string DEAD_CONDITIONAL_BRANCH_WARNING = "'{keyword}' branch at '{pointer}' for property"
+        . " '{property}' in file {file} declares the type {branchType} which does not overlap the declared type"
+        . ' {declaredType} and can never be satisfied';
 
     /**
      * The declared type of the property takes part in the allOf conflict check: a branch type
@@ -170,18 +170,6 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 1,
                 true,
             ],
-            // Only the composition directly enclosing a schema absorbs its failure: a property of an
-            // object inside an anyOf branch is rejected like a top-level property, although the
-            // branch still matches every object without the property. Warning instead was rejected:
-            // an impossible property is almost always an authoring error.
-            'property of an object inside an anyOf branch' => [
-                'PropertyOfObjectInsideAnyOfBranchContradictsItsAllOfBranch.json',
-                "'kind'",
-                "'string'",
-                "'integer'",
-                1,
-                true,
-            ],
             // The pointer `/properties/anyOf` names a property, not a composition branch.
             'property named like a composition keyword' => [
                 'PropertyNamedLikeCompositionKeywordConflictsWithAllOfBranch.json',
@@ -233,6 +221,46 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A property of an object inside an anyOf branch which can never be valid only makes that branch reject the
+     * objects providing the property: the other branches still accept the value. So its conflict is reported with a
+     * warning naming the dead branch, not with a SchemaException. Rejecting it like a property at the top level was
+     * rejected: the schema stays satisfiable, and an anyOf variant may be tolerant on purpose.
+     */
+    public function testPropertyOfAnObjectInsideAnAnyOfBranchContradictingItsAllOfBranchIsReported(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'PropertyOfObjectInsideAnyOfBranchContradictsItsAllOfBranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $recordingLogger->getEntries(),
+                'warning',
+                self::DEAD_BRANCH_WARNING,
+                [
+                    'keyword' => 'allOf',
+                    'branch' => 1,
+                    'pointer' => '/properties/property/anyOf/0/properties/kind/allOf/0',
+                    'property' => 'kind',
+                    'branchType' => "'integer'",
+                    'declaredType' => "'string'",
+                ],
+            ),
+        );
+        $this->assertDeadBranchWarningsNameTheSchemaFile($recordingLogger, 1);
+
+        // The other branch and the objects without the property still match.
+        $this->assertSame('text', (new $className(['property' => 'text']))->getProperty());
+        $this->assertNotNull((new $className(['property' => []]))->getProperty());
+
+        $this->expectException(ValidationException::class);
+        new $className(['property' => ['kind' => 'text']]);
+    }
+
+    /**
      * A branch which can never match the declared type is dead, the schema stays satisfiable, so it is reported with a
      * warning instead of failing the generation:
      *
@@ -260,17 +288,18 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false)->setLogger($recordingLogger),
         );
 
+        // The pointer names the dead branch, so a dead branch deep inside another composition can be found.
         $expectedWarnings = [
-            ['allOf', 1, 'inheritedTypeInAnyOfBranch', "'integer'"],
-            ['allOf', 1, 'authoredTypeInOneOfBranch', "'integer'"],
-            ['allOf', 1, 'allOfInNot', "'integer'"],
-            ['anyOf', 1, 'deadAnyOfInAnyOfBranch', "'integer'"],
-            ['anyOf', 2, 'deadAnyOfInAnyOfBranch', "'boolean'"],
-            ['allOf', 1, 'allOfInThen', "'integer'"],
-            ['allOf', 1, 'allOfInElse', "'integer'"],
+            ['allOf', 1, 'inheritedTypeInAnyOfBranch', "'integer'", '/anyOf/0/allOf/0'],
+            ['allOf', 1, 'authoredTypeInOneOfBranch', "'integer'", '/oneOf/0/allOf/0'],
+            ['allOf', 1, 'allOfInNot', "'integer'", '/not/allOf/0'],
+            ['anyOf', 1, 'deadAnyOfInAnyOfBranch', "'integer'", '/anyOf/0/anyOf/0'],
+            ['anyOf', 2, 'deadAnyOfInAnyOfBranch', "'boolean'", '/anyOf/0/anyOf/1'],
+            ['allOf', 1, 'allOfInThen', "'integer'", '/then/allOf/0'],
+            ['allOf', 1, 'allOfInElse', "'integer'", '/else/allOf/0'],
         ];
 
-        foreach ($expectedWarnings as [$keyword, $branchNumber, $propertyName, $branchType]) {
+        foreach ($expectedWarnings as [$keyword, $branchNumber, $propertyName, $branchType, $branchPointer]) {
             $this->assertTrue(
                 $this->hasLogEntry(
                     $recordingLogger->getEntries(),
@@ -279,6 +308,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                     [
                         'keyword' => $keyword,
                         'branch' => $branchNumber,
+                        'pointer' => "/properties/$propertyName$branchPointer",
                         'property' => $propertyName,
                         'branchType' => $branchType,
                         'declaredType' => "'string'",
@@ -291,17 +321,18 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertDeadBranchWarningsNameTheSchemaFile($recordingLogger, count($expectedWarnings));
 
         $expectedConditionalWarnings = [
-            ['then', 'deadThen', "'integer'"],
-            ['else', 'deadElse', "'integer'"],
-            ['then', 'loneDeadThen', "'integer'"],
-            ['else', 'loneDeadElse', "'boolean'"],
-            ['then', 'insideAnyOfBranch', "'integer'"],
-            ['else', 'insideAnyOfBranch', "'boolean'"],
-            // The then branch referencing an integer definition is dead like an inline integer branch.
-            ['then', 'conditional', "'integer'"],
+            ['then', 'deadThen', "'integer'", '/then'],
+            ['else', 'deadElse', "'integer'", '/else'],
+            ['then', 'loneDeadThen', "'integer'", '/then'],
+            ['else', 'loneDeadElse', "'boolean'", '/else'],
+            ['then', 'insideAnyOfBranch', "'integer'", '/anyOf/0/then'],
+            ['else', 'insideAnyOfBranch', "'boolean'", '/anyOf/0/else'],
+            // The then branch referencing an integer definition is dead like an inline integer branch, the pointer
+            // names the branch, not the definition.
+            ['then', 'conditional', "'integer'", '/then'],
         ];
 
-        foreach ($expectedConditionalWarnings as [$keyword, $propertyName, $branchType]) {
+        foreach ($expectedConditionalWarnings as [$keyword, $propertyName, $branchType, $branchPointer]) {
             $this->assertTrue(
                 $this->hasLogEntry(
                     $recordingLogger->getEntries(),
@@ -309,6 +340,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                     self::DEAD_CONDITIONAL_BRANCH_WARNING,
                     [
                         'keyword' => $keyword,
+                        'pointer' => "/properties/$propertyName$branchPointer",
                         'property' => $propertyName,
                         'branchType' => $branchType,
                         'declaredType' => "'string'",

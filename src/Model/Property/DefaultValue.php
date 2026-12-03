@@ -23,6 +23,7 @@ final class DefaultValue
         private readonly string $code,
         private readonly bool $hasValue,
         private readonly mixed $value,
+        private readonly mixed $declaredValue,
     ) {}
 
     /**
@@ -30,7 +31,18 @@ final class DefaultValue
      */
     public static function fromValue(mixed $value): self
     {
-        return new self(RenderHelper::varExportArray($value), true, $value);
+        return new self(RenderHelper::varExportArray($value), true, $value, $value);
+    }
+
+    /**
+     * A default the generator converted from the value the schema declares, e.g. the int default 5 of a `number`,
+     * which the class holds as the float 5.0. The declared value is kept, so a property retyped later (a number
+     * narrowed to int) can convert the declared value again; converting the converted value was rejected, as it can't
+     * tell the declared 5 (an int for an `int | float` property) from the declared 5.0 (a float).
+     */
+    public static function fromConvertedValue(mixed $value, mixed $declaredValue): self
+    {
+        return new self(RenderHelper::varExportArray($value), true, $value, $declaredValue);
     }
 
     /**
@@ -38,7 +50,7 @@ final class DefaultValue
      */
     public static function fromCode(string $code): self
     {
-        return new self($code, false, null);
+        return new self($code, false, null, null);
     }
 
     /**
@@ -75,6 +87,20 @@ final class DefaultValue
         }
 
         return $this->value;
+    }
+
+    /**
+     * The value as the schema declares it, before the generator converted it for the type of the property
+     *
+     * @throws LogicException for a default built from code, which has no value known at generation time
+     */
+    public function getDeclaredValue(): mixed
+    {
+        if (!$this->hasValue) {
+            throw new LogicException("The default {$this->code} has no value known at generation time");
+        }
+
+        return $this->declaredValue;
     }
 
     /**

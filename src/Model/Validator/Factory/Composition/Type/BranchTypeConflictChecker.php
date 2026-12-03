@@ -52,13 +52,18 @@ class BranchTypeConflictChecker
      * conflict. A branch which inherited the property type (see BranchTypeInheritance) overlaps
      * the declared type by construction.
      *
-     * A composition which belongs to a branch of an anyOf, oneOf, not, if, then or else only makes
+     * A composition which belongs to a branch of an anyOf, oneOf, not, if, then or else - directly,
+     * or through the properties and items of an object or array schema in the branch - only makes
      * that branch dead (or the not always hold) while the schema stays satisfiable, so its
      * conflicts are reported with a warning for each disjoint branch instead of failing the
      * generation - see CompositionBranchPosition::isInsideNonAllOfBranch(). Failing the generation
      * there was rejected: `{"type": "string", "not": {"allOf": [{"type": "integer"}]}}` accepts
-     * every string. The
-     * conflict of allOf branches with each other keeps failing the generation in every position.
+     * every string. The warnings name the pointer of the dead branch, as the property name alone
+     * doesn't locate a branch nested in further compositions.
+     *
+     * The conflict of allOf branches with each other keeps failing the generation in every position:
+     * branches which contradict each other are an authoring error whatever encloses them, while a
+     * branch disjoint from the declared type may be a deliberately tolerant variant.
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
      *
@@ -125,12 +130,13 @@ class BranchTypeConflictChecker
 
         foreach ($disjointBranches as $index => $disjointBranch) {
             $this->generatorConfiguration->getLogger()->warning(
-                "{keyword} branch #{branch} for property '{property}' in file {file} declares the type"
-                    . ' {branchType} which does not overlap the declared type {declaredType} and can never be'
+                "{keyword} branch #{branch} at '{pointer}' for property '{property}' in file {file} declares the"
+                    . ' type {branchType} which does not overlap the declared type {declaredType} and can never be'
                     . ' satisfied',
                 [
                     'keyword' => $keyword,
                     'branch' => $index + 1,
+                    'pointer' => $disjointBranch->getBranchSchema()->getPointer(),
                     'property' => $property->getName(),
                     'file' => $property->getJsonSchema()->getFile(),
                     'branchType' => self::formatBranchType($disjointBranch),
@@ -195,10 +201,12 @@ class BranchTypeConflictChecker
 
         foreach ($disjointBranches as $keyword => $disjointBranch) {
             $this->generatorConfiguration->getLogger()->warning(
-                "'{keyword}' branch for property '{property}' in file {file} declares the type {branchType} which does"
-                    . ' not overlap the declared type {declaredType} and can never be satisfied',
+                "'{keyword}' branch at '{pointer}' for property '{property}' in file {file} declares the type"
+                    . ' {branchType} which does not overlap the declared type {declaredType} and can never be'
+                    . ' satisfied',
                 [
                     'keyword' => $keyword,
+                    'pointer' => $disjointBranch->getBranchSchema()->getPointer(),
                     'property' => $property->getName(),
                     'file' => $property->getJsonSchema()->getFile(),
                     'branchType' => self::formatBranchType($disjointBranch),
@@ -209,9 +217,7 @@ class BranchTypeConflictChecker
     }
 
     /**
-     * The branches whose own `type` doesn't overlap the type declared on $property. Implicit null widens the declared
-     * type to "T | null" for exactly the properties it applies to: implicit null enabled and the property not
-     * required. Branches without a `type` keyword constrain no type and never conflict.
+     * The branches whose own `type` doesn't overlap the type declared on $property (see isDisjointFromDeclaredType())
      *
      * @param array<int|string, CompositionPropertyDecorator> $compositionProperties
      *
@@ -221,10 +227,41 @@ class BranchTypeConflictChecker
         PropertyInterface $property,
         array $compositionProperties,
     ): array {
-        $effectiveTypeNames = DeclaredTypeNames::ofProperty($property);
+        return array_filter(
+            $compositionProperties,
+            fn(CompositionPropertyDecorator $branch): bool => $this->isDisjointFromDeclaredType($property, $branch),
+        );
+    }
 
-        if ($effectiveTypeNames === null) {
-            return [];
+    /**
+     * Why $branch can never be satisfied by a value of the type declared on $property (its own `type` doesn't overlap
+     * the declared one), null if its type overlaps the declared type or one of them declares none
+     */
+    public function describeDisjointBranch(PropertyInterface $property, CompositionPropertyDecorator $branch): ?string
+    {
+        if (!$this->isDisjointFromDeclaredType($property, $branch)) {
+            return null;
+        }
+
+        return sprintf(
+            'its type %s does not overlap the declared type %s',
+            self::formatBranchType($branch),
+            TypeNameFormatter::fromJsonTypes($property->getJsonSchema()->getJson()['type']),
+        );
+    }
+
+    /**
+     * Whether the own `type` of $branch doesn't overlap the type declared on $property. Implicit null widens the
+     * declared type to "T | null" for exactly the properties it applies to: implicit null enabled and the property not
+     * required. A branch without a `type` keyword constrains no type and never conflicts.
+     */
+    private function isDisjointFromDeclaredType(PropertyInterface $property, CompositionPropertyDecorator $branch): bool
+    {
+        $effectiveTypeNames = DeclaredTypeNames::ofProperty($property);
+        $branchTypeNames = DeclaredTypeNames::ofBranch($branch);
+
+        if ($effectiveTypeNames === null || $branchTypeNames === null) {
+            return false;
         }
 
         if (
@@ -235,15 +272,7 @@ class BranchTypeConflictChecker
             $effectiveTypeNames[] = 'null';
         }
 
-        return array_filter(
-            $compositionProperties,
-            static function (CompositionPropertyDecorator $compositionProperty) use ($effectiveTypeNames): bool {
-                $branchTypeNames = DeclaredTypeNames::ofBranch($compositionProperty);
-
-                return $branchTypeNames !== null
-                    && TypeIntersection::compute($effectiveTypeNames, $branchTypeNames) === [];
-            },
-        );
+        return TypeIntersection::compute($effectiveTypeNames, $branchTypeNames) === [];
     }
 
     private static function formatBranchType(CompositionPropertyDecorator $branch): string

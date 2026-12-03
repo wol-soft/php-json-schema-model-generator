@@ -10,6 +10,10 @@
       "type": "number",
       "default": 5
     },
+    "numberWithFloatDefault": {
+      "type": "number",
+      "default": 7.0
+    },
     "numberEnum": {
       "type": "number",
       "enum": [
@@ -31,6 +35,14 @@
       "$ref": "#/$defs/numberWithDefault",
       "type": "integer",
       "default": 5
+    },
+    "definitionDefaulted": {
+      "$ref": "#/$defs/numberWithDefault",
+      "type": "integer"
+    },
+    "definitionFloatDefaulted": {
+      "$ref": "#/$defs/numberWithFloatDefault",
+      "type": "integer"
     },
     "enumerated": {
       "$ref": "#/$defs/numberEnum",

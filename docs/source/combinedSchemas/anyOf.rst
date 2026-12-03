@@ -78,7 +78,9 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Any
     A branch which declares no ``type`` inherits the ``type`` of its schema (a schema root always has
     ``"type": "object"`` applied to it). An ``enum`` or ``const`` of the branch which lists no value of the
     inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied. Another branch
-    can still match, so the generation proceeds and the generator emits a warning for the dead branch.
+    can still match, so the generation proceeds and the generator emits a warning for the dead branch. When every
+    branch is dead - through its values or its type - no value can be valid and the schema is rejected with a
+    ``SchemaException``.
     This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. hint::

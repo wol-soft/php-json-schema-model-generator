@@ -31,7 +31,8 @@ class ConstModifier implements ModifierInterface
         // whose type check admits a single numeric type the literal is converted to it, so `{"type": "number",
         // "const": 5}` compares (and is typed) as the float 5.0 its cast value is. Typing it by the int literal was
         // rejected: the cast value 5.0 never matched the int, so the property rejected every value.
-        [$comparedConst] = NumericLiteral::prepareLiterals($property, [$json['const']]);
+        NumericLiteral::registerNormalization($property, [$json['const']]);
+        [$comparedConst] = NumericLiteral::comparedLiterals($property, [$json['const']]);
 
         $property->setType(
             new PropertyType(TypeConverter::gettypeToInternal(gettype($comparedConst))),

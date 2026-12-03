@@ -50,14 +50,20 @@ class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInte
     }
 
     /**
-     * A copy of this check for the same property and JSON pointer which accepts $types instead
+     * A copy of this check for the same property, JSON pointer and keyword schema which accepts $types instead
      *
      * @param string[] $types
      */
     public function withTypes(array $types): self
     {
-        return (new self($types, $this->property, $this->allowImplicitNull, $this->treatObjectAsUninstantiatedShape))
+        $copy = (new self($types, $this->property, $this->allowImplicitNull, $this->treatObjectAsUninstantiatedShape))
             ->withJsonPointer($this->jsonPointer);
+
+        if ($this->getKeywordSchema() !== null) {
+            $copy->setKeywordSchema($this->getKeywordSchema());
+        }
+
+        return $copy;
     }
 
     /**

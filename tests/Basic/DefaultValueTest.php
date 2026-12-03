@@ -92,6 +92,10 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
             'int negative value' => ['"integer"', -10, -10],
             'int zero' => ['"integer"', 0, 0],
             'int positive value' => ['"integer"', 10, 10],
+            // JSON Schema compares numbers by their value: an integral float is the integer of the same value
+            'int integral float value' => ['"integer"', '5.0', 5],
+            // -2^63, the lowest int, is the lowest integral float with an int counterpart
+            'int lowest integral float value' => ['"integer"', '-9223372036854775808.0', PHP_INT_MIN],
             'float negative value' => ['"number"', -10.5, -10.5],
             'float negative int value' => ['"number"', -10, -10.],
             'float zero' => ['"number"', 0., 0.],
@@ -144,6 +148,20 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
     {
         return [
             'int property float default' => ['"integer"', 10.5, '10.5', "'integer'"],
+            // Integral floats beyond the int range have no int counterpart. Casting them was rejected: PHP wraps them
+            // around, so 2^63 became the default PHP_INT_MIN.
+            'int property integral float default 2^63' => [
+                '"integer"',
+                '9223372036854775808.0',
+                '9.223372036854776e+18',
+                "'integer'",
+            ],
+            'int property integral float default below -2^63' => [
+                '"integer"',
+                '-9223372036854777856.0',
+                '-9.223372036854778e+18',
+                "'integer'",
+            ],
             'int property numeric string default' => ['"integer"', '"123"', '"123"', "'integer'"],
             'int property string default' => ['"integer"', '"Hello"', '"Hello"', "'integer'"],
             'int property bool default' => ['"integer"', 'false', 'false', "'integer'"],

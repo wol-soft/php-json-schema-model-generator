@@ -20,8 +20,8 @@ class DefaultValueTest extends TestCase
         $this->assertFalse($defaultValue->isNull());
         $this->assertSame(['a' => 'b', 'c' => 5.0], $defaultValue->getValue());
         $this->assertSame("['a' => 'b', 'c' => 5.0]", $defaultValue->getCode());
-        // Formatted like every other value of a message, while the code keeps the float the class assigns
-        $this->assertSame('{"a":"b","c":5}', $defaultValue->format());
+        // Formatted like every other value of a message, keeping the fractional part of the float like the code
+        $this->assertSame('{"a":"b","c":5.0}', $defaultValue->format());
 
         $this->assertSame("'text'", DefaultValue::fromValue('text')->getCode());
         $this->assertSame('"text"', DefaultValue::fromValue('text')->format());

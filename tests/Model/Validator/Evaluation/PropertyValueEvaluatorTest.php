@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\Generic\InvalidConstException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\Evaluation\PropertyValueEvaluator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
@@ -75,6 +76,22 @@ class PropertyValueEvaluatorTest extends TestCase
                 (new PropertyValueEvaluator())->evaluate($property, 1)->getViolation(),
             );
         }
+    }
+
+    /**
+     * A composition built by a factory the evaluator doesn't know (e.g. one of a custom draft) is undecided: combining
+     * its branches like a oneOf was rejected, a value matching one branch was valid although the keyword of the custom
+     * factory may combine the branches differently.
+     */
+    public function testCompositionOfAnUnknownFactoryLeavesTheValueUndecided(): void
+    {
+        $property = $this->createProperty([]);
+        $composition = $this->createStub(AbstractComposedPropertyValidator::class);
+        $composition->method('getCompositionProcessor')->willReturn('Custom\\CompositionValidatorFactory');
+        $composition->method('getComposedProperties')->willReturn([$this->createProperty([])]);
+        $property->addValidator($composition);
+
+        $this->assertTrue((new PropertyValueEvaluator())->evaluate($property, 1)->isUndecided());
     }
 
     private function createProperty(array $json): Property

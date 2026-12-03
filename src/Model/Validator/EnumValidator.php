@@ -13,7 +13,7 @@ class EnumValidator extends PropertyValidator
     /**
      * @param array $allowedValues  the values as the schema states them, listed by the exception
      * @param array $comparedValues the values the check compares strictly against: $allowedValues with their numbers
-     *                              converted to the type of the value (see NumericLiteral::prepareLiterals())
+     *                              converted to the type of the value (see NumericLiteral::comparedLiterals())
      * @param bool $implicitNullAdded whether the generator appended null to $allowedValues for an optional property
      *                                with implicit null
      */

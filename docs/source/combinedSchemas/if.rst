@@ -230,7 +230,9 @@ While the branch is active the declared type is still enforced. A property which
     root always has ``"type": "object"`` applied to it). An ``enum`` or ``const`` of such a schema which lists no
     value of the inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied: an
     ``if`` which can't match always selects the ``else`` schema, a ``then`` or ``else`` which can't be satisfied
-    rejects every value it is applied to. The generator emits a warning at generation time.
+    rejects every value it is applied to. The generator emits a warning at generation time. When both the ``then``
+    and the ``else`` schema can't be satisfied - through their values or their type - every value fails and the
+    schema is rejected with a ``SchemaException``.
     This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. note::

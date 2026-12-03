@@ -35,11 +35,19 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     private const string BRANCH_WARNING = "Composition branch at '{pointer}' of property '{property}' in file {file}"
         . ' can never be satisfied: {reason}';
 
+    private const string NESTED_PROPERTY_WARNING = "Property '{property}' at '{pointer}' below the composition branch"
+        . " at '{branch}' in file {file} can never be valid: {reason}";
+
+    private const string NULL_DEFAULT_WARNING = "Null default of optional property '{property}' in file {file}"
+        . ' violates {violation}: it is ignored, the property is null whenever it is not provided';
+
+    private const string NESTED_DEFAULT_WARNING = "Invalid default value {value} for property '{property}' at"
+        . " '{pointer}' below the composition branch at '{branch}' in file {file}: it violates {violation}";
+
     #[DataProvider('unacceptableValueDataProvider')]
     public function testValueWhichCanNeverBeAcceptedIsRejected(
         string $propertySchema,
         string $expectedMessage,
-        bool $implicitNull = true,
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
@@ -51,7 +59,6 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             'PropertyTemplate.json',
             [$propertySchema],
             escape: false,
-            implicitNull: $implicitNull,
         );
     }
 
@@ -140,37 +147,124 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 '{"enum": [10, "11"], "default": 11}',
                 sprintf($defaultViolation, '11', "'enum' [10,\"11\"]"),
             ],
-            // An explicit null default is a value like any other: without implicit null the optional property
-            // rejects null. Treating a null default as "no default" was rejected: it skipped exactly these checks.
-            'null default of a typed enum' => [
-                '{"type": "string", "enum": ["a", "b"], "default": null}',
-                sprintf($defaultViolation, 'null', "'type' 'string'"),
-                false,
-            ],
-            'null default of an untyped enum' => [
-                '{"enum": ["a", "b"], "default": null}',
-                sprintf($defaultViolation, 'null', "'enum' [\"a\",\"b\"]"),
-                false,
-            ],
-            'null default of a string' => [
-                '{"type": "string", "minLength": 2, "default": null}',
-                sprintf($defaultViolation, 'null', "'type' 'string'"),
-                false,
-            ],
             // Every allOf branch has to hold, so a branch which can't be satisfied fails the property.
             'const in an allOf branch' => [
                 '{"type": "string", "allOf": [{"const": "a", "minLength": 2}]}',
                 "Composition branch at '/properties/property/allOf/0' of property 'property' in file {file} can"
                     . " never be satisfied: its const \"a\" violates 'minLength' 2",
             ],
-            // Only the composition directly enclosing a schema absorbs its failure: a property of an object inside an
-            // anyOf branch fails the generation like a top-level property, although the branch still matches every
-            // object without the property. Warning instead was rejected: an impossible property is almost always an
-            // authoring error, and the branch would silently be narrowed to the objects omitting it.
-            'const on a property of an object inside an anyOf branch' => [
-                '{"anyOf": [{"type": "object", "properties": {"kind": {"type": "string", "const": 5}}},'
-                    . ' {"type": "string"}]}',
-                "Property 'kind' in file {file} can never be valid: its const 5 violates 'type' 'string'",
+            // Every anyOf / oneOf branch is dead, so no value can be valid, like when every branch type is disjoint
+            // from the declared type. Reporting a warning per branch only was rejected: the class rejected every value.
+            'every anyOf branch dead through its const' => [
+                '{"type": "string", "anyOf": [{"const": 1}, {"const": 2}]}',
+                "Property 'property' in file {file} can never be valid: no anyOf branch can be satisfied: #1 (its const"
+                    . " 1 violates 'type' 'string'), #2 (its const 2 violates 'type' 'string')",
+            ],
+            'every oneOf branch dead through its enum' => [
+                '{"type": "string", "oneOf": [{"enum": [1, 2]}, {"minLength": 2, "enum": ["a"]}]}',
+                "Property 'property' in file {file} can never be valid: no oneOf branch can be satisfied: #1 (every"
+                    . " enum value violates the schema of the property: 1 ('type' 'string'), 2 ('type' 'string')), #2"
+                    . " (every enum value violates the schema of the property: \"a\" ('minLength' 2))",
+            ],
+            // A branch dead through its type counts like a branch dead through its value.
+            'every oneOf branch dead through its type or its const' => [
+                '{"type": "string", "oneOf": [{"type": "integer"}, {"const": 2}]}',
+                "Property 'property' in file {file} can never be valid: no oneOf branch can be satisfied: #1 (its type"
+                    . " 'integer' does not overlap the declared type 'string'), #2 (its const 2 violates 'type'"
+                    . " 'string')",
+            ],
+            'then and else dead through their const' => [
+                '{"type": "string", "if": {"minLength": 2}, "then": {"const": 1}, "else": {"const": 2}}',
+                "Property 'property' in file {file} can never be valid: neither the then nor the else branch can be"
+                    . " satisfied: then (its const 1 violates 'type' 'string'), else (its const 2 violates 'type'"
+                    . " 'string')",
+            ],
+        ];
+    }
+
+    /**
+     * A required property is always provided, so its null default contradicts the schema like any other invalid
+     * default, also with implicit null, which doesn't apply to a required property.
+     */
+    #[DataProvider('requiredNullDefaultDataProvider')]
+    public function testNullDefaultOfARequiredPropertyRejectingNullIsRejected(
+        string $propertySchema,
+        string $violation,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Invalid default value null for property 'property' in file \\S+\\.json: it violates "
+                . preg_quote($violation, '/') . ' at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFileTemplate('RequiredPropertyTemplate.json', [$propertySchema], escape: false);
+    }
+
+    public static function requiredNullDefaultDataProvider(): array
+    {
+        return [
+            'null default of a typed enum' => [
+                '{"type": "string", "enum": ["a", "b"], "default": null}',
+                "'type' 'string'",
+            ],
+            'null default of a string' => ['{"type": "string", "minLength": 2, "default": null}', "'type' 'string'"],
+        ];
+    }
+
+    /**
+     * Without implicit null an optional property rejects null, so its null default violates the schema. The generated
+     * class doesn't assign a null default, a property which isn't provided is null anyway, so the default changes
+     * nothing and is reported with a warning. Failing the generation was rejected: a null default is the common way to
+     * document "no value", and the class behaves exactly like the schema without it. Treating a null default as "no
+     * default" (not reporting it) was rejected as well: the schema states a value the property rejects.
+     */
+    #[DataProvider('nullDefaultRejectingNullDataProvider')]
+    public function testNullDefaultOfAnOptionalPropertyRejectingNullIsReportedWithAWarning(
+        string $propertySchema,
+        string $violation,
+        string $template = 'PropertyTemplate.json',
+        string $definitionSchema = '',
+    ): void {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFileTemplate(
+            $template,
+            array_values(array_filter([$definitionSchema, $propertySchema])),
+            (new GeneratorConfiguration())->setLogger($recordingLogger),
+            escape: false,
+            implicitNull: false,
+        );
+
+        $this->assertSame(
+            [['property', $violation]],
+            $this->collectWarnings($recordingLogger, self::NULL_DEFAULT_WARNING, ['property', 'violation']),
+        );
+        $this->assertNull((new $className([]))->getProperty());
+    }
+
+    public static function nullDefaultRejectingNullDataProvider(): array
+    {
+        return [
+            'null default of a typed enum' => [
+                '{"type": "string", "enum": ["a", "b"], "default": null}',
+                "'type' 'string'",
+            ],
+            'null default of an untyped enum' => [
+                '{"enum": ["a", "b"], "default": null}',
+                "'enum' [\"a\",\"b\"]",
+            ],
+            'null default of a string' => [
+                '{"type": "string", "minLength": 2, "default": null}',
+                "'type' 'string'",
+            ],
+            // A null default isn't rendered, so it is carried by the property like every other default: the property
+            // of a reference with sibling keywords (Draft 2019-09 on) is built from the siblings, which don't declare
+            // it, and the null default of the definition is reported for the referencing property.
+            'null default of a referenced definition' => [
+                '{"$ref": "#/$defs/definition", "minLength": 1}',
+                "'type' 'string'",
+                'ReferenceTemplate.json',
+                '{"type": "string", "default": null}',
             ],
         ];
     }
@@ -264,7 +358,6 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $definitionSchema,
         string $propertySchema,
         string $expectedMessage,
-        bool $implicitNull = true,
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
@@ -276,7 +369,6 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             'ReferenceTemplate.json',
             [$definitionSchema, $propertySchema],
             escape: false,
-            implicitNull: $implicitNull,
         );
     }
 
@@ -304,14 +396,6 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 '{"$ref": "#/$defs/definition", "default": "a"}',
                 "Invalid default value \"a\" for property 'property' in file {file}: it violates 'minLength' 2",
             ],
-            // A null default isn't rendered, so it is carried by the property like every other default: the
-            // property of a reference with sibling keywords is built from the siblings, which don't declare it.
-            'null default of the definition violating its type' => [
-                '{"type": "string", "default": null}',
-                '{"$ref": "#/$defs/definition", "minLength": 1}',
-                "Invalid default value null for property 'property' in file {file}: it violates 'type' 'string'",
-                false,
-            ],
         ];
     }
 
@@ -329,7 +413,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
      * - firstSharedEnum / secondSharedEnum: a definition referenced twice is reported once.
      * - filteredDefault: like filteredEnum, the default is only checked up to the filter, so it is accepted.
      * - optionalNullDefault: the null default of an optional property is acceptable with implicit null (without
-     *   implicit null it is rejected, see unacceptableValueDataProvider).
+     *   implicit null it is reported, see testNullDefaultOfAnOptionalPropertyRejectingNullIsReportedWithAWarning).
      * - oneOfNullDefault, oneOfEnumWithNull, conditionalNullDefault: the anyOf / oneOf / if of an optional property
      *   with implicit null is skipped for null, so a null default or enum value is acceptable. Evaluating null through
      *   the branches was rejected: both oneOf branches accept the implicit null, so null "matched 2 branches", and the
@@ -407,6 +491,101 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             [['null', 'property', "'type' 'string'"]],
             $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
         );
+    }
+
+    /**
+     * A schema below a branch of an anyOf, oneOf, not, if, then or else only makes that branch dead, also when it is a
+     * property of an object (or the items of an array) inside the branch: the other branches still accept the value,
+     * so it is reported with a warning naming the branch. Failing the generation was rejected: the property of a oneOf
+     * variant (kind) was reported as "can never be valid", although the other variant accepts it.
+     *
+     * - objectInAnyOf / itemsInOneOf / root oneOf: a const, an enum of a property of the branch.
+     * - defaultInAnyOf: an invalid default of a property of the branch.
+     * - deadAnyOfInAnyOfBranch: an anyOf whose branches are all dead is reported for the branch enclosing it.
+     */
+    public function testValuesBelowANonAllOfBranchAreReportedWithAWarning(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'ValuesBelowCompositionBranches.json',
+            (new GeneratorConfiguration())->setLogger($recordingLogger),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            [
+                [
+                    'kind',
+                    '/properties/objectInAnyOf/anyOf/0/properties/kind',
+                    '/properties/objectInAnyOf/anyOf/0',
+                    "its const 5 violates 'type' 'string'",
+                ],
+                [
+                    'itemsInOneOf',
+                    '/properties/itemsInOneOf/oneOf/0/items',
+                    '/properties/itemsInOneOf/oneOf/0',
+                    "every enum value violates the schema of the property: \"a\" ('type' 'integer'), \"b\" ('type'"
+                        . " 'integer')",
+                ],
+                ['kind', '/oneOf/0/properties/kind', '/oneOf/0', "its const 1 violates 'type' 'string'"],
+            ],
+            $this->collectWarnings(
+                $recordingLogger,
+                self::NESTED_PROPERTY_WARNING,
+                ['property', 'pointer', 'branch', 'reason'],
+            ),
+        );
+
+        $this->assertSame(
+            [
+                [
+                    '0',
+                    'size',
+                    '/properties/defaultInAnyOf/anyOf/0/properties/size',
+                    '/properties/defaultInAnyOf/anyOf/0',
+                    "'minimum' 1",
+                ],
+            ],
+            $this->collectWarnings(
+                $recordingLogger,
+                self::NESTED_DEFAULT_WARNING,
+                ['value', 'property', 'pointer', 'branch', 'violation'],
+            ),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            [
+                [
+                    '/properties/deadAnyOfInAnyOfBranch/anyOf/0/anyOf/0',
+                    'deadAnyOfInAnyOfBranch',
+                    "its const 1 violates 'type' 'string'",
+                ],
+                [
+                    '/properties/deadAnyOfInAnyOfBranch/anyOf/0/anyOf/1',
+                    'deadAnyOfInAnyOfBranch',
+                    "its const 2 violates 'type' 'string'",
+                ],
+                [
+                    '/properties/deadAnyOfInAnyOfBranch/anyOf/0',
+                    'deadAnyOfInAnyOfBranch',
+                    "no anyOf branch can be satisfied: #1 (its const 1 violates 'type' 'string'), #2 (its const 2"
+                        . " violates 'type' 'string')",
+                ],
+            ],
+            $this->collectWarnings($recordingLogger, self::BRANCH_WARNING, ['pointer', 'property', 'reason']),
+        );
+
+        // The other branches still accept their values.
+        $object = new $className([
+            'kind' => 'b',
+            'objectInAnyOf' => 'text',
+            'itemsInOneOf' => 'text',
+            'defaultInAnyOf' => 'text',
+            'deadAnyOfInAnyOfBranch' => 5,
+        ]);
+        $this->assertSame('b', $object->getKind());
+        $this->assertSame('text', $object->getObjectInAnyOf());
+        $this->assertSame(5, $object->getDeadAnyOfInAnyOfBranch());
     }
 
     /**

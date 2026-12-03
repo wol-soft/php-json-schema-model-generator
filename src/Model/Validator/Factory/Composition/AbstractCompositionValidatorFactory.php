@@ -15,10 +15,13 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeConflictChecker;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ClearTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\CompositionTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Filter\CompositionCompatibilityChecker;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\BranchNameResolver;
@@ -34,6 +37,28 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      * treat a schema containing only e.g. {"const": "foo"} as vacuous.
      */
     private const array MODIFIER_ONLY_VALIDATION_KEYWORDS = ['type', 'const'];
+
+    /**
+     * Derives the type of $property from its allOf / anyOf / oneOf branches once every branch is resolved. The order is
+     * fixed: the type conflicts are checked against the type the property declares before the transfer replaces it,
+     * and a number is retyped once the transfer narrowed it to int or int | float (the retyping reads the narrowed
+     * type).
+     *
+     * @param CompositionPropertyDecorator[] $compositionProperties
+     *
+     * @throws SchemaException when the branch types make the schema unsatisfiable
+     */
+    protected function resolveBranchTypes(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        array $compositionProperties,
+    ): void {
+        (new BranchTypeConflictChecker($schemaProcessor->getGeneratorConfiguration()))
+            ->assertSatisfiable($property, $compositionProperties, $this->key);
+        (new CompositionTypeTransfer())->transfer($property, $compositionProperties, $this->key === 'allOf');
+        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($property, $compositionProperties);
+    }
 
     /**
      * The name handed to the property factory for the branches of a composition. The class name

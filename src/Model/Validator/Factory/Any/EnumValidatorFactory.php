@@ -85,11 +85,13 @@ class EnumValidatorFactory extends AbstractValidatorFactory
             $allowedValues[] = null;
         }
 
+        NumericLiteral::registerNormalization($property, $allowedValues);
+
         $property->addValidator(
             (new EnumValidator(
                 $property,
                 $allowedValues,
-                NumericLiteral::prepareLiterals($property, $allowedValues),
+                NumericLiteral::comparedLiterals($property, $allowedValues),
                 $implicitNullAdded,
             ))->withJsonPointer($propertySchema->getPointer() . '/enum'),
             3,

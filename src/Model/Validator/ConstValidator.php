@@ -13,7 +13,7 @@ class ConstValidator extends PropertyValidator
     /**
      * @param mixed $const         the const as the schema states it, named by the exception
      * @param mixed $comparedConst the value the check compares strictly against: $const with a number converted to the
-     *                             type of the value (see NumericLiteral::prepareLiterals())
+     *                             type of the value (see NumericLiteral::comparedLiterals())
      */
     public function __construct(
         PropertyInterface $property,

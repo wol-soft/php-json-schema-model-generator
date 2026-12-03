@@ -351,9 +351,15 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $logger = new RecordingLogger();
 
+        // The second branch keeps the composition satisfiable: with every branch dead the property can never be
+        // valid, which fails the generation (see LiteralValueValidationTest).
         $this->generateClassFromFileTemplate(
             'ListCompositionBranchUnderTypedProperty.json',
-            [json_encode($inheritedType), $compositionKeyword, json_encode(['enum' => [1, 2]])],
+            [
+                json_encode($inheritedType),
+                $compositionKeyword,
+                json_encode(['enum' => [1, 2]]) . ', ' . json_encode(['minLength' => 1]),
+            ],
             (new GeneratorConfiguration())->setLogger($logger),
             escape: false,
         );

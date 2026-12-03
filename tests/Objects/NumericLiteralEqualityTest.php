@@ -136,23 +136,24 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(5, $object->getNarrowedWithFloatDefault());
         $this->assertSame(5.0, $object->getIntOrFloatWithFloatDefault());
 
-        // property => [input, expected message]
+        // property => [input, expected message]. The provided value is named as the class holds it: a number casts the
+        // int 2 to the float 2.0, which the message tells from the int by its fractional part.
         $rejectedValues = [
-            'numberIntsAndFloats' => [2, "Value for 'numberIntsAndFloats' must be one of [1,2.5], got 2"],
-            'untypedIntsAndFloats' => [2.0, "Value for 'untypedIntsAndFloats' must be one of [1,2.5], got 2"],
+            'numberIntsAndFloats' => [2, "Value for 'numberIntsAndFloats' must be one of [1,2.5], got 2.0"],
+            'untypedIntsAndFloats' => [2.0, "Value for 'untypedIntsAndFloats' must be one of [1,2.5], got 2.0"],
             'numberRetypedIntegralFloatAndFloat' => [
                 2,
-                "Value for 'numberRetypedIntegralFloatAndFloat' must be one of [1,2.5], got 2",
+                "Value for 'numberRetypedIntegralFloatAndFloat' must be one of [1.0,2.5], got 2",
             ],
             // 2^53 + 1 has no float counterpart: the float 2^53 merely compares loosely equal to it. Replacing the
             // float with the int literal was rejected, it stored a different number than the one provided.
             'untypedBeyondFloatPrecisionEnum' => [
                 9007199254740992.0,
                 "Value for 'untypedBeyondFloatPrecisionEnum' must be one of [9007199254740993,\"a\"], got"
-                    . ' 9007199254740992',
+                    . ' 9007199254740992.0',
             ],
-            'numberConstInt' => [6, "Value for 'numberConstInt' must be 5, got 6"],
-            'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6"],
+            'numberConstInt' => [6, "Value for 'numberConstInt' must be 5, got 6.0"],
+            'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6.0"],
         ];
 
         foreach ($rejectedValues as $propertyName => [$input, $expectedMessage]) {
