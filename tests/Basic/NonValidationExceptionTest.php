@@ -192,7 +192,7 @@ class NonValidationExceptionTest extends AbstractPHPModelGeneratorTestCase
     }
 
     #[DataProvider('validationMethodDataProvider')]
-    public function testExceptionsOfSchemaHooksInsideNestedObjectsLeaveTheModelUnchanged(
+    public function testExceptionsOfSchemaHooksInsideNestedObjectsAreOnlyEvaluatedIfTheyAreValidationErrors(
         GeneratorConfiguration $configuration,
     ): void {
         $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
@@ -205,6 +205,14 @@ class NonValidationExceptionTest extends AbstractPHPModelGeneratorTestCase
                             return <<<'CODE'
                                 if (($rawModelDataInput['name'] ?? null) === 'rejected') {
                                     throw new \DomainException('Rejected by the hook');
+                                }
+
+                                if (($rawModelDataInput['name'] ?? null) === 'invalid') {
+                                    throw new \PHPModelGenerator\Exception\Object\RequiredValueException(
+                                        null,
+                                        'nickname',
+                                        '#/properties/nickname',
+                                    );
                                 }
                                 CODE;
                         }
@@ -229,6 +237,40 @@ class NonValidationExceptionTest extends AbstractPHPModelGeneratorTestCase
                     'object property' => ['person' => $rejected],
                     'array item' => ['people' => [$rejected]],
                     'oneOf branch' => ['choice' => $rejected],
+                ],
+            ),
+        );
+
+        // A validation error thrown by the hook is a validation result: it is evaluated like the errors of the nested
+        // object, also if the nested object collects its errors into a registry
+        $invalid = ['name' => 'invalid'];
+
+        $this->assertSame(
+            [
+                'object property' => <<<'MSG'
+                    NestedObjectException: Invalid nested object for property 'person':
+                      - Missing required value for 'nickname'
+                    MSG,
+                'array item' => <<<'MSG'
+                    InvalidItemException: Invalid items in array 'people':
+                      - invalid item #0
+                        * Missing required value for 'nickname'
+                    MSG,
+                'oneOf branch' => <<<'MSG'
+                    OneOfException: Invalid value for 'choice' declined by composition constraint
+                      Requires to match one composition element but matched 0 elements
+                      - Composition element #1: Failed
+                        * Missing required value for 'nickname'
+                      - Composition element #2: Failed
+                        * Invalid type for 'choice': requires 'int', got 'object'
+                    MSG,
+            ],
+            $this->describeExceptions(
+                $className,
+                [
+                    'object property' => ['person' => $invalid],
+                    'array item' => ['people' => [$invalid]],
+                    'oneOf branch' => ['choice' => $invalid],
                 ],
             ),
         );
