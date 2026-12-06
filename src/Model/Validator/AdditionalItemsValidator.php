@@ -14,4 +14,14 @@ class AdditionalItemsValidator extends AdditionalPropertiesValidator
     protected const ADDITIONAL_PROPERTIES_KEY = 'additionalItems';
 
     protected const EXCEPTION_CLASS = InvalidAdditionalTupleItemsException::class;
+
+    /**
+     * The additional properties of an object are taken from the model data, which is always an array. The value of an
+     * array property may be anything (null for an optional property with implicit null, any other type when errors are
+     * collected after a failed type check): only an array has items to validate.
+     */
+    public function getCheck(): string
+    {
+        return 'is_array($value) && ' . parent::getCheck();
+    }
 }
