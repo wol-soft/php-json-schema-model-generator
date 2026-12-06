@@ -6,7 +6,12 @@
             {{ viewHelper.validationError(nestedValidator) }}
         {% else %}
             {% if generatorConfiguration.collectErrors() %}
-                foreach ($instantiationException->getErrors() as $nestedValidationError) {
+                {# A schema hook of the nested object may throw a single validation error instead of the registry #}
+                $nestedValidationErrors = $instantiationException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
+                    ? $instantiationException->getErrors()
+                    : [$instantiationException];
+
+                foreach ($nestedValidationErrors as $nestedValidationError) {
                     $this->_errorRegistry->addError($nestedValidationError);
                 }
             {% else %}
