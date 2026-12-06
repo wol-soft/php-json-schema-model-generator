@@ -1,7 +1,7 @@
 (function ($value) {
     try {
         return (is_array($value) && (!array_is_list($value) || $value === [])) ? new {{ className }}($value) : $value;
-    } catch (\Exception $instantiationException) {
+    } catch ({{ viewHelper.validationResultExceptions() }} $instantiationException) {
         {% if nestedProperty %}
             {{ viewHelper.validationError(nestedValidator) }}
         {% else %}

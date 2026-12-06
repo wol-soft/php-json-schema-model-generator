@@ -37,7 +37,7 @@
             {% if collectAdditionalProperties %}
                 $this->_additionalProperties[$propertyKey] = $value;
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid additional properties
             isset($invalidProperties[$propertyKey])
                 ? $invalidProperties[$propertyKey][] = $exception
