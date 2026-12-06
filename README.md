@@ -44,7 +44,7 @@ To avoid adding all dependencies of the php-json-schema-model-generator to your 
 
 Check out the [docs](https://php-json-schema-model-generator.readthedocs.io/en/latest/) for more details.
 
-The base object for generating models is the *ModelGenerator*. After you have created a Generator you can use the object to generate your model classes without any further configuration:
+The base object for generating models is the *ModelGenerator*. After you have created a ModelGenerator you can use the object to generate your model classes without any further configuration:
 
 ```php
 (new ModelGenerator())
@@ -56,10 +56,11 @@ Provider | Description
 --- | ---
 RecursiveDirectoryProvider | Fetches all *.json files from the given source directory. Each file must contain a JSON Schema object definition on the top level
 OpenAPIv3Provider | Fetches all objects defined in the `#/components/schemas section` of an Open API v3 spec file
+SingleFileProvider | Provides exactly one JSON Schema file. The file must contain a JSON Schema object definition on the top level
 
 The second parameter must point to an existing and empty directory (you may use the `generateModelDirectory` helper method to create your destination directory). This directory will contain the generated PHP classes after the generator is finished.
 
-As an optional parameter you can set up a *GeneratorConfiguration* object (check out the docs for all available options) to configure your Generator and/or use the method *generateModelDirectory* to generate your model directory (will generate the directory if it doesn't exist; if it exists, all contained files and folders will be removed for a clean generation process):
+As an optional parameter you can set up a *GeneratorConfiguration* object (check out the docs for all available options) to configure your ModelGenerator and/or use the method *generateModelDirectory* to generate your model directory (will generate the directory if it doesn't exist; if it exists, all contained files and folders will be removed for a clean generation process):
 
 ```php
 $generator = new ModelGenerator(
@@ -82,7 +83,7 @@ The directory `./tests/manual` contains some easy examples which show the usage.
 Let's have a look into an easy example. We create a simple model for a person with a name and an optional age. Our resulting JSON-Schema:
 ```json
 {
-  "$id": "Person",
+  "title": "Person",
   "type": "object",
   "properties": {
     "name": {
@@ -102,7 +103,7 @@ Let's have a look into an easy example. We create a simple model for a person wi
 After generating a class with this JSON-Schema our class with the name `Person` will provide the following interface:
 ```php
 // the constructor takes an array with data which is validated and applied to the model
-public function __construct(array $modelData);
+public function __construct(array $rawModelDataInput = []);
 
 // meta()->rawInput() always delivers the raw input which was provided on instantiation
 public function meta(): Meta;
@@ -112,22 +113,24 @@ public function getName(): string;
 public function getAge(): ?int;
 
 // setters to change the values of the model after instantiation (only generated if immutability is disabled)
-public function setName(string $name): Person;
-public function setAge(?int $age): Person;
+public function setName(string $name): static;
+public function setAge(?int $age): static;
 ```
 
 Now let's have a look at the behaviour of the generated model:
 ```php
 // Throws an exception as the required name isn't provided.
-// Exception: 'Missing required value for name'
+// With error collection enabled (the default) every failing validation of the missing value is reported:
+// Exception: "Missing required value for 'name'
+//             Invalid type for 'name': requires 'string', got 'NULL'"
 $person = new Person([]);
 
 // Throws an exception as the name provides an invalid value.
-// Exception: 'Invalid type for name. Requires string, got int'
+// Exception: "Invalid type for 'name': requires 'string', got 'integer'"
 $person = new Person(['name' => 12]);
 
 // Throws an exception as the age contains an invalid value due to the minimum definition.
-// Exception: 'Value for age must not be smaller than 0'
+// Exception: "Value for 'age' must not be smaller than 0"
 $person = new Person(['name' => 'Albert', 'age' => -1]);
 
 // A valid example as the age isn't required
@@ -137,29 +140,29 @@ $person->getAge(); // returns NULL
 $person->meta()->rawInput(); // returns ['name' => 'Albert']
 
 // If setters are generated the setters also perform validations.
-// Exception: 'Value for age must not be smaller than 0'
+// Exception: "Value for 'age' must not be smaller than 0"
 $person->setAge(-10);
 ```
 
 More complex exception messages eg. from a [allOf](https://json-schema.org/understanding-json-schema/reference/combining.html#allof) composition may look like:
 ```
-Invalid value for Animal declined by composition constraint.
-  Requires to match 3 composition elements but matched 1 element.
+Invalid value for 'Animal' declined by composition constraint
+  Requires to match all composition elements but matched 1 element
   - Composition element #1: Failed
-    * Value for age must not be smaller than 0
+    * Value for 'age' must not be smaller than 0
   - Composition element #2: Valid
   - Composition element #3: Failed
-    * Value for legs must not be smaller than 2
-    * Value for legs must be a multiple of 2
+    * Value for 'legs' must not be smaller than 2
+    * Value for 'legs' must be a multiple of 2
 ```
 
 ## How the heck does this work? ##
 
-The class generation process basically splits up into three to four steps:
+The class generation process splits up into four steps:
 
-- Scan the given source directory to find all *.json files which should be processed.
-- Loop over all schemas which should be generated. This is the main step of the class generation. Now each schema is parsed and a Schema model class which holds the properties for the generated model is populated. All validation rules defined in the JSON-Schema are translated into plain PHP code. After the model is finished a RenderJob is generated and added to the RenderQueue. If a JSON-Schema contains nested objects or references multiple RenderJobs may be added to the RenderQueue for a given schema file.
-- If post processors are defined for the generation process the post processors will be applied.
+- The schema provider (e.g. the `RecursiveDirectoryProvider`) yields all JSON-Schema files which should be processed.
+- Loop over all schemas which should be generated. This is the main step of the class generation. Now each schema is parsed and a Schema model class which holds the properties for the generated model is populated. The draft selected for the schema (see the [draft docs](https://php-json-schema-model-generator.readthedocs.io/en/latest/gettingStarted.html#json-schema-draft-version)) decides which keywords are applied. All validation rules defined in the JSON-Schema are translated into plain PHP code. After the model is finished a RenderJob is generated and added to the RenderQueue. If a JSON-Schema contains nested objects or references multiple RenderJobs may be added to the RenderQueue for a given schema file.
+- The post processors are applied to every Schema model: the internal post processors which are always active, followed by the post processors added via `addPostProcessor`.
 - After all schema files have been parsed without an error the RenderQueue will be worked off. All previous added RenderJobs will be executed and the PHP classes will be saved to the filesystem at the given destination directory.
 
 ## Tests ##
