@@ -80,9 +80,6 @@ class GeneratorConfiguration
     /** @var ContentValidatorInterface[] keyed by "mediaType|encoding" (empty string as null sentinel) */
     protected $contentValidators = [];
 
-    /**
-     * GeneratorConfiguration constructor.
-     */
     public function __construct()
     {
         $this->draft = new AutoDetectionDraft();
@@ -371,8 +368,8 @@ class GeneratorConfiguration
 
     /**
      * Resolve the active draft for the given schema (via DraftFactoryInterface::getDraftForSchema
-     * when a factory is configured) and build its immutable Draft registry, caching the result by
-     * draft class so repeated calls for the same draft don't rebuild it. The cache and the branch
+     * when a factory is configured) and build its immutable Draft registry, caching the result per
+     * draft instance so repeated calls for the same draft don't rebuild it. The cache and the branch
      * resolution live in DraftResolver, a private implementation detail not otherwise exposed on
      * this class's public surface.
      */

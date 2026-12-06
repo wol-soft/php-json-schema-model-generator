@@ -124,3 +124,10 @@ If you need to select the draft dynamically per schema file, implement
 
     $configuration = (new GeneratorConfiguration())
         ->setDraft(new MyDraftFactory());
+
+.. hint::
+
+    The generator builds the rules of a draft once per draft instance and reuses them for every schema the
+    instance is returned for. Return the same instance for the same draft (as the factory above does) instead of
+    creating a new instance per call. Different instances of one draft class may define different drafts: each
+    instance gets rules of its own.
