@@ -73,30 +73,29 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    /**
+     * Collecting the errors continues after a missing required value and reports its type as well.
+     */
     #[DataProvider('invalidSchemaDependencyDataProvider')]
     public function testInvalidSchemaDependency(
         GeneratorConfiguration $configuration,
         array $propertyValue,
-        string $message,
+        string $directMessage,
+        string $collectedMessage,
     ): void {
         $className = $this->generateClassFromFile('SchemaDependency.json', $configuration);
 
-        try {
-            new $className($propertyValue);
-            $this->fail('Expected exception for invalid schema dependency');
-        } catch (ErrorRegistryException | InvalidSchemaDependencyException $exception) {
-            // collectErrors(true) appends additional collected errors after the expected message,
-            // matching the substring-style assertion the original expectExceptionMessage() used.
-            $this->assertStringContainsString($message, $exception->getMessage());
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
 
-            // collectErrors(true) wraps the dependency exception in an ErrorRegistryException.
-            $innerException = $exception instanceof ErrorRegistryException
-                ? $exception->getErrors()[0]
-                : $exception;
+        // collectErrors(true) wraps the dependency exception in an ErrorRegistryException.
+        $innerException = $exception instanceof ErrorRegistryException ? $exception->getErrors()[0] : $exception;
 
-            $this->assertInstanceOf(InvalidSchemaDependencyException::class, $innerException);
-            $this->assertSame('/dependencies/credit_card', $innerException->getJsonPointer()->pointer);
-        }
+        $this->assertInstanceOf(InvalidSchemaDependencyException::class, $innerException);
+        $this->assertSame('/dependencies/credit_card', $innerException->getJsonPointer()->pointer);
+        $this->assertSame(
+            $configuration->collectErrors() ? $collectedMessage : $directMessage,
+            $exception->getMessage(),
+        );
     }
 
     public static function invalidSchemaDependencyDataProvider(): array
@@ -110,6 +109,11 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'date_of_birth'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'date_of_birth'
+                      - Invalid type for 'date_of_birth': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'required attribute not provided 2' => [
                     ['credit_card' => 12345, 'billing_address' => '555 Debitors Lane'],
@@ -117,9 +121,18 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'date_of_birth'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'date_of_birth'
+                      - Invalid type for 'date_of_birth': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'invalid data type' => [
                     ['credit_card' => 12345, 'date_of_birth' => false],
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Invalid type for 'date_of_birth': requires 'string', got 'boolean'
+                    ERROR,
                     <<<ERROR
                     Invalid schema which is dependant on 'credit_card':
                       - Invalid type for 'date_of_birth': requires 'string', got 'boolean'
@@ -159,13 +172,21 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
     public function testInvalidSchemaDependencyReference(
         GeneratorConfiguration $configuration,
         array $propertyValue,
-        string $message,
+        string $directMessage,
+        string $collectedMessage,
     ): void {
-        $this->expectValidationError($configuration, $message);
-
         $className = $this->generateClassFromFile('ReferenceSchemaDependency.json', $configuration);
 
-        new $className($propertyValue);
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
+
+        $this->assertInstanceOf(
+            $configuration->collectErrors() ? ErrorRegistryException::class : InvalidSchemaDependencyException::class,
+            $exception,
+        );
+        $this->assertSame(
+            $configuration->collectErrors() ? $collectedMessage : $directMessage,
+            $exception->getMessage(),
+        );
     }
 
     public static function invalidSchemaDependencyReferenceDataProvider(): array
@@ -179,6 +200,11 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'name'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'name'
+                      - Invalid type for 'name': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'required attribute not provided 2' => [
                     ['credit_card' => 12345, 'age' => 42],
@@ -186,9 +212,18 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'name'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'name'
+                      - Invalid type for 'name': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'invalid data type' => [
                     ['credit_card' => 12345, 'name' => false],
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Invalid type for 'name': requires 'string', got 'boolean'
+                    ERROR,
                     <<<ERROR
                     Invalid schema which is dependant on 'credit_card':
                       - Invalid type for 'name': requires 'string', got 'boolean'
@@ -244,12 +279,13 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertCount(1, $wrapperMatches, 'expected exactly one dependency wrapper class');
         $dependencyClass = $wrapperMatches[0];
 
-        $this->expectException(ErrorRegistryException::class);
-        $this->expectExceptionMessage(
-            str_replace('{dependencyClass}', $dependencyClass, $messageTemplate),
-        );
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
 
-        new $className($propertyValue);
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame(
+            str_replace('{dependencyClass}', $dependencyClass, $messageTemplate),
+            $exception->getMessage(),
+        );
     }
 
     public static function invalidSchemaDependencyCompositionDataProvider(): array
@@ -431,12 +467,16 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         }
 
         // The dependency schema is still enforced.
-        $this->expectException(InvalidSchemaDependencyException::class);
-        $this->expectExceptionMessage(
-            "Invalid schema which is dependant on 'credit_card':\n  - Missing required value for 'billing_address'",
-        );
+        $exception = $this->catchException(static fn() => new $className(['credit_card' => 12345]));
 
-        new $className(['credit_card' => 12345]);
+        $this->assertInstanceOf(InvalidSchemaDependencyException::class, $exception);
+        $this->assertSame(
+            <<<ERROR
+            Invalid schema which is dependant on 'credit_card':
+              - Missing required value for 'billing_address'
+            ERROR,
+            $exception->getMessage(),
+        );
     }
 
     /**
@@ -582,15 +622,16 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['credit_card' => 12345, 'billing_address' => 'Main Street']);
         $this->assertSame(12345, $object->getCreditCard());
 
-        $this->expectException(InvalidSchemaDependencyException::class);
-        $this->expectExceptionMessage(
+        $exception = $this->catchException(static fn() => new $className(['credit_card' => 12345]));
+
+        $this->assertInstanceOf(InvalidSchemaDependencyException::class, $exception);
+        $this->assertSame(
             <<<ERROR
             Invalid schema which is dependant on 'credit_card':
               - Missing required value for 'billing_address'
             ERROR,
+            $exception->getMessage(),
         );
-
-        new $className(['credit_card' => 12345]);
     }
 
     public static function nonObjectSchemaDependencyDataProvider(): array
