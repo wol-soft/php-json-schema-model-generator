@@ -135,14 +135,25 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     {
         $className = $this->generateClassFromFile(
             'ArrayPropertyItemAmount.json',
-            (new GeneratorConfiguration())->setCollectErrors(false)->setDefaultArraysToEmptyArray(true),
+            (new GeneratorConfiguration())
+                ->setCollectErrors(false)
+                ->setImmutable(false)
+                ->setDefaultArraysToEmptyArray(true),
             false,
             $implicitNull,
         );
 
         $this->assertSame([], (new $className())->getProperty());
         $this->assertSame([], (new $className(['property' => null]))->getProperty());
-        $this->assertSame([1, 2], (new $className(['property' => [1, 2]]))->getProperty());
+
+        $object = new $className(['property' => [1, 2]]);
+        $this->assertSame([1, 2], $object->getProperty());
+
+        // the setter accepts null with implicit null enabled only: like in the constructor it becomes the empty array
+        if ($implicitNull) {
+            $object->setProperty(null);
+            $this->assertSame([], $object->getProperty());
+        }
 
         // a provided empty array is still validated
         $this->expectException(MinItemsException::class);
@@ -159,12 +170,21 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     {
         $className = $this->generateClassFromFile(
             'ArrayPropertyItemAmountWithDefault.json',
-            (new GeneratorConfiguration())->setCollectErrors(false)->setDefaultArraysToEmptyArray(true),
+            (new GeneratorConfiguration())
+                ->setCollectErrors(false)
+                ->setImmutable(false)
+                ->setDefaultArraysToEmptyArray(true),
         );
 
         $this->assertSame([1, 2], (new $className())->getProperty());
         $this->assertSame([], (new $className(['property' => null]))->getProperty());
-        $this->assertSame([1, 2, 3], (new $className(['property' => [1, 2, 3]]))->getProperty());
+
+        $object = new $className(['property' => [1, 2, 3]]);
+        $this->assertSame([1, 2, 3], $object->getProperty());
+
+        // a null provided to the setter becomes the empty array like a null provided to the constructor
+        $object->setProperty(null);
+        $this->assertSame([], $object->getProperty());
     }
 
     #[DataProvider('defaultArraysToEmptyArrayDataProvider')]

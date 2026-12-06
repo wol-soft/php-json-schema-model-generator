@@ -15,7 +15,6 @@ use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 
 class RenderHelper
 {
@@ -58,13 +57,7 @@ class RenderHelper
      */
     public function getEmptyArrayFallbackCondition(PropertyInterface $property): ?string
     {
-        $convertsToEmptyArray = array_filter(
-            $property->getDecorators(),
-            static fn(PropertyDecoratorInterface $decorator): bool =>
-                $decorator instanceof DefaultArrayToEmptyArrayDecorator,
-        ) !== [];
-
-        if (!$convertsToEmptyArray) {
+        if (!DefaultArrayToEmptyArrayDecorator::isAppliedTo($property)) {
             return null;
         }
 
