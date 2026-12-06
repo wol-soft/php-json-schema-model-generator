@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "person"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Person",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "company"
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Company",
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
