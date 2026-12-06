@@ -8,11 +8,6 @@ use PHPModelGenerator\Exception\Dependency\InvalidPropertyDependencyException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class PropertyDependencyValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PropertyDependencyValidator extends PropertyTemplateValidator implements
     DependencyValidatorInterface,
     ObjectUpdateDependentValidatorInterface

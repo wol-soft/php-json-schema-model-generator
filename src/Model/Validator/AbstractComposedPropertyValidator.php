@@ -296,7 +296,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         foreach ($this->getBranchFilteredKeyMap() as $componentIndex => $componentFilteredKeys) {
             $nestedSchema = $this->composedProperties[$componentIndex]->getNestedSchema();
 
-            foreach (array_keys($componentFilteredKeys) as $propertyName) {
+            // A numeric property name ("1000") is an integer key of the map: the names are cast back.
+            foreach (array_map(strval(...), array_keys($componentFilteredKeys)) as $propertyName) {
                 $scopeProperty = $this->scope?->getProperty($propertyName);
 
                 if ($scopeProperty === null || !FilterValidator::requiresSourceTracking($scopeProperty)) {

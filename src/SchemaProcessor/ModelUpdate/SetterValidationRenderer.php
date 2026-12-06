@@ -183,16 +183,19 @@ class SetterValidationRenderer
         // update), they are applied once the update succeeded (see renderBranchFilteredValueApplication()).
         if ($compositionCalls !== [] && $this->schema->hasMethod('_prepareBranchFilteredValues')) {
             array_unshift($compositionCalls, '$this->_stagedBranchFilteredValues = [];');
+            // array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names
             $compositionCalls[] = sprintf(
                 '$preparedBranchFilteredValues = $this->_prepareBranchFilteredValues(%s, %s);',
                 RenderHelper::varExportArray([$property->getAttribute(true)]),
-                'array_merge($this->_rawModelDataInput, $modelData)',
+                'array_replace($this->_rawModelDataInput, $modelData)',
             );
         }
 
         $dependency = ObjectUpdateDependency::None;
         foreach ($this->schema->getDependencyValidators() as $propertyName => $validators) {
-            if ($propertyName !== $key) {
+            // A numeric property name ("1000") is an integer key of the map: without the cast the dependencies of the
+            // updated property itself are counted as dependencies of another property.
+            if ((string) $propertyName !== $key) {
                 $dependency = $dependency->strongest(ObjectUpdateDependency::ofValidators($validators, $key));
             }
         }
@@ -202,7 +205,7 @@ class SetterValidationRenderer
             $this->dependencyValidation->addMethod($this->schema);
 
             $dependencyCode = sprintf(
-                '$this->_executeDependencyValidators(array_merge($this->_rawModelDataInput, $modelData), [%s]);',
+                '$this->_executeDependencyValidators(array_replace($this->_rawModelDataInput, $modelData), [%s]);',
                 var_export($key, true),
             );
         }

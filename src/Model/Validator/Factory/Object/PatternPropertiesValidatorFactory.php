@@ -32,7 +32,9 @@ class PatternPropertiesValidatorFactory extends AbstractValidatorFactory
         }
 
         foreach ($json[$this->key] as $pattern => $patternSchema) {
-            $escapedPattern = addcslashes((string) $pattern, '/');
+            // a numeric pattern ("1") is an integer key of the decoded JSON
+            $pattern = (string) $pattern;
+            $escapedPattern = addcslashes($pattern, '/');
 
             if (@preg_match("/$escapedPattern/", '') === false) {
                 throw new SchemaException(
@@ -64,7 +66,9 @@ class PatternPropertiesValidatorFactory extends AbstractValidatorFactory
                     $schemaProcessor,
                     $schema,
                     $pattern,
-                    $propertySchema->navigate("$this->key/" . JsonSchemaUtil::encodePointer($pattern)),
+                    // Navigated by segments: the string form "patternProperties/" would trim the empty token of
+                    // the empty pattern and resolve to the patternProperties object instead of its "" entry.
+                    $propertySchema->navigate([$this->key, JsonSchemaUtil::encodePointer((string) $pattern)]),
                 ))->withJsonPointer(
                     $propertySchema->getPointer() . '/' . $this->key . '/' . JsonSchemaUtil::encodePointer($pattern),
                 ),

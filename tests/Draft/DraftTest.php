@@ -8,6 +8,9 @@ use PHPModelGenerator\Draft\AutoDetectionDraft;
 use PHPModelGenerator\Draft\Draft_07;
 use PHPModelGenerator\Draft\Draft_2019_09;
 use PHPModelGenerator\Draft\Draft_2020_12;
+use PHPModelGenerator\Draft\DraftBuilder;
+use PHPModelGenerator\Draft\DraftFactoryInterface;
+use PHPModelGenerator\Draft\DraftInterface;
 use PHPModelGenerator\Draft\Element\Type;
 use PHPModelGenerator\Draft\Producer\PropertyProducerInterface;
 use PHPModelGenerator\Exception\SchemaException;
@@ -336,5 +339,59 @@ class DraftTest extends TestCase
         $config = new GeneratorConfiguration();
 
         $this->assertSame($config, $config->setDraft(new AutoDetectionDraft()));
+    }
+
+    /**
+     * Two instances of one draft class may define different drafts (e.g. a configurable draft, or a wrapper around
+     * another draft). The built registry is cached per instance: caching it per class hands the registry built for
+     * the first instance to every other instance of the class.
+     */
+    public function testBuiltDraftIsCachedPerDraftInstanceNotPerDraftClass(): void
+    {
+        $wrapDraft = static fn(DraftInterface $innerDraft): DraftInterface => new class ($innerDraft) implements
+            DraftInterface
+        {
+            public function __construct(private readonly DraftInterface $innerDraft)
+            {}
+
+            public function getDefinition(): DraftBuilder
+            {
+                return $this->innerDraft->getDefinition();
+            }
+        };
+
+        $draft07 = $wrapDraft(new Draft_07());
+        $draft202012 = $wrapDraft(new Draft_2020_12());
+        $this->assertSame($draft07::class, $draft202012::class);
+
+        $configuration = (new GeneratorConfiguration())->setDraft(
+            new class ($draft07, $draft202012) implements DraftFactoryInterface {
+                public function __construct(
+                    private readonly DraftInterface $draft07,
+                    private readonly DraftInterface $draft202012,
+                ) {}
+
+                public function getDraftForSchema(JsonSchema $jsonSchema): DraftInterface
+                {
+                    return $jsonSchema->getFile() === 'Draft07.json' ? $this->draft07 : $this->draft202012;
+                }
+            },
+        );
+
+        $draft07Schema = new JsonSchema('Draft07.json', ['type' => 'object']);
+        $draft202012Schema = new JsonSchema('Draft202012.json', ['type' => 'object']);
+
+        // prefixItems is a keyword of Draft 2020-12 only
+        $this->assertSame([], $configuration->getBuiltDraft($draft07Schema)->getTypesForKeyword('prefixItems'));
+        $this->assertSame(
+            ['array'],
+            $configuration->getBuiltDraft($draft202012Schema)->getTypesForKeyword('prefixItems'),
+        );
+
+        // the registry of an instance is built once
+        $this->assertSame(
+            $configuration->getBuiltDraft($draft07Schema),
+            $configuration->getBuiltDraft($draft07Schema),
+        );
     }
 }

@@ -17,8 +17,6 @@ use PHPModelGenerator\Utils\RenderHelper;
 class PropertyNamesValidator extends PropertyTemplateValidator implements ObjectUpdateDependentValidatorInterface
 {
     /**
-     * PropertyNamesValidator constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(

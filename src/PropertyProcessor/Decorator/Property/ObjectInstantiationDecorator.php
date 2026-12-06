@@ -11,16 +11,8 @@ use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class ObjectInstantiationDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class ObjectInstantiationDecorator implements PropertyDecoratorInterface
 {
-    /**
-     * ObjectInstantiationDecorator constructor.
-     */
     public function __construct(protected string $className, protected GeneratorConfiguration $generatorConfiguration)
     {
     }

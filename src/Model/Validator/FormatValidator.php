@@ -9,16 +9,8 @@ use PHPModelGenerator\Format\FormatValidatorFromRegEx;
 use PHPModelGenerator\Format\FormatValidatorInterface;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class FormatValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class FormatValidator extends AbstractPropertyValidator
 {
-    /**
-     * FormatValidator constructor.
-     */
     public function __construct(
         PropertyInterface $property,
         protected FormatValidatorInterface $validator,

@@ -6,14 +6,8 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator;
 
 use PHPModelGenerator\Model\Schema;
 
-/**
- * Class SchemaNamespaceTransferDecorator
- */
 class SchemaNamespaceTransferDecorator
 {
-    /**
-     * SchemaNamespaceTransferDecorator constructor.
-     */
     public function __construct(private readonly Schema $schema)
     {}
 

@@ -13,11 +13,6 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchemaTrait;
 use PHPModelGenerator\Utils\NormalizedName;
 use PHPModelGenerator\Utils\ResolvableTrait;
 
-/**
- * Class AbstractProperty
- *
- * @package PHPModelGenerator\Model\Property
- */
 abstract class AbstractProperty implements PropertyInterface
 {
     use JsonSchemaTrait;
@@ -27,8 +22,6 @@ abstract class AbstractProperty implements PropertyInterface
     protected string $attribute;
 
     /**
-     * Property constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(protected string $name, JsonSchema $jsonSchema)

@@ -48,8 +48,6 @@ class Property extends AbstractProperty
     private int $pendingValidators = 0;
 
     /**
-     * Property constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(

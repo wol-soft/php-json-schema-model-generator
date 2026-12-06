@@ -36,12 +36,12 @@ class PropertyAttributeSynthesizer
      *
      * Called once per validator after all its branches have been resolved.
      *
-     * @param array<string, true> $seenBranchPropertyNames
+     * @param string[] $branchPropertyNames
      */
     public function synthesiseForValidator(
         AbstractComposedPropertyValidator $validator,
         Schema $schema,
-        array $seenBranchPropertyNames,
+        array $branchPropertyNames,
     ): void {
         $compositionProcessor = $validator->getCompositionProcessor();
         $keyword = self::COMPOSITION_KEYWORDS[$compositionProcessor];
@@ -61,7 +61,7 @@ class PropertyAttributeSynthesizer
         $thenBranch = $isConditional ? $validator->getThenBranch() : null;
         $elseBranch = $isConditional ? $validator->getElseBranch() : null;
 
-        foreach (array_keys($seenBranchPropertyNames) as $propertyName) {
+        foreach ($branchPropertyNames as $propertyName) {
             $outerProperty = $schema->getProperty($propertyName);
 
             if ($outerProperty === null) {

@@ -6,16 +6,8 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class PropertyValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PropertyValidator extends AbstractPropertyValidator
 {
-    /**
-     * PropertyValidator constructor.
-     */
     public function __construct(
         PropertyInterface $property,
         protected string $check,

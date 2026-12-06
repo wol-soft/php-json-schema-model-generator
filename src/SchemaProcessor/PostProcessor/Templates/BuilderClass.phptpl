@@ -73,23 +73,23 @@ class {{ class }}Builder implements BuilderInterface
     {% foreach properties as property %}
         {% if not property.isInternal() %}
             /**
-             * Get the value of {{ property.getName() }}.
+             * Get the value of {{ viewHelper.escapeDocBlockText(property.getName()) }}.
 {% if property.getDescription() %}
                  *
-                 * {{ property.getDescription() }}
+                 * {{ viewHelper.escapeDocBlockText(property.getDescription()) }}
 {% endif %}
              *
              *{% if viewHelper.getTypeHintAnnotation(property) %} @return {{ viewHelper.getTypeHintAnnotation(property, false, true) }}{% endif %}
              */
             public function get{{ viewHelper.ucfirst(property.getAttribute()) }}(): {{ viewHelper.getType(property, false, true) }}
             {
-                return $this->_rawModelDataInput['{{ property.getName() }}'] ?? null;
+                return $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] ?? null;
             }
 
             /**
-             * Set the value of {{ property.getName() }}.
+             * Set the value of {{ viewHelper.escapeDocBlockText(property.getName()) }}.
              *
-             * @param {{ viewHelper.getTypeHintAnnotation(property) }} ${{ property.getAttribute(true) }}{% if property.getDescription() %} {{ property.getDescription() }}{% endif %}
+             * @param {{ viewHelper.getTypeHintAnnotation(property) }} ${{ property.getAttribute(true) }}{% if property.getDescription() %} {{ viewHelper.escapeDocBlockText(property.getDescription()) }}{% endif %}
              *
              * @return static
              */
@@ -97,13 +97,13 @@ class {{ class }}Builder implements BuilderInterface
                 {{ viewHelper.getType(property) }} ${{ property.getAttribute(true) }}
             ): static {
                 if (
-                    array_key_exists('{{ property.getName() }}', $this->_rawModelDataInput)
-                    && $this->_rawModelDataInput['{{ property.getName() }}'] === ${{ property.getAttribute(true) }}
+                    array_key_exists({{ var_export(property.getName(), true) }}, $this->_rawModelDataInput)
+                    && $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] === ${{ property.getAttribute(true) }}
                 ) {
                     return $this;
                 }
 
-                $value = $modelData['{{ property.getName() }}'] = ${{ property.getAttribute(true) }};
+                $value = $modelData[{{ var_export(property.getName(), true) }}] = ${{ property.getAttribute(true) }};
 
                 {% foreach property.getOrderedValidators() as validator %}
                     {{ viewHelper.renderValidator(validator, schema, 2) }}
@@ -115,7 +115,7 @@ class {{ class }}Builder implements BuilderInterface
                     }
                 {% endif %}
 
-                $this->_rawModelDataInput['{{ property.getName() }}'] = $value;
+                $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] = $value;
 
                 return $this;
             }

@@ -4,11 +4,11 @@
  *
  * @param array $modelData May contain any subset of the models properties
  *
- * @return self
+ * @return static
  *
  * @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}
  */
-public function populate(array $modelData): self
+public function populate(array $modelData): static
 {
     // Reset accessor caches so any call after this populate reflects the final model state,
     // whether populate succeeds or rolls back. The list is owned by Schema and populated by
@@ -35,7 +35,8 @@ public function populate(array $modelData): self
 
     {{ viewHelper.indent(modelStateRollback.wrap(schema, renderPopulateBody()), 1) }}
 
-    $this->_rawModelDataInput = array_merge($this->_rawModelDataInput, $modelData);
+    {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+    $this->_rawModelDataInput = array_replace($this->_rawModelDataInput, $modelData);
 
     {% if schema.hasMethod('_prepareBranchFilteredValues') %}
         $this->_applyBranchFilteredValues($preparedBranchFilteredValues);

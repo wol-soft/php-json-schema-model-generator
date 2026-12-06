@@ -27,7 +27,7 @@ class ConstValidator extends PropertyValidator
             $implicitNullAllowed
                 => '!in_array($value, ' . RenderHelper::varExportArray([$comparedConst, null]) . ', true)',
             default
-                => "array_key_exists('" . addslashes($property->getName()) . "', \$modelData) && \$value !== "
+                => 'array_key_exists(' . var_export($property->getName(), true) . ', $modelData) && $value !== '
                     . RenderHelper::varExportArray($comparedConst),
         };
 

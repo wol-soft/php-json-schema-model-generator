@@ -169,7 +169,7 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
 
         $absenceCheck = $property instanceof BaseProperty
             ? 'false'
-            : "!array_key_exists('" . addslashes($property->getName()) . "', \$modelData)";
+            : '!array_key_exists(' . var_export($property->getName(), true) . ', $modelData)';
 
         $branchProperty->onResolve(
             function () use ($branchProperty, $absenceCheck): void {

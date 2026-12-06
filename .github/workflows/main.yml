@@ -3,6 +3,35 @@ name: CI
 on: [push, pull_request]
 
 jobs:
+  coding-standard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    name: Coding standard (PHPCS)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring
+          coverage: none
+          tools: cs2pr
+
+      - name: Install dependencies
+        run: composer update --no-interaction
+
+      # The checked files and the rules are configured in phpcs.xml
+      - name: Check coding standard
+        run: ./vendor/bin/phpcs --standard=phpcs.xml --report-full --report-checkstyle=./phpcs-report.xml
+
+      - name: Annotate the pull request with the violations
+        if: ${{ failure() }}
+        run: cs2pr ./phpcs-report.xml
+
   tests:
     runs-on: ubuntu-latest
     permissions:

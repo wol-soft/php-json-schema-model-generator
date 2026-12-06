@@ -8,11 +8,6 @@ use PHPModelGenerator\Exception\Object\AdditionalPropertiesException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class NoAdditionalPropertiesValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class NoAdditionalPropertiesValidator extends PropertyTemplateValidator implements
     ObjectUpdateDependentValidatorInterface
 {
@@ -30,11 +25,27 @@ class NoAdditionalPropertiesValidator extends PropertyTemplateValidator implemen
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'NoAdditionalProperties.phptpl',
             [
                 'properties' => RenderHelper::varExportArray(array_keys($json['properties'] ?? [])),
-                'pattern' => addcslashes(join('|', array_keys($json['patternProperties'] ?? [])), "'/"),
+                'pattern' => self::patternPropertiesRegexLiteral($json),
             ],
             AdditionalPropertiesException::class,
             ['&$additionalProperties'],
         );
+    }
+
+    /**
+     * A PHP string literal holding one regex which matches every key covered by patternProperties, or an empty
+     * string if the schema declares no patternProperties. The complete regex is exported rather than spliced into a
+     * quoted literal of the template: a single-quoted literal unescapes backslashes, so a pattern like ^a\\b$ would
+     * otherwise reach preg_match as ^a\b$ (a word boundary instead of a literal backslash). The check is on the
+     * declared keys, not on the joined regex: an empty pattern ("") matches every key but joins to an empty string.
+     */
+    private static function patternPropertiesRegexLiteral(array $json): string
+    {
+        if (empty($json['patternProperties'])) {
+            return '';
+        }
+
+        return var_export('/' . addcslashes(join('|', array_keys($json['patternProperties'])), '/') . '/', true);
     }
 
     /**

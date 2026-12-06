@@ -20,7 +20,7 @@ use PHPModelGenerator\Accessor\Meta;
     this branch spans two of its own lines (the description and a blank " *" separator) rather than staying
     inline on one.
 #}
-     * {{ schema.getDescription() }}
+     * {{ viewHelper.escapeDocBlockText(schema.getDescription()) }}
      *
 {% endif %}
  * This is an auto-implemented class implemented by the php-json-schema-model-generator.
@@ -38,7 +38,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
         {% foreach property.getAttributes() as attribute %}
             #[{{ attribute.render() }}]
         {% endforeach %}
-        /**{% if viewHelper.getTypeHintAnnotation(property, true) %} @var {{ viewHelper.getTypeHintAnnotation(property, true) }}{% endif %}{% if property.getDescription() %} {{ property.getDescription() }}{% endif %} */
+        /**{% if viewHelper.getTypeHintAnnotation(property, true) %} @var {{ viewHelper.getTypeHintAnnotation(property, true) }}{% endif %}{% if property.getDescription() %} {{ viewHelper.escapeDocBlockText(property.getDescription()) }}{% endif %} */
         {% if property.isInternal() %}private{% else %}protected{% endif %} ${{ property.getAttribute(true) }}{% if not viewHelper.isNull(viewHelper.getAssignedDefaultValue(property)) %} = {{ viewHelper.getAssignedDefaultValue(property) }}{% endif %};
 
     {% endforeach %}
@@ -157,17 +157,17 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
         {% if not property.isInternal() %}
             {% if not property.isWriteOnly() %}
                 /**
-                 * Get the value of {{ property.getName() }}.
+                 * Get the value of {{ viewHelper.escapeDocBlockText(property.getName()) }}.
                  {% if property.getDescription() %}
                      *
-                     * {{ property.getDescription() }}
+                     * {{ viewHelper.escapeDocBlockText(property.getDescription()) }}
                  {% endif %}
                  {% if property.getComment() %}
                      *
-                     * {{ property.getComment() }}
+                     * {{ viewHelper.escapeDocBlockText(property.getComment()) }}
                  {% endif %}
                  {% foreach property.getExamples() as example %}
-                     * @example {{ viewHelper.exportValue(example) }}
+                     * @example {{ viewHelper.escapeDocBlockText(viewHelper.exportValue(example)) }}
                  {% endforeach %}
                  *
                  *{% if viewHelper.getTypeHintAnnotation(property, true) %} @return {{ viewHelper.getTypeHintAnnotation(property, true) }}{% endif %}
@@ -182,9 +182,9 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
 
             {% if not property.isReadOnly() %}
                 /**
-                 * Set the value of {{ property.getName() }}.
+                 * Set the value of {{ viewHelper.escapeDocBlockText(property.getName()) }}.
                  *
-                 * @param {{ viewHelper.getTypeHintAnnotation(property) }} ${{ property.getAttribute(true) }}{% if property.getDescription() %} {{ property.getDescription() }}{% endif %}
+                 * @param {{ viewHelper.getTypeHintAnnotation(property) }} ${{ property.getAttribute(true) }}{% if property.getDescription() %} {{ viewHelper.escapeDocBlockText(property.getDescription()) }}{% endif %}
                  {% if property.getValidators()
                      or schemaHookResolver.resolveSetterBeforeValidationHook(property)
                      or setterValidationRenderer.hasObjectValidation(property)
@@ -205,16 +205,16 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
                     #}
                     if (
                         $this->{{ property.getAttribute(true) }} === ${{ property.getAttribute(true) }}
-                        && array_key_exists('{{ property.getName() }}', $this->_rawModelDataInput)
+                        && array_key_exists({{ var_export(property.getName(), true) }}, $this->_rawModelDataInput)
                     ) {
                         // Nothing to validate, but the provided value is the raw input of the property now: the value
                         // may be equal to a filtered value only, a later validation starts from the raw input.
-                        $this->_rawModelDataInput['{{ property.getName() }}'] = ${{ property.getAttribute(true) }};
+                        $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] = ${{ property.getAttribute(true) }};
 
                         return $this;
                     }
 
-                    $value = $modelData['{{ property.getName() }}'] = ${{ property.getAttribute(true) }};
+                    $value = $modelData[{{ var_export(property.getName(), true) }}] = ${{ property.getAttribute(true) }};
 
                     {% if generatorConfiguration.collectErrors() %}
                         $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
@@ -223,7 +223,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
                     {{ viewHelper.indent(setterValidationRenderer.render(property), 2) }}
 
                     $this->{{ property.getAttribute(true) }} = $value;
-                    $this->_rawModelDataInput['{{ property.getName() }}'] = ${{ property.getAttribute(true) }};
+                    $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] = ${{ property.getAttribute(true) }};
 
                     {{ setterValidationRenderer.renderBranchFilteredValueApplication(property) }}
 
@@ -243,12 +243,12 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
             protected function _process{{ viewHelper.ucfirst(property.getAttribute()) }}(array $modelData): void
             {
                 {% if not generatorConfiguration.isImplicitNullAllowed() and not property.isRequired() %}
-                    if (!array_key_exists('{{ property.getName() }}', $modelData) && $this->{{ property.getAttribute(true) }} === null) {
+                    if (!array_key_exists({{ var_export(property.getName(), true) }}, $modelData) && $this->{{ property.getAttribute(true) }} === null) {
                         return;
                     }
                 {% endif %}
 
-                $value = array_key_exists('{{ property.getName() }}', $modelData) ? $modelData['{{ property.getName() }}'] : $this->{{ property.getAttribute(true) }};
+                $value = array_key_exists({{ var_export(property.getName(), true) }}, $modelData) ? $modelData[{{ var_export(property.getName(), true) }}] : $this->{{ property.getAttribute(true) }};
 
                 {{ viewHelper.resolvePropertyDecorator(property, true, 2) }}
 
@@ -264,7 +264,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
                     // Reset before any validator runs (including compositions, which may credit
                     // indices into this same slot during this pass) so a previous, unrelated
                     // validation pass's credits never leak into this one.
-                    $this->_evaluatedItemIndices['{{ property.getName() }}'] = [];
+                    $this->_evaluatedItemIndices[{{ var_export(property.getName(), true) }}] = [];
                 {% endif %}
 
                 {% foreach property.getOrderedValidators() as validator %}

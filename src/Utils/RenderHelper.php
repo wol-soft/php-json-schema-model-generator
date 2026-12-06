@@ -48,6 +48,16 @@ class RenderHelper
         return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: var_export($value, true);
     }
 
+    /**
+     * Neutralise the docblock terminator in schema-provided text (descriptions, comments, examples, property names)
+     * which is rendered into a generated docblock: a verbatim "*" followed by "/" would close the docblock early and
+     * turn the remaining text into PHP code. Nothing else is rewritten, so the text stays as documented.
+     */
+    public static function escapeDocBlockText(string $text): string
+    {
+        return str_replace('*/', '*\/', $text);
+    }
+
     public function getSimpleClassName(string $fqcn): string
     {
         $parts = explode('\\', $fqcn);

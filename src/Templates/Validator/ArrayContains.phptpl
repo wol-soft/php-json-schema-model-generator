@@ -54,8 +54,8 @@ is_array($value) && (function (&$items){% if countMatches or trackBranchMatches 
     {% if trackEvaluatedItems %}
         // Credit every matched index to the property's evaluated-index set so a sibling
         // unevaluatedItems validator sees those indices as evaluated.
-        $this->_evaluatedItemIndices['{{ trackEvaluatedItemsProperty }}'] =
-            ($this->_evaluatedItemIndices['{{ trackEvaluatedItemsProperty }}'] ?? []) + $branchContainsMatches;
+        $this->_evaluatedItemIndices[{{ var_export(trackEvaluatedItemsProperty, true) }}] =
+            ($this->_evaluatedItemIndices[{{ var_export(trackEvaluatedItemsProperty, true) }}] ?? []) + $branchContainsMatches;
     {% endif %}
 
     {% if countMatches %}

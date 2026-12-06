@@ -72,7 +72,7 @@
                             array_keys($modifiedModelData),
                             [
                                 {% foreach compositionProperty.getAffectedObjectProperties() as affectedObjectProperty %}
-                                    '{{ affectedObjectProperty.getName() }}',
+                                    {{ var_export(affectedObjectProperty.getName(), true) }},
                                 {% endforeach %}
                             ]
                         ){% if compositionProperty.dependsOnAddedKeys() %} &&
@@ -250,7 +250,8 @@
     {% if mergedProperty %}
         if ($compositionSatisfied && is_object($proposedValue)) {
             if ($modifiedValues) {
-                $value = array_merge($value, $modifiedValues);
+                {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+                $value = array_replace($value, $modifiedValues);
             }
 
             {{ viewHelper.resolvePropertyDecorator(mergedProperty, false, 2) }}

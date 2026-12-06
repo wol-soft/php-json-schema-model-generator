@@ -6,7 +6,7 @@ Default values are set inside the model if a property which is not required isn'
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -58,7 +58,7 @@ precedence over the branch default.
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "oneOf": [
             {
@@ -138,7 +138,7 @@ key matches the pattern:
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "retry_count": {
