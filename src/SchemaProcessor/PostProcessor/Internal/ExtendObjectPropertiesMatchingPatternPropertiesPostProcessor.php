@@ -35,6 +35,25 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
     }
 
     /**
+     * The properties a pattern property applies to: every property except the internal ones. While this post processor
+     * runs first no internal property (the additional and pattern property collections, the composition and
+     * serialization helpers) exists yet, they are added by the post processors which run after it. Filtering them is
+     * kept in case the order changes: an internal property whose name matches a pattern (e.g. the collection
+     * 'patternProperties' and the pattern '^pattern') would otherwise be narrowed, filtered or fail the generation as
+     * forbidden. Guarding every step on its own was rejected: the guards were unreachable branches, kept in sync by
+     * hand (the filter transfer missed one).
+     *
+     * @return PropertyInterface[]
+     */
+    private function getMatchableProperties(Schema $schema): array
+    {
+        return array_filter(
+            $schema->getProperties(),
+            static fn(PropertyInterface $property): bool => !$property->isInternal(),
+        );
+    }
+
+    /**
      * Detect contradictions between declared properties and boolean-false patternProperties patterns.
      *
      * If a property is declared in `properties` AND its name matches a pattern whose schema is
@@ -55,18 +74,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             return;
         }
 
-        foreach ($schema->getProperties() as $property) {
-            // Can't be reached while this post processor runs first: internal properties (the additional and pattern
-            // property collections, the composition and serialization helpers) are only added by the post processors
-            // which run after it. Kept as a guard in case the order changes: an internal property whose name matches a
-            // forbidden pattern (e.g. the collection 'patternProperties' and the pattern '^pattern') would otherwise
-            // fail the generation.
-            if ($property->isInternal()) {
-                // @codeCoverageIgnoreStart
-                continue;
-                // @codeCoverageIgnoreEnd
-            }
-
+        foreach ($this->getMatchableProperties($schema) as $property) {
             /** @var ForbiddenPatternPropertiesValidator $forbiddenValidator */
             foreach ($forbiddenValidators as $forbiddenValidator) {
                 $escapedPattern = addcslashes($forbiddenValidator->getPattern(), '/');
@@ -118,8 +126,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         // A numeric property name ("1000") is an integer key of the decoded JSON: cast back for the strict comparison.
         $rootPropertyNames = array_map(strval(...), array_keys($json['properties'] ?? []));
 
-        foreach ($schema->getProperties() as $property) {
-            if ($property->isInternal() || !in_array($property->getName(), $rootPropertyNames, true)) {
+        foreach ($this->getMatchableProperties($schema) as $property) {
+            if (!in_array($property->getName(), $rootPropertyNames, true)) {
                 continue;
             }
 
@@ -229,11 +237,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
 
         $merger = new PropertyMerger($generatorConfiguration);
 
-        foreach ($schema->getProperties() as $property) {
-            if ($property->isInternal()) {
-                continue;
-            }
-
+        foreach ($this->getMatchableProperties($schema) as $property) {
             $propertyType = $property->getType(true);
 
             if ($propertyType === null) {
@@ -404,7 +408,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             return;
         }
 
-        foreach ($schema->getProperties() as $property) {
+        foreach ($this->getMatchableProperties($schema) as $property) {
             /** @var PatternPropertiesValidator $patternPropertiesValidator */
             foreach ($patternPropertiesValidators as $patternPropertiesValidator) {
                 if (
