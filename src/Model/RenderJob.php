@@ -124,8 +124,6 @@ class RenderJob
                     ),
                     'generatorConfiguration'            => $generatorConfiguration,
                     'viewHelper'                        => new RenderHelper($generatorConfiguration),
-                    // makes the literal true available to the templates
-                    'true'                              => true,
                 ],
             );
         } catch (PHPMicroTemplateException $exception) {
