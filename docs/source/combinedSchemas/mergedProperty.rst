@@ -7,9 +7,9 @@ If the composition is used on object level no merged property will be generated 
 
 .. note::
 
-    `anyOf` is the only composition keyword that produces a merged property. The other two reach a single class by a different route, or not at all:
+    `anyOf` produces a merged property. The other two reach a single class by a different route, or not at all:
 
-    - `allOf` of object branches guarantees that every valid value is an object, so the property is routed through the ordinary object path and typed with a regular nested class instead — see `Composition-implied objects <impliedObjects.html>`__ and the comparison below.
+    - `allOf` of object branches guarantees that every valid value is an object, so the property is routed through the ordinary object path and typed with a regular nested class instead — see `Composition-implied objects <impliedObjects.html>`__ and the comparison below. Only an `allOf` whose branches merely describe objects (no `type`, see `object-describing <impliedObjects.html#object-describing-bare-validation-keywords-no-type>`__) doesn't guarantee an object and produces a merged property as well.
     - `oneOf` matches exactly one branch, so the value keeps that branch's own class; the property stays `mixed` and its annotation lists the branch classes as a union.
 
 For example we combine two objects with `anyOf` for an object property:
@@ -68,6 +68,8 @@ Generated interface:
     public function setName(string $name): static
     public function getAge(): ?int
     public function setAge(int $age): static
+
+A property of the merged class is required, so its getter isn't nullable, only if every object branch of the `anyOf` requires it: a value matching a single branch doesn't provide the properties which are required by the other branches only. If both branches of the example declare and require ``name``, ``getName()`` returns ``string``; if only the first one requires it, ``getName()`` keeps returning ``?string``. Each branch of an `allOf` applies to the value, so there a property is required as soon as one branch requires it.
 
 The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
 
