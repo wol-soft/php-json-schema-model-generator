@@ -292,7 +292,7 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     /**
      * 1.0 is the JSON number 1, which an integer property accepts, so it is the case backed by the int 1. Leaving it
      * out of the enum as a value which can't be an integer was rejected: the generated class rejected the input 1 as
-     * no valid backing value, and nothing reported the dropped value.
+     * no valid backing value, and nothing reported the dropped value. The default 1.0 is the case of the value 1 too.
      */
     public function testIntegralFloatOfAnIntegerEnumIsTheIntCase(): void
     {
@@ -303,6 +303,7 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
+        $this->assertSame('One', (new $className())->getProperty()->name);
         $this->assertSame(1, (new $className(['property' => 1]))->getProperty()->value);
         $this->assertSame(2, (new $className(['property' => 2]))->getProperty()->value);
 
@@ -315,6 +316,24 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
                 array_map(static fn(BackedEnum $case): int => $case->value, $enum::cases()),
             ),
         );
+    }
+
+    /**
+     * JSON Schema compares numbers by their value, so the default 2 is the enum value 2.0 of a number enum. Looking the
+     * case of the default up by the value as written in the schema was rejected: the int 2 isn't strictly the float
+     * 2.0 of the enum map, and the generation crashed.
+     */
+    public function testIntegerDefaultOfANumberEnumIsTheCaseOfTheEqualFloat(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'NumberEnumWithIntegerDefault.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame('High', (new $className())->getProperty()->name);
+        $this->assertSame('Low', (new $className(['property' => 1.5]))->getProperty()->name);
     }
 
     public function testMixedEnum(): void

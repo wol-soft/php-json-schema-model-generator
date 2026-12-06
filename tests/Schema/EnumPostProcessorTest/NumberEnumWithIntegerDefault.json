@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "number",
+      "enum": [
+        1.5,
+        2.0
+      ],
+      "enum-map": {
+        "low": 1.5,
+        "high": 2.0
+      },
+      "default": 2
+    }
+  }
+}

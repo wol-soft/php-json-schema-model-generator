@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
 use Exception;
+use LogicException;
 use PHPMicroTemplate\Render;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -28,6 +30,7 @@ use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\Utils\ArrayHash;
+use PHPModelGenerator\Utils\JsonValue;
 use PHPModelGenerator\Utils\NormalizedName;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\RenderFactory;
@@ -193,7 +196,11 @@ class EnumPostProcessor extends PostProcessor
         $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
 
         if (DefaultValue::assignedTo($property) !== null) {
-            $caseName = $this->getCaseName($json['enum-map'] ?? null, $json['default'], $property->getJsonSchema());
+            $caseName = $this->getCaseName(
+                $json['enum-map'] ?? null,
+                $this->getEnumValueOfDefault($values, $json['default']),
+                $property->getJsonSchema(),
+            );
             $property->setDefaultValue(DefaultValue::fromCode("$name::$caseName"));
         }
 
@@ -471,6 +478,35 @@ class EnumPostProcessor extends PostProcessor
         $generatorConfiguration->getLogger()->info('Rendered enum {enum}', ['enum' => $fqcn]);
 
         return $fqcn;
+    }
+
+    /**
+     * The enum value the default stands for. JSON Schema compares numbers by their value, so the default 2 is the enum
+     * value 2.0 (and the default 1.0 the int 1 of an integer enum, see convertIntegralFloatsOfIntegerEnum()). Naming
+     * the case after the default as written in the schema was rejected: the strict lookup in the enum map missed the
+     * case of an equal number of another PHP type. An identical value is preferred, as an enum may hold e.g. both 2
+     * and 2.0.
+     */
+    private function getEnumValueOfDefault(array $values, mixed $default): mixed
+    {
+        foreach ($values as $value) {
+            if (JsonValue::equals($value, $default)) {
+                return $value;
+            }
+        }
+
+        $isNumber = static fn(mixed $value): bool => is_int($value) || is_float($value);
+
+        foreach ($values as $value) {
+            if ($isNumber($value) && $isNumber($default) && $value == $default) {
+                return $value;
+            }
+        }
+
+        // @codeCoverageIgnoreStart
+        // LiteralValueValidationPostProcessor rejects a default which isn't a value of the enum
+        throw new LogicException('The default ' . MessageFormatter::format($default) . ' is no value of the enum');
+        // @codeCoverageIgnoreEnd
     }
 
     private function getCaseName(?array $map, mixed $value, JsonSchema $jsonSchema): string

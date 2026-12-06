@@ -10,7 +10,8 @@
       "enum-map": {
         "one": 1.0,
         "two": 2
-      }
+      },
+      "default": 1.0
     }
   }
 }
