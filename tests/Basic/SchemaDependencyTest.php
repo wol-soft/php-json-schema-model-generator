@@ -440,6 +440,48 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * The base model gets the properties of the dependency schema without their validators. A property referencing a
+     * definition shares the referenced property with every other property referencing the definition, so removing the
+     * validators from a plain clone removed them from the main schema's property declared before the dependency, too.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testDefinitionReferencedByADependencySchemaKeepsItsValidatorsForTheMainSchema(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'DependencySchemaSharesDefinitionWithMainProperty.json',
+            $configuration,
+        );
+
+        $exception = $this->catchException(static fn() => new $className(['name' => 'ab']));
+        $this->assertInstanceOf(
+            $configuration->collectErrors() ? ErrorRegistryException::class : MinLengthException::class,
+            $exception,
+        );
+        $this->assertSame("Value for 'name' must not be shorter than 3", $exception->getMessage());
+
+        // The dependency schema still validates the property referencing the definition
+        $exception = $this->catchException(
+            static fn() => new $className(['credit_card' => 12345, 'billing_name' => 'ab']),
+        );
+        $this->assertInstanceOf(
+            $configuration->collectErrors() ? ErrorRegistryException::class : InvalidSchemaDependencyException::class,
+            $exception,
+        );
+        $this->assertSame(
+            <<<ERROR
+            Invalid schema which is dependant on 'credit_card':
+              - Value for 'billing_name' must not be shorter than 3
+            ERROR,
+            $exception->getMessage(),
+        );
+
+        // Without the property the dependency is inactive, the base model doesn't validate the transferred property
+        $object = new $className(['name' => 'abc', 'billing_name' => 'ab']);
+        $this->assertSame(['abc', 'ab'], [$object->getName(), $object->getBillingName()]);
+    }
+
+    /**
      * A filter of a property inside a dependency schema runs inside the dependency schema (the validators of the
      * property see the filtered value), the base model keeps the value as provided. Consistent with the condition of
      * an if/then/else. A property which should be filtered has to be declared in the main schema.
