@@ -35,6 +35,7 @@ use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
 
@@ -1134,7 +1135,7 @@ class SchemaProcessor
         if ($branchDefault !== null && $existingProperty !== null) {
             $existingDefault = DefaultValue::assignedTo($existingProperty);
 
-            if ($existingDefault !== null && $existingDefault->getCode() !== $branchDefault->getCode()) {
+            if ($existingDefault !== null && !$existingDefault->declaresSameValueAs($branchDefault)) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' under %s composition in file %s:"
@@ -1169,7 +1170,7 @@ class SchemaProcessor
 
             $patternDefault = DefaultValue::fromValue($patternSchema['default']);
 
-            if ($effectiveBranchDefault !== null && $effectiveBranchDefault->getCode() !== $patternDefault->getCode()) {
+            if ($effectiveBranchDefault !== null && !$effectiveBranchDefault->declaresSameValueAs($patternDefault)) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' under %s composition in file %s:"
@@ -1186,9 +1187,10 @@ class SchemaProcessor
                 );
             }
 
+            // fitted to the type of the branch property like its own default (the stated 5.0 of an `integer` is 5)
             if ($effectiveBranchDefault === null) {
-                $branchProperty->setDefaultValue($patternDefault);
-                $effectiveBranchDefault = $patternDefault;
+                $effectiveBranchDefault = NumericLiteral::fitDefault($branchProperty, $patternDefault);
+                $branchProperty->setDefaultValue($effectiveBranchDefault);
             }
         }
     }
@@ -1267,7 +1269,7 @@ class SchemaProcessor
             $firstDefault = reset($defaultsByBranch);
             $hasConflict = false;
             foreach ($defaultsByBranch as $branchDefault) {
-                if ($branchDefault->getCode() !== $firstDefault->getCode()) {
+                if (!$branchDefault->declaresSameValueAs($firstDefault)) {
                     $hasConflict = true;
                     break;
                 }

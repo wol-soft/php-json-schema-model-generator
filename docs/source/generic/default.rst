@@ -125,6 +125,9 @@ The generator detects conflicting defaults at schema-processing time and throws 
 - Two ``patternProperties`` patterns both match the same named property and specify different
   defaults.
 
+Defaults are compared by the value the schema states, numbers by their value: the default ``5`` of
+a ``number`` property and the default ``5`` (or ``5.0``) of an ``integer`` property agree.
+
 **patternProperties defaults**
 
 A ``"default"`` value on a ``patternProperties`` entry propagates to every named property whose
@@ -134,6 +137,8 @@ key matches the pattern:
   unconditionally — equivalent to placing the default directly on the property.
 - If the named property exists only inside a composition branch, it receives the default
   conditionally — the same branch-default mechanism applies.
+- A numeric default is converted to the type of the property like a default declared on the
+  property itself: the pattern default ``5.0`` of an ``integer`` property is the integer ``5``.
 
 .. code-block:: json
 

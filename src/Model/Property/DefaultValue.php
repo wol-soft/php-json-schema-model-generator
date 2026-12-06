@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Property;
 
 use LogicException;
 use PHPModelGenerator\Exception\MessageFormatter;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\RenderHelper;
 
 /**
@@ -123,6 +124,21 @@ final class DefaultValue
     public function isStatedBySchema(): bool
     {
         return $this->statedBySchema;
+    }
+
+    /**
+     * Whether both defaults state the same value, compared by the values the schema declares (see
+     * NumericLiteral::isSameJsonValue()): the default 5 of a `number` (the float 5.0) and the default 5 of an `integer`
+     * are the same default. Comparing the code was rejected: it reported the same number of an `integer` and a
+     * `number` declaration as conflicting defaults. Defaults built from code are compared by their code.
+     */
+    public function declaresSameValueAs(self $other): bool
+    {
+        if (!$this->hasValue || !$other->hasValue) {
+            return $this->code === $other->code;
+        }
+
+        return NumericLiteral::isSameJsonValue($this->declaredValue, $other->declaredValue);
     }
 
     /**

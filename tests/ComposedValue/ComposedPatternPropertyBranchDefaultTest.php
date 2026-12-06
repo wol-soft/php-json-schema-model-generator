@@ -190,8 +190,6 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
     /**
      * When a branch property and the matching patternProperties entry declare the same default
      * value, no SchemaException must be thrown — the defaults agree and there is no conflict.
-     * Internally both sides are compared as var_export strings, so '3' (from getDefaultValue)
-     * and var_export(3, true)='3' compare equal.
      */
     public function testPatternDefaultAgreesWithBranchDefaultNoConflict(): void
     {
@@ -210,6 +208,31 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
         // Branch 0 (kind=A): retry_count not in branch 0 — null.
         $branchA = new $className(['kind' => 'A']);
         $this->assertNull($branchA->getRetryCount());
+    }
+
+    /**
+     * A pattern default states the same number as the default of a property (p_root, a `number` holding the float
+     * 5.0), of another matching pattern (5.0 and 5 for p_int) or of a branch (p_branch): the defaults agree. Comparing
+     * the code of the defaults was rejected: it reported the same number of an int and a float as conflicting defaults.
+     * The pattern default is fitted to the property: the integers p_int and p_items (declared by a branch) hold the
+     * int 5 for the stated 5.0, which an int property rejected as the float 5.0.
+     */
+    public function testPatternDefaultsStatingTheSameNumberAgree(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PatternPropertyNumberDefaults.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $branchA = new $className(['kind' => 'A']);
+        $this->assertSame(5.0, $branchA->getPRoot());
+        $this->assertSame(5, $branchA->getPInt());
+        $this->assertNull($branchA->getPBranch());
+        $this->assertNull($branchA->getPItems());
+
+        $branchB = new $className(['kind' => 'B']);
+        $this->assertSame(5.0, $branchB->getPBranch());
+        $this->assertSame(5, $branchB->getPItems());
     }
 
     #[DataProvider('patternDefaultConflictProvider')]

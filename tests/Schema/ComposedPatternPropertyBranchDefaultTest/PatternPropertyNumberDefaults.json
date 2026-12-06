@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "properties": {
+    "p_root": {
+      "type": "number",
+      "default": 5
+    },
+    "p_int": {
+      "type": "integer"
+    }
+  },
+  "patternProperties": {
+    "^p_i": {
+      "default": 5.0
+    },
+    "^p_": {
+      "default": 5
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["A"]
+        }
+      },
+      "required": ["kind"]
+    },
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["B"]
+        },
+        "p_branch": {
+          "type": "number",
+          "default": 5
+        },
+        "p_items": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind"]
+    }
+  ]
+}

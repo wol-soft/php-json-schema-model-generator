@@ -37,4 +37,31 @@ class NumericLiteralTest extends TestCase
             'null' => [null, null],
         ];
     }
+
+    #[DataProvider('isSameJsonValueDataProvider')]
+    public function testIsSameJsonValue(mixed $left, mixed $right, bool $expectedSame): void
+    {
+        $this->assertSame($expectedSame, NumericLiteral::isSameJsonValue($left, $right));
+        $this->assertSame($expectedSame, NumericLiteral::isSameJsonValue($right, $left));
+    }
+
+    /**
+     * A loose comparison of the int and the float was rejected: it converts the int to a float, so 2^53 + 1 equalled
+     * the float 2^53.
+     */
+    public static function isSameJsonValueDataProvider(): array
+    {
+        return [
+            'int and integral float' => [5, 5.0, true],
+            'int and fractional float' => [5, 5.5, false],
+            'different ints' => [5, 6, false],
+            'equal floats' => [5.5, 5.5, true],
+            'int beyond the float precision' => [9007199254740993, 9007199254740992.0, false],
+            'int and numeric string' => [5, '5', false],
+            'int and bool' => [1, true, false],
+            'zero and null' => [0, null, false],
+            'numbers inside of a structure' => [['a' => 5], ['a' => 5.0], true],
+            'different structures' => [['a' => 5], ['a' => 6], false],
+        ];
+    }
 }

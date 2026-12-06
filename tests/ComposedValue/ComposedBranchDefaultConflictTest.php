@@ -97,6 +97,22 @@ class ComposedBranchDefaultConflictTest extends AbstractPHPModelGeneratorTestCas
     }
 
     /**
+     * Defaults stating the same number don't conflict, although the default of a `number` is the float 30.0 and the
+     * default of an `integer` the int 30. Comparing the code of the defaults was rejected: it reported the same number
+     * of an `integer` and a `number` declaration as conflicting defaults.
+     */
+    public function testSameNumberDefaultsOfDifferentTypesDoNotConflict(): void
+    {
+        $className = $this->generateClassFromFile(
+            'RootBranchSameNumberOfDifferentTypesNoConflict.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(30, (new $className())->getTimeout());
+        $this->assertSame(10, (new $className(['timeout' => 10]))->getTimeout());
+    }
+
+    /**
      * A null default is no conflict with a branch default: the class doesn't assign a null default, so it doesn't
      * block the default of a matching branch either. Treating it like an assigned default was rejected: the root null
      * default next to a branch default and a null branch default next to the default of another branch failed the

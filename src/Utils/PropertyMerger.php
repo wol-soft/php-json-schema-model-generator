@@ -171,8 +171,7 @@ class PropertyMerger
         if (
             $existingAssignedDefault !== null
             && $incomingAssignedDefault !== null
-            && $existingAssignedDefault->getCode() !== $incomingAssignedDefault->getCode()
-            && !$this->declareEqualDefaults($existing, $incoming)
+            && !$existingAssignedDefault->declaresSameValueAs($incomingAssignedDefault)
         ) {
             throw new SchemaException(sprintf(
                 "Conflicting default values for property '%s': %s declared at '%s'"
@@ -198,25 +197,6 @@ class PropertyMerger
             // merged property. Taking it over as converted was rejected: the int property rejected its default 5.0.
             $existing->setDefaultValue(NumericLiteral::fitDefault($existing, $incomingDefault));
         }
-    }
-
-    /**
-     * Whether both declarations state the same JSON value as their default. The rendered defaults
-     * differ for the same number when one declaration is a `number` (5 is rendered as the float
-     * 5.0) and the other one an `integer` (5); comparing the rendered defaults alone was rejected:
-     * it reported declarations of the same value as conflicting. The existing declaration keeps its
-     * own rendering, which matches its type.
-     */
-    private function declareEqualDefaults(PropertyInterface $existing, PropertyInterface $incoming): bool
-    {
-        $existingDefault = $existing->getDefaultValue();
-        $incomingDefault = $incoming->getDefaultValue();
-
-        return $existingDefault !== null
-            && $incomingDefault !== null
-            && $existingDefault->hasValue()
-            && $incomingDefault->hasValue()
-            && JsonValue::equals($existingDefault->getDeclaredValue(), $incomingDefault->getDeclaredValue());
     }
 
     /**

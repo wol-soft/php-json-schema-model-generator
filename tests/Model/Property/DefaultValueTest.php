@@ -43,6 +43,20 @@ class DefaultValueTest extends TestCase
         $this->assertSame('[]', $defaultValue->getCode());
     }
 
+    public function testDefaultsAreComparedByTheDeclaredValue(): void
+    {
+        // the default 5 of a number (held as the float 5.0) states the same value as the default 5 of an integer
+        $this->assertTrue(DefaultValue::fromConvertedValue(5.0, 5)->declaresSameValueAs(DefaultValue::fromValue(5)));
+        $this->assertTrue(DefaultValue::fromValue(5.0)->declaresSameValueAs(DefaultValue::fromValue(5)));
+        $this->assertFalse(DefaultValue::fromValue(5)->declaresSameValueAs(DefaultValue::fromValue(6)));
+        $this->assertFalse(DefaultValue::fromValue(5)->declaresSameValueAs(DefaultValue::fromValue('5')));
+
+        // defaults built from code have no value: they are compared by their code
+        $this->assertTrue(DefaultValue::fromCode('Enum::A')->declaresSameValueAs(DefaultValue::fromCode('Enum::A')));
+        $this->assertFalse(DefaultValue::fromCode('Enum::A')->declaresSameValueAs(DefaultValue::fromCode('Enum::B')));
+        $this->assertFalse(DefaultValue::fromCode('5')->declaresSameValueAs(DefaultValue::fromValue(5.0)));
+    }
+
     public function testNullDefaultIsNotAssigned(): void
     {
         $defaultValue = DefaultValue::fromValue(null);

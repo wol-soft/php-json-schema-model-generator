@@ -210,6 +210,27 @@ class NumericLiteral
         return (int) $value;
     }
 
+    /**
+     * Whether both values are the same JSON value, a number being equal to the number of the other PHP type with the
+     * same value (5 and 5.0) also outside of a structure. For values which aren't held by a property of a type derived
+     * from them, e.g. two defaults stated for the same property or the enum value a default stands for. Comparing
+     * them with JsonValue::equals() alone was rejected: it distinguishes 5 from 5.0 outside of a structure, as the type
+     * of an enum or const property is derived from its values. The int and the float are compared via toInteger(), a
+     * loose comparison was rejected: it converts the int to a float, which loses the precision of a large int.
+     */
+    public static function isSameJsonValue(mixed $left, mixed $right): bool
+    {
+        if (is_int($left) && is_float($right)) {
+            return self::toInteger($right) === $left;
+        }
+
+        if (is_float($left) && is_int($right)) {
+            return self::toInteger($left) === $right;
+        }
+
+        return JsonValue::equals($left, $right);
+    }
+
     private static function convert(mixed $literal, string $numericType): mixed
     {
         if ($numericType === 'float' && is_int($literal)) {

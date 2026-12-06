@@ -495,10 +495,8 @@ class EnumPostProcessor extends PostProcessor
             }
         }
 
-        $isNumber = static fn(mixed $value): bool => is_int($value) || is_float($value);
-
         foreach ($values as $value) {
-            if ($isNumber($value) && $isNumber($default) && $value == $default) {
+            if (NumericLiteral::isSameJsonValue($value, $default)) {
                 return $value;
             }
         }

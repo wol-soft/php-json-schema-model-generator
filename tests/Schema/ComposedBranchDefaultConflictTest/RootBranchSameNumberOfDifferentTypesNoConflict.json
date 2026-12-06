@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "properties": {
+    "timeout": {
+      "type": "integer",
+      "default": 30
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "timeout": {
+          "type": "integer",
+          "default": 30
+        }
+      }
+    },
+    {
+      "properties": {
+        "timeout": {
+          "type": "number",
+          "default": 30
+        }
+      }
+    }
+  ]
+}

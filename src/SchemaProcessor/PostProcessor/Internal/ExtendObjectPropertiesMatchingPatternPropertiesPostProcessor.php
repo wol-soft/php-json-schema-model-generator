@@ -17,6 +17,7 @@ use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeNameFormatter;
 
@@ -145,12 +146,14 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 continue;
             }
 
-            $uniqueDefaults = array_unique(array_map(
-                static fn(DefaultValue $patternDefault): string => $patternDefault->getCode(),
+            $agreedPatternDefault = reset($matchingPatternDefaults);
+            $conflictingPatternDefaults = array_filter(
                 $matchingPatternDefaults,
-            ));
+                static fn(DefaultValue $patternDefault): bool =>
+                    !$patternDefault->declaresSameValueAs($agreedPatternDefault),
+            );
 
-            if (count($uniqueDefaults) > 1) {
+            if ($conflictingPatternDefaults !== []) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from multiple"
@@ -168,10 +171,9 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 );
             }
 
-            $agreedPatternDefault = reset($matchingPatternDefaults);
             $existingDefault = DefaultValue::assignedTo($property);
 
-            if ($existingDefault !== null && $existingDefault->getCode() !== $agreedPatternDefault->getCode()) {
+            if ($existingDefault !== null && !$existingDefault->declaresSameValueAs($agreedPatternDefault)) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from patternProperties"
@@ -186,11 +188,15 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 );
             }
 
+            // The pattern default is fitted to the type of the property like the default of the property itself:
+            // the stated 5.0 of an `integer` is the int 5. Taking it over as stated was rejected: the int property
+            // rejected its default 5.0.
             if ($existingDefault === null) {
                 $schema->withOwnedProperty(
                     $property->getName(),
-                    static fn(PropertyInterface $ownedProperty) =>
-                        $ownedProperty->setDefaultValue($agreedPatternDefault),
+                    static fn(PropertyInterface $ownedProperty) => $ownedProperty->setDefaultValue(
+                        NumericLiteral::fitDefault($ownedProperty, $agreedPatternDefault),
+                    ),
                 );
             }
         }
