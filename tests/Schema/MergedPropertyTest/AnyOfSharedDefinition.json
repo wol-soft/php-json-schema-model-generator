@@ -1,0 +1,34 @@
+{
+  "definitions": {
+    "code": {
+      "type": "string",
+      "minLength": 3
+    }
+  },
+  "type": "object",
+  "properties": {
+    "code": {
+      "$ref": "#/definitions/code"
+    },
+    "owner": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "code": {
+              "$ref": "#/definitions/code"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
