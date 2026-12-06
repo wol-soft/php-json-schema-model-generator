@@ -131,3 +131,7 @@ Generated code in the PHP class:
      * @return self
      */
     public function setExample(string $example): static;
+
+.. hint::
+
+    A ``*/`` in a description, a ``$comment``, an example or a property name would close the generated docblock early. It is rendered as ``*\/`` instead; the remaining text is adopted unchanged.

@@ -38,6 +38,16 @@ class RenderHelper
         return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: var_export($value, true);
     }
 
+    /**
+     * Neutralise the docblock terminator in schema-provided text (descriptions, comments, examples, property names)
+     * which is rendered into a generated docblock: a verbatim "*" followed by "/" would close the docblock early and
+     * turn the remaining text into PHP code. Nothing else is rewritten, so the text stays as documented.
+     */
+    public static function escapeDocBlockText(string $text): string
+    {
+        return str_replace('*/', '*\/', $text);
+    }
+
     public function getSimpleClassName(string $fqcn): string
     {
         $parts = explode('\\', $fqcn);
@@ -218,8 +228,8 @@ class RenderHelper
         $renderedMethods = '';
 
         // don't change to a foreach loop as the render process of a method might add additional methods
-        for ($i = 0; $i < count($schema->getMethods()); $i++) {
-            $code = $schema->getMethods()[array_keys($schema->getMethods())[$i]]->getCode();
+        for ($methodIndex = 0; $methodIndex < count($schema->getMethods()); $methodIndex++) {
+            $code = $schema->getMethods()[array_keys($schema->getMethods())[$methodIndex]]->getCode();
 
             $renderedMethods .= '    ' . self::indent($code, 1) . "\n\n";
         }

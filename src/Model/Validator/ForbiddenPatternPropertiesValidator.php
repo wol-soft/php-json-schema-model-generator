@@ -52,21 +52,21 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
 
     public function getCheck(): string
     {
-        $escapedPattern = addcslashes($this->pattern, '/');
-        $escapedPointer = addslashes($this->patternPointer);
+        $patternLiteral = var_export('/' . addcslashes($this->pattern, '/') . '/', true);
+        $pointerLiteral = var_export($this->patternPointer, true);
 
         return <<<PHP
             (function () use (\$properties, &\$invalidProperties) {
                 foreach (\$properties as \$propertyKey => \$propertyValue) {
                     \$propertyKey = (string) \$propertyKey;
-                    if (!preg_match('/$escapedPattern/', \$propertyKey)) {
+                    if (!preg_match($patternLiteral, \$propertyKey)) {
                         continue;
                     }
                     \$invalidProperties[\$propertyKey] = [
                         new \PHPModelGenerator\Exception\Generic\DeniedPropertyException(
                             \$propertyValue,
                             \$propertyKey,
-                            '$escapedPointer',
+                            $pointerLiteral,
                         ),
                     ];
                 }

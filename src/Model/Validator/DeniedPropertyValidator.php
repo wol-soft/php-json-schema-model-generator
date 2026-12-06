@@ -16,7 +16,7 @@ class DeniedPropertyValidator extends PropertyValidator implements ObjectUpdateD
     {
         parent::__construct(
             $property,
-            "array_key_exists('" . addslashes($property->getName()) . "', \$modelData)",
+            'array_key_exists(' . var_export($property->getName(), true) . ', $modelData)',
             DeniedPropertyException::class,
         );
     }
