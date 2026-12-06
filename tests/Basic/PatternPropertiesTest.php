@@ -177,6 +177,49 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $object->getAlpha());
     }
 
+    /**
+     * A matching pattern property narrows the type of, adds its default to and transfers its filter to the matching
+     * property only, not to another property referencing the same definition. The first reference to a definition is
+     * the property every later reference delegates to (p_number first, text first), so changing it in place leaked the
+     * narrowed type, the default and the filter into the other property.
+     */
+    public function testPatternPropertyChangesOnlyTheMatchingPropertyOfASharedDefinition(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ReferencedDefinitionSharedWithPatternMatchingProperty.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getPNumber'));
+        $this->assertSame(['float', 'null'], $this->getReturnTypeNames($className, 'getNumber'));
+
+        $object = new $className(['number' => 1.5, 'text' => ' text ', 'p_text' => ' text ']);
+        $this->assertSame(5, $object->getPNumber());
+        $this->assertSame(1.5, $object->getNumber());
+        $this->assertSame(' text ', $object->getText());
+        $this->assertSame('text', $object->getPText());
+
+        $object = new $className();
+        $this->assertNull($object->getNumber());
+        $this->assertNull($object->getText());
+        $this->assertSame('pattern', $object->getPText());
+    }
+
+    /**
+     * The second pattern filtering the property must see the filter the first one transferred to the copy of the
+     * property shared with the other reference to the definition, not the shared property without a filter.
+     */
+    public function testSharedDefinitionFilteredByTwoMatchingPatternsThrowsAnException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'p_text' is filtered more than once \\('trim', 'trim'\\) in file .+:"
+                . ' filters of the same property have no defined order at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile('ReferencedDefinitionFilteredByTwoPatterns.json');
+    }
+
     public function testDeclaredPropertyConflictingWithPatternThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);

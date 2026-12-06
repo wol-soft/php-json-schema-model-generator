@@ -187,7 +187,11 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             }
 
             if ($existingDefault === null) {
-                $property->setDefaultValue($agreedPatternDefault);
+                $schema->withOwnedProperty(
+                    $property->getName(),
+                    static fn(PropertyInterface $ownedProperty) =>
+                        $ownedProperty->setDefaultValue($agreedPatternDefault),
+                );
             }
         }
     }
@@ -250,19 +254,22 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                $merger->applyTypeConstraint(
-                    $property,
-                    $patternType,
-                    sprintf(
-                        "Property '%s' has type %s but the matching patternProperties pattern '%s' requires type %s:"
-                            . ' these constraints are contradictory, making this schema unsatisfiable',
-                        $property->getName(),
-                        TypeNameFormatter::fromPhpTypes($property->getType(true)->getNames()),
-                        $patternPropertiesValidator->getPattern(),
-                        TypeNameFormatter::fromPhpTypes($patternType->getNames()),
+                $schema->withOwnedProperty(
+                    $property->getName(),
+                    static fn(PropertyInterface $ownedProperty) => $merger->applyTypeConstraint(
+                        $ownedProperty,
+                        $patternType,
+                        sprintf(
+                            "Property '%s' has type %s but the matching patternProperties pattern '%s' requires type"
+                                . ' %s: these constraints are contradictory, making this schema unsatisfiable',
+                            $ownedProperty->getName(),
+                            TypeNameFormatter::fromPhpTypes($ownedProperty->getType(true)->getNames()),
+                            $patternPropertiesValidator->getPattern(),
+                            TypeNameFormatter::fromPhpTypes($patternType->getNames()),
+                        ),
+                        $patternPropertiesValidator->getSchemaProcessor(),
+                        $schema,
                     ),
-                    $patternPropertiesValidator->getSchemaProcessor(),
-                    $schema,
                 );
             }
         }
@@ -413,27 +420,34 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                $this->assertNotFilteredYet(
-                    $schema,
-                    $property,
-                    $schema->getJsonSchema()->getJson()
-                        ['patternProperties']
-                        [$patternPropertiesValidator->getPattern()]
-                        ['filter'],
-                );
+                $patternFilter = $schema->getJsonSchema()->getJson()
+                    ['patternProperties']
+                    [$patternPropertiesValidator->getPattern()]
+                    ['filter'];
 
-                (new FilterProcessor())->process(
-                    $property,
-                    $schema->getJsonSchema()->getJson()
-                        ['patternProperties']
-                        [$patternPropertiesValidator->getPattern()]
-                        ['filter'],
-                    $generatorConfiguration,
-                    $schema,
-                    // The property itself never declared a 'filter' keyword — it was
-                    // dynamically discovered as matching the pattern — so point to the
-                    // patternProperties branch that actually declared the filter.
-                    $patternPropertiesValidator->getJsonPointer() . '/filter',
+                // The owned property, not $property: a filter transferred by a previously matching pattern was added
+                // to the copy of a shared property, which the check must see.
+                $schema->withOwnedProperty(
+                    $property->getName(),
+                    function (PropertyInterface $ownedProperty) use (
+                        $schema,
+                        $generatorConfiguration,
+                        $patternPropertiesValidator,
+                        $patternFilter,
+                    ): void {
+                        $this->assertNotFilteredYet($schema, $ownedProperty, $patternFilter);
+
+                        (new FilterProcessor())->process(
+                            $ownedProperty,
+                            $patternFilter,
+                            $generatorConfiguration,
+                            $schema,
+                            // The property itself never declared a 'filter' keyword — it was
+                            // dynamically discovered as matching the pattern — so point to the
+                            // patternProperties branch that actually declared the filter.
+                            $patternPropertiesValidator->getJsonPointer() . '/filter',
+                        );
+                    },
                 );
             }
         }
