@@ -242,6 +242,14 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
              */
             protected function _process{{ viewHelper.ucfirst(property.getAttribute()) }}(array $modelData): void
             {
+                {% if viewHelper.getEmptyArrayFallbackCondition(property) %}
+                    if ({{ viewHelper.getEmptyArrayFallbackCondition(property) }}) {
+                        $this->{{ property.getAttribute(true) }} = [];
+
+                        return;
+                    }
+                {% endif %}
+
                 {% if not generatorConfiguration.isImplicitNullAllowed() and not property.isRequired() %}
                     if (!array_key_exists({{ var_export(property.getName(), true) }}, $modelData) && $this->{{ property.getAttribute(true) }} === null) {
                         return;

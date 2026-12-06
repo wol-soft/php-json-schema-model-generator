@@ -127,15 +127,21 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * The empty array is a default the generator assigns, not one the schema states, so it is not validated against
-     * the schema at generation time: an optional array with a minItems the empty array violates still generates.
+     * the schema: an optional array with a minItems the empty array violates still generates, and a missing or null
+     * value becomes the empty array without being rejected by the minItems (the property is optional).
      */
-    public function testArrayRejectingTheEmptyArrayGeneratesWithDefaultArraysToEmptyArrayEnabled(): void
+    #[DataProvider('implicitNullDataProvider')]
+    public function testArrayRejectingTheEmptyArrayWithDefaultArraysToEmptyArrayEnabled(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
             'ArrayPropertyItemAmount.json',
             (new GeneratorConfiguration())->setCollectErrors(false)->setDefaultArraysToEmptyArray(true),
+            false,
+            $implicitNull,
         );
 
+        $this->assertSame([], (new $className())->getProperty());
+        $this->assertSame([], (new $className(['property' => null]))->getProperty());
         $this->assertSame([1, 2], (new $className(['property' => [1, 2]]))->getProperty());
 
         // a provided empty array is still validated
@@ -143,6 +149,22 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->expectExceptionMessage("Array 'property' must not contain less than 2 items");
 
         new $className(['property' => []]);
+    }
+
+    /**
+     * A stated default replaces the empty array for a missing value and is validated like any provided value, while a
+     * provided null still becomes the empty array the generator assigns, which isn't validated.
+     */
+    public function testArrayWithStatedDefaultRejectingTheEmptyArrayWithDefaultArraysToEmptyArrayEnabled(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayPropertyItemAmountWithDefault.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setDefaultArraysToEmptyArray(true),
+        );
+
+        $this->assertSame([1, 2], (new $className())->getProperty());
+        $this->assertSame([], (new $className(['property' => null]))->getProperty());
+        $this->assertSame([1, 2, 3], (new $className(['property' => [1, 2, 3]]))->getProperty());
     }
 
     #[DataProvider('defaultArraysToEmptyArrayDataProvider')]

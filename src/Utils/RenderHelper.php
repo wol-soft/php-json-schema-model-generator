@@ -14,6 +14,8 @@ use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 
 class RenderHelper
 {
@@ -37,6 +39,41 @@ class RenderHelper
     public function getAssignedDefaultValue(PropertyInterface $property): ?string
     {
         return DefaultValue::assignedTo($property)?->getCode();
+    }
+
+    /**
+     * The condition under which the generated class stores the empty array of an optional array property with
+     * setDefaultArraysToEmptyArray() enabled without processing the value, null for any other property: a missing
+     * value (unless the schema states a default, which replaces it and is processed like a provided value) and a
+     * provided null. The empty array stands for an absent value, which the optional property accepts, so it is neither
+     * filtered nor validated, also when the array has a filter of its own (a transforming filter of the array then
+     * holds the empty array instead of its output for an absent value).
+     *
+     * Rejected alternatives:
+     * - Processing it like a provided value: a keyword rejecting the empty array (e.g. a minItems) made the optional
+     *   property required.
+     * - Processing it only for an array with a filter: the minItems of a filtered array would still reject it.
+     * - Running only the filters of the array on it: needs a second rendering path executing the filter validators
+     *   without the other validators.
+     */
+    public function getEmptyArrayFallbackCondition(PropertyInterface $property): ?string
+    {
+        $convertsToEmptyArray = array_filter(
+            $property->getDecorators(),
+            static fn(PropertyDecoratorInterface $decorator): bool =>
+                $decorator instanceof DefaultArrayToEmptyArrayDecorator,
+        ) !== [];
+
+        if (!$convertsToEmptyArray) {
+            return null;
+        }
+
+        $name = var_export($property->getName(), true);
+        $statedDefault = DefaultValue::assignedTo($property);
+
+        return $statedDefault !== null && $statedDefault->isStatedBySchema()
+            ? "array_key_exists($name, \$modelData) && \$modelData[$name] === null"
+            : "(\$modelData[$name] ?? null) === null";
     }
 
     public function exportValue(mixed $value): string

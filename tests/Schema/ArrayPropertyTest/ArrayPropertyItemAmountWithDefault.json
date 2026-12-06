@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "default": [1, 2]
+    }
+  }
+}
