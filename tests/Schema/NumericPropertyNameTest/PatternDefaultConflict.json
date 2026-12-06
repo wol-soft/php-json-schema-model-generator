@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "10": {
+      "type": "string"
+    }
+  },
+  "patternProperties": {
+    "1": {
+      "type": "string",
+      "default": "first"
+    },
+    "0": {
+      "type": "string",
+      "default": "second"
+    }
+  }
+}

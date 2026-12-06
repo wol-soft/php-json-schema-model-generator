@@ -105,7 +105,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
 
         // Only apply to properties explicitly declared in the root "properties" block.
         // Composition-transferred properties are handled by checkRootBranchDefaultConflict.
-        $rootPropertyNames = array_keys($json['properties'] ?? []);
+        // A numeric property name ("1000") is an integer key of the decoded JSON: cast back for the strict comparison.
+        $rootPropertyNames = array_map(strval(...), array_keys($json['properties'] ?? []));
 
         foreach ($schema->getProperties() as $property) {
             if ($property->isInternal() || !in_array($property->getName(), $rootPropertyNames, true)) {
@@ -116,6 +117,9 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             $matchingPatternDefaults = [];
 
             foreach ($json['patternProperties'] as $pattern => $patternSchema) {
+                // a numeric pattern ("1") is an integer key of the decoded JSON
+                $pattern = (string) $pattern;
+
                 if (!isset($patternSchema['default'])) {
                     continue;
                 }
@@ -286,8 +290,8 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         ];
 
         $phpNames = array_map(
-            static fn(string $t): string => $phpTypeMap[$t] ?? $t,
-            array_filter($typeNames, static fn(string $t): bool => $t !== 'null'),
+            static fn(string $typeName): string => $phpTypeMap[$typeName] ?? $typeName,
+            array_filter($typeNames, static fn(string $typeName): bool => $typeName !== 'null'),
         );
 
         if (empty($phpNames)) {

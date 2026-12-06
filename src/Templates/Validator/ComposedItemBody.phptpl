@@ -50,7 +50,8 @@
 {% if hasModifiedValuesMethod %}
     if (is_object($value)) {
         $componentModifiedValues = $this->{{ modifiedValuesMethod }}($originalModelData, $value, $validatorComponentIndex);
-        $modifiedValues = array_merge($modifiedValues, $componentModifiedValues);
+        {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+        $modifiedValues = array_replace($modifiedValues, $componentModifiedValues);
         {% if filterSourceMap %}
 
             // Hand over which filter produced the values (see getFilterSourceMap()).

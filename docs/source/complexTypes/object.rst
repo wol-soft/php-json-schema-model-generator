@@ -242,6 +242,17 @@ Generated interface:
 
 A digit followed by a lowercase letter does not start a new word (``1000string`` becomes ``get1000string()``).
 
+A purely numeric property name is supported as well (``1000`` becomes ``get1000()``). PHP stores a numeric array key
+as an integer, so the arrays the model returns (eg. ``toArray()``, ``meta()->rawInput()`` or the accessors of additional
+properties) contain the integer key ``1000`` for the property ``"1000"``.
+
+.. note::
+
+    The provided data of a nested object is an array. An array whose keys are exactly ``0`` to ``n-1`` in ascending
+    order can't be distinguished from a list (``json_decode`` returns the same array for ``{"0": "a"}`` and ``["a"]``),
+    so such a value is rejected as an array for a property of the type ``object``. As soon as any other key is present
+    the array is treated as an object.
+
 If the name normalization results in an empty attribute name (eg. '__ -- __') an exception will be thrown.
 
 If two properties of an object result in the same attribute name (eg. ``foo-bar`` and ``fooBar``, or ``SHSArtistId`` and

@@ -725,7 +725,7 @@ class SchemaProcessor
      * Transfer properties of composed properties to the given schema to offer a complete model
      * including all composed properties.
      *
-     * This is an internal pipeline mechanic (Q5.1): not a JSON Schema keyword and therefore not
+     * This is an internal pipeline mechanic: not a JSON Schema keyword and therefore not
      * a Draft modifier. It is called as an explicit post-step from generateModel after all Draft
      * modifiers have run on the root-level BaseProperty.
      *
@@ -957,13 +957,12 @@ class SchemaProcessor
             return;
         }
 
-        $this->branchFilterScope->assertAnyOfFiltersAreUnambiguous(
-            $validator,
-            $schema,
-            array_keys($seenBranchPropertyNames),
-        );
+        // PHP stores a numeric property name ("1000") as an integer key of the map: the names are cast back.
+        $branchPropertyNames = array_map(strval(...), array_keys($seenBranchPropertyNames));
 
-        foreach (array_keys($seenBranchPropertyNames) as $branchPropertyName) {
+        $this->branchFilterScope->assertAnyOfFiltersAreUnambiguous($validator, $schema, $branchPropertyNames);
+
+        foreach ($branchPropertyNames as $branchPropertyName) {
             $schema->getPropertyMerger()->checkForTotalConflict(
                 $branchPropertyName,
                 $totalBranches,
@@ -973,7 +972,7 @@ class SchemaProcessor
 
         $this->checkCrossBranchDefaultConflicts($validator, $property);
 
-        $this->propertyAttributeSynthesizer->synthesiseForValidator($validator, $schema, $seenBranchPropertyNames);
+        $this->propertyAttributeSynthesizer->synthesiseForValidator($validator, $schema, $branchPropertyNames);
     }
 
     /**

@@ -32,7 +32,9 @@ class PatternPropertiesValidatorFactory extends AbstractValidatorFactory
         }
 
         foreach ($json[$this->key] as $pattern => $patternSchema) {
-            $escapedPattern = addcslashes((string) $pattern, '/');
+            // a numeric pattern ("1") is an integer key of the decoded JSON
+            $pattern = (string) $pattern;
+            $escapedPattern = addcslashes($pattern, '/');
 
             if (@preg_match("/$escapedPattern/", '') === false) {
                 throw new SchemaException(

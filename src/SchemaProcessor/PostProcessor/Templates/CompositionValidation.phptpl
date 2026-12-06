@@ -8,7 +8,8 @@
 private function _validateComposition_{{ index }}(array &$modifiedModelData): void
 {
     $validatorIndex = {{ index }};
-    $value = $modelData = array_merge($this->_rawModelDataInput, $modifiedModelData);
+    {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+    $value = $modelData = array_replace($this->_rawModelDataInput, $modifiedModelData);
 
     {{ viewHelper.indent(validator.getValidatorSetUp(), 1) }}
     if {{ viewHelper.formatCondition(validator.getCheck(), 1) }} {

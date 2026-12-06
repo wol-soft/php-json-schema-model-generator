@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "properties": {
+    "1000": {
+      "type": "string"
+    },
+    "nested": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "2000": {
+              "type": "string",
+              "filter": "trim"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "merged": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "2000": {
+              "type": "string",
+              "filter": "trim"
+            }
+          },
+          "required": [
+            "2000"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "label"
+          ]
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "required": [
+        "1000"
+      ]
+    }
+  ]
+}
