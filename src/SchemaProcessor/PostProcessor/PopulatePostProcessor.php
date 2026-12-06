@@ -25,7 +25,6 @@ class PopulatePostProcessor extends PostProcessor
                 [
                     'schemaHookResolver' => $schemaHookResolver,
                     'modelStateRollback' => new ModelStateRollback($generatorConfiguration),
-                    'true' => true,
                     // Rendered as its own template: the body is wrapped into the model state rollback
                     // (ModelStateRollback::wrap()), which needs the code as a string to embed it at its own nesting
                     // depth.
