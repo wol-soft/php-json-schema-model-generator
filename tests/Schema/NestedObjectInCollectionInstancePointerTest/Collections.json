@@ -1,0 +1,120 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "$defs": {
+    "person": {
+      "type": "object",
+      "minProperties": 1,
+      "properties": {
+        "age": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "address": {
+          "type": "object",
+          "properties": {
+            "city": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "members": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "pair": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/person"
+        }
+      ]
+    },
+    "tail": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "items": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "rest": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "unevaluatedItems": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "grid": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "$ref": "#/$defs/person"
+        }
+      }
+    },
+    "family": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/person"
+          }
+        }
+      }
+    },
+    "contacts": {
+      "type": "object",
+      "patternProperties": {
+        "^c_": {
+          "$ref": "#/$defs/person"
+        }
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "group": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "unevaluatedProperties": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/person"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
+    }
+  }
+}
