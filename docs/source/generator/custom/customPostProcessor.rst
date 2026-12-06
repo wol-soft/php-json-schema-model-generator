@@ -50,6 +50,8 @@ What can you do inside your custom post processor?
 
 To execute code before/after the processing of the schemas override the methods **preProcess** and **postProcess** inside your custom post processor.
 
+A post processor instance is used for every run of the generator it was added to (see `Reusing a generator <../../gettingStarted.html#reusing-a-generator>`__). If your post processor collects state while processing the schemas, reset it in **preProcess** so a later run doesn't see the schemas of an earlier one.
+
 PHP Attributes
 --------------
 

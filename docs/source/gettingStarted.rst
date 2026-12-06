@@ -99,6 +99,19 @@ source text needed to locate the problem (see the note on custom providers above
 location never prevents the exception from being thrown; it only means the message names the file
 without a line and column.
 
+Reusing a generator
+^^^^^^^^^^^^^^^^^^^
+
+A generator instance may execute several *generateModels* runs, e.g. for different schema sources and
+destination directories. Each run applies the *GeneratorConfiguration* as it is at the time of the run and the
+post processors added to the generator up to then.
+
+.. warning::
+
+    The generator loads every generated class into the running PHP process. Two runs within one process must
+    therefore not generate the same classes: use a different namespace prefix per run (or a separate process) when
+    generating the same schemas again.
+
 Default interface of configured classes
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
