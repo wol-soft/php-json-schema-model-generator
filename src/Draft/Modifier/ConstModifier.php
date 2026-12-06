@@ -38,7 +38,7 @@ class ConstModifier implements ModifierInterface
             $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed() && !$property->isRequired()
                 => '!in_array($value, ' . RenderHelper::varExportArray([$json['const'], null]) . ', true)',
             default
-                => "array_key_exists('" . addslashes($property->getName()) . "', \$modelData) && \$value !== "
+                => 'array_key_exists(' . var_export($property->getName(), true) . ', $modelData) && $value !== '
                     . RenderHelper::varExportArray($json['const']),
         };
 

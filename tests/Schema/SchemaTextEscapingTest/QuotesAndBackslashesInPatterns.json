@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "patternProperties": {
+    "^it's$": false,
+    "^a\\\\b$": false,
+    "^c\\\\d$": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false
+}

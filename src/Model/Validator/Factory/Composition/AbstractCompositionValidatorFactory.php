@@ -694,7 +694,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
 
         $presenceCheck = $property instanceof BaseProperty
             ? 'true'
-            : "array_key_exists('" . addslashes($property->getName()) . "', \$modelData)";
+            : 'array_key_exists(' . var_export($property->getName(), true) . ', $modelData)';
 
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.

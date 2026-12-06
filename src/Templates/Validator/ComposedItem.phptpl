@@ -72,7 +72,7 @@
                             array_keys($modifiedModelData),
                             [
                                 {% foreach compositionProperty.getAffectedObjectProperties() as affectedObjectProperty %}
-                                    '{{ affectedObjectProperty.getName() }}',
+                                    {{ var_export(affectedObjectProperty.getName(), true) }},
                                 {% endforeach %}
                             ]
                         ){% if compositionProperty.dependsOnAddedKeys() %} &&

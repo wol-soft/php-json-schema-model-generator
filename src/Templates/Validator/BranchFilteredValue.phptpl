@@ -1,12 +1,12 @@
 (function (&$value): bool {
     // the staged values belong to the update which is in progress. A staged null: the branch
     // which owns the filter is inactive, the value stays as provided
-    if (array_key_exists('{{ property.getName() }}', $this->_stagedBranchFilteredValues)) {
-        if ($this->_stagedBranchFilteredValues['{{ property.getName() }}'] !== null) {
-            $value = $this->_stagedBranchFilteredValues['{{ property.getName() }}'][0];
+    if (array_key_exists({{ var_export(property.getName(), true) }}, $this->_stagedBranchFilteredValues)) {
+        if ($this->_stagedBranchFilteredValues[{{ var_export(property.getName(), true) }}] !== null) {
+            $value = $this->_stagedBranchFilteredValues[{{ var_export(property.getName(), true) }}][0];
         }
-    } elseif (array_key_exists('{{ property.getName() }}', $this->_branchFilteredValues)) {
-        $value = $this->_branchFilteredValues['{{ property.getName() }}'];
+    } elseif (array_key_exists({{ var_export(property.getName(), true) }}, $this->_branchFilteredValues)) {
+        $value = $this->_branchFilteredValues[{{ var_export(property.getName(), true) }}];
     }
 
     return false;

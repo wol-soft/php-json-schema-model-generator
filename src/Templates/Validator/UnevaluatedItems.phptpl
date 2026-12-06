@@ -6,7 +6,7 @@ is_array($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
 
     $unevaluatedIndices = $this->collectUnevaluatedIndices(
         $items,
-        '{{ arrayPropertyName }}',
+        {{ var_export(arrayPropertyName, true) }},
         {{ compositionSlotKeys }},
         {{ siblingTupleItemsCount }},
         {{ siblingCoversTail }},
@@ -35,7 +35,7 @@ is_array($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
 
             // The index validated against the unevaluatedItems subschema — record it so an
             // enclosing schema's unevaluatedItems accumulator can credit it.
-            $this->_evaluatedItemIndices['{{ arrayPropertyName }}'][$index] = true;
+            $this->_evaluatedItemIndices[{{ var_export(arrayPropertyName, true) }}][$index] = true;
         } catch (\Exception $exception) {
             isset($invalidItems[$index])
                 ? $invalidItems[$index][] = $exception

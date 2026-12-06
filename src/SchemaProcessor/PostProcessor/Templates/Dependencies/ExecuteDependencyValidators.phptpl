@@ -10,10 +10,13 @@ private function _executeDependencyValidators(array $modelData, array $skippedPr
     {#
         Each dependency validator checks itself whether its property is present. $value is the provided value the
         validators pass to their exception, like in the constructor.
+
+        A numeric property name is an integer key of dependencyValidators: strval keeps it a string literal, as an
+        integer literal never matches the string names in $skippedProperties under the strict in_array check.
     #}
     {% foreach dependencyValidators as propertyName, validators %}
-        if (!in_array('{{ propertyName }}', $skippedProperties, true)) {
-            $value = $modelData['{{ propertyName }}'] ?? null;
+        if (!in_array({{ var_export(strval(propertyName), true) }}, $skippedProperties, true)) {
+            $value = $modelData[{{ var_export(strval(propertyName), true) }}] ?? null;
 
             {% foreach validators as validator %}
                 {{ viewHelper.renderValidator(validator, schema, 2) }}
