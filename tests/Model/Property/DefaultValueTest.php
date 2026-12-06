@@ -98,4 +98,12 @@ class DefaultValueTest extends TestCase
 
         $defaultValue->getValue();
     }
+
+    public function testDeclaredValueOfADefaultFromCodeThrowsAnException(): void
+    {
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The default GeneratedEnum::A has no value known at generation time');
+
+        DefaultValue::fromCode('GeneratedEnum::A')->getDeclaredValue();
+    }
 }

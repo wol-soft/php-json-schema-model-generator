@@ -7,6 +7,9 @@
     },
     "p_int": {
       "type": "integer"
+    },
+    "p_float": {
+      "type": "number"
     }
   },
   "patternProperties": {

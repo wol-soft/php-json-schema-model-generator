@@ -4,6 +4,11 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Utils;
 
+use PHPModelGenerator\Model\Property\DefaultValue;
+use PHPModelGenerator\Model\Property\Property;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
+use PHPModelGenerator\Model\Validator\TypeCheckValidator;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -35,6 +40,63 @@ class NumericLiteralTest extends TestCase
             'not a number' => [NAN, null],
             'numeric string' => ['5', null],
             'null' => [null, null],
+        ];
+    }
+
+    /**
+     * A default is fitted to the numeric type the type checks of the property hold, from the value the schema declares.
+     * A default the conversion doesn't apply to (no value known at generation time, no number, a float without an int
+     * counterpart for an int property, a property whose type check admits no number) is returned unchanged: the literal
+     * value validation reports the defaults the property rejects.
+     *
+     * @param string[]|null $types The types of the type check of the property, null for a property without one
+     */
+    #[DataProvider('fitDefaultDataProvider')]
+    public function testFitDefault(
+        ?array $types,
+        DefaultValue $defaultValue,
+        bool $expectedUnchanged,
+        mixed $expectedValue,
+    ): void {
+        $property = new Property('property', null, new JsonSchema('test.json', []));
+
+        if ($types !== null) {
+            $property->addValidator(
+                count($types) === 1
+                    ? new TypeCheckValidator($types[0], $property, false)
+                    : new MultiTypeCheckValidator($types, $property, false),
+            );
+        }
+
+        $fittedDefault = NumericLiteral::fitDefault($property, $defaultValue);
+
+        if ($expectedUnchanged) {
+            $this->assertSame($defaultValue, $fittedDefault);
+
+            return;
+        }
+
+        $this->assertSame($expectedValue, $fittedDefault->getValue());
+        // the declared value is kept, so a property retyped later fits the default from it again
+        $this->assertSame($defaultValue->getDeclaredValue(), $fittedDefault->getDeclaredValue());
+    }
+
+    public static function fitDefaultDataProvider(): array
+    {
+        return [
+            'default without a value' => [['int'], DefaultValue::fromCode('Enum::A'), true, null],
+            'no number' => [['int'], DefaultValue::fromValue('5'), true, null],
+            'integral float for an int' => [['int'], DefaultValue::fromValue(5.0), false, 5],
+            'fractional float for an int' => [['int'], DefaultValue::fromValue(5.5), true, null],
+            'int for a float' => [['float'], DefaultValue::fromValue(5), false, 5.0],
+            'converted default for an int | float' => [
+                ['int', 'float'],
+                DefaultValue::fromConvertedValue(5.0, 5),
+                false,
+                5,
+            ],
+            'no type check' => [null, DefaultValue::fromConvertedValue(5.0, 5), false, 5],
+            'type check without a number' => [['string'], DefaultValue::fromValue(5), true, null],
         ];
     }
 

@@ -215,7 +215,8 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
      * 5.0), of another matching pattern (5.0 and 5 for p_int) or of a branch (p_branch): the defaults agree. Comparing
      * the code of the defaults was rejected: it reported the same number of an int and a float as conflicting defaults.
      * The pattern default is fitted to the property: the integers p_int and p_items (declared by a branch) hold the
-     * int 5 for the stated 5.0, which an int property rejected as the float 5.0.
+     * int 5 for the stated 5.0, which an int property rejected as the float 5.0, the number p_float holds the float 5.0
+     * for the stated 5.
      */
     public function testPatternDefaultsStatingTheSameNumberAgree(): void
     {
@@ -227,6 +228,7 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
         $branchA = new $className(['kind' => 'A']);
         $this->assertSame(5.0, $branchA->getPRoot());
         $this->assertSame(5, $branchA->getPInt());
+        $this->assertSame(5.0, $branchA->getPFloat());
         $this->assertNull($branchA->getPBranch());
         $this->assertNull($branchA->getPItems());
 
