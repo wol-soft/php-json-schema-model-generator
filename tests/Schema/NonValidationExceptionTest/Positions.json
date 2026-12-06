@@ -1,0 +1,364 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "$defs": {
+    "throwingString": {
+      "type": "string",
+      "format": "throwing"
+    },
+    "throwingObject": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/throwingString"
+        }
+      }
+    }
+  },
+  "properties": {
+    "count": {
+      "type": "integer"
+    },
+    "value": {
+      "$ref": "#/$defs/throwingString"
+    },
+    "arrayItem": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "tupleItem": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/throwingString"
+        }
+      ]
+    },
+    "additionalTupleItem": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "items": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "unevaluatedItem": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "unevaluatedItems": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "containsItem": {
+      "type": "array",
+      "contains": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "oneOfBranch": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/throwingString"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "anyOfBranch": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/throwingString"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "allOfBranch": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/throwingString"
+        }
+      ]
+    },
+    "notBranch": {
+      "not": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "ifCondition": {
+      "if": {
+        "$ref": "#/$defs/throwingString"
+      },
+      "then": {
+        "minLength": 1
+      }
+    },
+    "thenBranch": {
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "elseBranch": {
+      "if": {
+        "type": "integer"
+      },
+      "else": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "additionalProperty": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "patternProperty": {
+      "type": "object",
+      "patternProperties": {
+        "^key": {
+          "$ref": "#/$defs/throwingString"
+        }
+      }
+    },
+    "unevaluatedProperty": {
+      "type": "object",
+      "unevaluatedProperties": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "dependency": {
+      "type": "object",
+      "properties": {
+        "trigger": {
+          "type": "string"
+        }
+      },
+      "dependencies": {
+        "trigger": {
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/throwingString"
+            }
+          }
+        }
+      }
+    },
+    "propertyName": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "objectLevelAllOf": {
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/throwingString"
+            }
+          }
+        }
+      ]
+    },
+    "objectLevelOneOf": {
+      "type": "object",
+      "oneOf": [
+        {
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/throwingString"
+            }
+          }
+        },
+        {
+          "required": [
+            "other"
+          ]
+        }
+      ]
+    },
+    "object": {
+      "$ref": "#/$defs/throwingObject"
+    },
+    "objectArrayItem": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectTupleItem": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/throwingObject"
+        }
+      ]
+    },
+    "objectAdditionalTupleItem": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "items": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectUnevaluatedItem": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "unevaluatedItems": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectContainsItem": {
+      "type": "array",
+      "contains": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectOneOfBranch": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/throwingObject"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "objectAnyOfBranch": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/throwingObject"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "objectAllOfBranch": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/throwingObject"
+        }
+      ]
+    },
+    "objectNotBranch": {
+      "not": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectIfCondition": {
+      "if": {
+        "$ref": "#/$defs/throwingObject"
+      },
+      "then": {
+        "minProperties": 1
+      }
+    },
+    "objectThenBranch": {
+      "if": {
+        "type": "object"
+      },
+      "then": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectElseBranch": {
+      "if": {
+        "type": "integer"
+      },
+      "else": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectAdditionalProperty": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectPatternProperty": {
+      "type": "object",
+      "patternProperties": {
+        "^key": {
+          "$ref": "#/$defs/throwingObject"
+        }
+      }
+    },
+    "objectUnevaluatedProperty": {
+      "type": "object",
+      "unevaluatedProperties": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    },
+    "objectDependency": {
+      "type": "object",
+      "properties": {
+        "trigger": {
+          "type": "string"
+        }
+      },
+      "dependencies": {
+        "trigger": {
+          "properties": {
+            "value": {
+              "$ref": "#/$defs/throwingObject"
+            }
+          }
+        }
+      }
+    },
+    "filteredArrayItem": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "filter": "dateTime"
+      }
+    },
+    "filteredOneOfBranch": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "filter": "dateTime"
+            }
+          }
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "contentArrayItem": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "contentMediaType": "application/json"
+      }
+    }
+  }
+}
