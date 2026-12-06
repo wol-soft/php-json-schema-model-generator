@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      ]
+    }
+  }
+}
