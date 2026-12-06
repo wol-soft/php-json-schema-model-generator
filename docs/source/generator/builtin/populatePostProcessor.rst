@@ -27,7 +27,7 @@ Generated interface with the **PopulatePostProcessor**:
     public function setExample(string $example): static;
     public function getExample(): ?string;
 
-    public function populate(array $modelData): self;
+    public function populate(array $modelData): static;
 
 Now let's have a look at the behaviour of the generated model:
 
