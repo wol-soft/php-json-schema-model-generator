@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "owner": {
+          "title": "Owner",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    {
+      "properties": {
+        "owner": {
+          "title": "Owner",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      }
+    }
+  ]
+}
