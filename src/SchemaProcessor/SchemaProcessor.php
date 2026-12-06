@@ -68,8 +68,22 @@ class SchemaProcessor
      * @var Schema[]
      */
     protected array $processedFileSchemas = [];
+    /**
+     * The merged classes of a $ref with object keywords beside it, keyed by the document the reference resolves against
+     * (file and base $id) and the signature of the property schema: identical merges share one class.
+     *
+     * @var Schema[]
+     */
+    private array $processedObjectRefSiblingMergedSchemas = [];
     /** @var string[] */
     protected array $generatedFiles = [];
+    /**
+     * The target files of all classes created in this run. A class claims its file when it is created, not when it is
+     * rendered, as the nested classes of a class are completed before the class itself.
+     *
+     * @var array<string, true>
+     */
+    private array $claimedClassFiles = [];
     /**
      * The roots which were skipped with a warning, keyed by file and pointer. A skipped root is not registered as a
      * processed schema, so a file which is referenced by another file is processed again by the reference.
@@ -244,6 +258,8 @@ class SchemaProcessor
             return $this->processedSchema[$schemaSignature];
         }
 
+        $className = $this->claimClassName($classPath, $className, $jsonSchema, $schemaSignature, $initialClass);
+
         $schema = new Schema(
             $this->getTargetFileName($classPath, $className),
             $classPath,
@@ -400,7 +416,8 @@ class SchemaProcessor
      * directly into the merged Schema via a base-property pass. The caller is responsible for
      * transferring the $ref's nested Schema's properties into the merged Schema (with allOf
      * semantics for name collisions) inside an onResolve callback, and for calling
-     * generateClassFile() once the ref has resolved.
+     * generateClassFile() once the ref has resolved. An identical merge is created once only: the
+     * caller looks it up with getProcessedObjectRefSiblingMergedSchema() first and reuses it as it is.
      *
      * @throws SchemaException
      */
@@ -410,11 +427,17 @@ class SchemaProcessor
         JsonSchema $propertySchema,
         array $siblingJson,
     ): Schema {
-        $mergedClassName = $this->generatorConfiguration->getClassNameGenerator()->getClassName(
-            $propertyName,
+        $mergeKey = $this->getObjectRefSiblingMergeKey($propertySchema);
+        $mergedClassName = $this->claimClassName(
+            $parentSchema->getClassPath(),
+            $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+                $propertyName,
+                $propertySchema,
+                true,
+                $this->currentClassName,
+            ),
             $propertySchema,
-            true,
-            $this->currentClassName,
+            $mergeKey,
         );
 
         // Exclude keywords that belong to the outer property (not the merged class body).
@@ -436,6 +459,8 @@ class SchemaProcessor
             $this->generatorConfiguration,
         );
 
+        $this->processedObjectRefSiblingMergedSchemas[$mergeKey] = $mergedSchema;
+
         // Process the sibling structural keywords directly into the merged Schema as a base
         // property. This registers sibling-defined properties (via PropertiesValidatorFactory,
         // RequiredPropertyValidator, etc.) on the merged Schema before the $ref's properties
@@ -448,6 +473,76 @@ class SchemaProcessor
         );
 
         return $mergedSchema;
+    }
+
+    public function getProcessedObjectRefSiblingMergedSchema(JsonSchema $propertySchema): ?Schema
+    {
+        return $this->processedObjectRefSiblingMergedSchemas[$this->getObjectRefSiblingMergeKey($propertySchema)]
+            ?? null;
+    }
+
+    /**
+     * The signature contains the reference as it is written, so the document it resolves against is part of the key:
+     * the same reference in another file or below another $id points to another schema. The signature alone (like the
+     * deduplication of generateModel()) would hand such a merge the class of the other document.
+     */
+    private function getObjectRefSiblingMergeKey(JsonSchema $propertySchema): string
+    {
+        return md5(
+            join("\n", [$propertySchema->getFile(), $propertySchema->getBaseId(), $propertySchema->getSignature()]),
+        );
+    }
+
+    /**
+     * Several schemas of one class may declare the same property with different objects (the branches of a
+     * composition, the schemas of schema dependencies), and a class name which is derived from the property name is
+     * the same for all of them. A derived name which is already taken by another class gets the given hash appended,
+     * so the class processed first keeps the name it always had. The hash identifies the schema the same way the
+     * deduplication of the calling site does, so two classes which are not deduplicated never get the same name.
+     *
+     * A name chosen by the schema author (see hasExplicitClassName()) and the name of an initial class are never
+     * changed: the author addresses the class by its name. Their collision fails when the class is rendered, as
+     * before. Making ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable,
+     * so a custom generator would keep producing the colliding names. Appending the hash to every name derived inside
+     * a composition branch or a schema dependency was rejected as well: it would rename every such class, including
+     * all which never collide.
+     */
+    private function claimClassName(
+        string $classPath,
+        string $className,
+        JsonSchema $namingSchema,
+        string $hash,
+        bool $initialClass = false,
+    ): string {
+        if (
+            !$initialClass
+            && isset($this->claimedClassFiles[$this->getTargetFileName($classPath, $className)])
+            && !$this->hasExplicitClassName($namingSchema)
+        ) {
+            $className .= $hash;
+        }
+
+        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = true;
+
+        return $className;
+    }
+
+    /**
+     * Whether the class name of the schema is chosen by the schema author: a title, an $id, an $anchor or the key of a
+     * definition. The decision is taken from the schema rather than from the name, so it holds for a custom
+     * ClassNameGenerator as well.
+     */
+    private function hasExplicitClassName(JsonSchema $jsonSchema): bool
+    {
+        $json = $jsonSchema->getJson();
+
+        if (isset($json['title']) || isset($json['$id']) || isset($json['$anchor'])) {
+            return true;
+        }
+
+        $segments = explode('/', $jsonSchema->getPointer());
+
+        return count($segments) >= 2 && in_array($segments[count($segments) - 2], ['definitions', '$defs'], true);
     }
 
     /**
@@ -501,15 +596,17 @@ class SchemaProcessor
         $schemaSignature = $jsonSchema->getSignature();
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
-            $mergedClassName = $this
-                ->getGeneratorConfiguration()
-                ->getClassNameGenerator()
-                ->getClassName(
+            $mergedClassName = $this->claimClassName(
+                $schema->getClassPath(),
+                $this->generatorConfiguration->getClassNameGenerator()->getClassName(
                     $property->getName(),
                     $propertySchema,
                     true,
                     $this->getCurrentClassName(),
-                );
+                ),
+                $jsonSchema,
+                $schemaSignature,
+            );
 
             $mergedPropertySchema = new Schema(
                 $this->getTargetFileName($schema->getClassPath(), $mergedClassName),
