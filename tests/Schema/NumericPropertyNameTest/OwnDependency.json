@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "1000": {
+      "type": "string"
+    },
+    "other": {
+      "type": "string"
+    }
+  },
+  "dependencies": {
+    "1000": [
+      "other"
+    ]
+  }
+}

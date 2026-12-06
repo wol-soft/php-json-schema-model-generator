@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "10": {
+      "type": "string"
+    }
+  },
+  "patternProperties": {
+    "^1": {
+      "type": "string",
+      "default": "pattern default"
+    }
+  }
+}
