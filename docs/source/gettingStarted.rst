@@ -398,6 +398,24 @@ If you want to customize the exception handling you can set an own ErrorRegistry
     (new GeneratorConfiguration())
         ->setErrorRegistryClass(MyCustomException::class);
 
+Exceptions which are no validation errors
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A generated model only evaluates the results of a validation: a ``ValidationException``, or the error registry which
+collects them. Any other exception raised while a value is validated, for example by a
+`custom format validator <types/string.html#custom-formats>`__ which throws instead of returning ``false`` or by the code
+of a `schema hook <generator/custom/customPostProcessor.html#schema-hooks>`__, leaves the model unchanged as the
+original exception object. This applies in both error modes and wherever the value is nested: a nested object, an array
+item, an additional or pattern property, a branch of a composition (also of a ``not``), a conditional or a dependency.
+
+Such an exception is not converted into a validation error, as it signals a defect rather than an invalid value: inside
+a ``not``, an ``if`` condition, a ``contains`` or an ``anyOf``/``oneOf`` a crashing validator would otherwise turn into
+a validation verdict, a ``not`` would even accept the value. Errors collected before the exception are dropped with the
+model, and a setter or ``populate`` call which is aborted by the exception keeps the previous state of the model.
+
+`Filters <nonStandardExtensions/filter.html>`__ and `content validators <types/string.html#content-validation>`__ are
+the exception: they signal an invalid value by throwing, so their exceptions are converted into validation errors.
+
 Serialization methods
 ^^^^^^^^^^^^^^^^^^^^^
 

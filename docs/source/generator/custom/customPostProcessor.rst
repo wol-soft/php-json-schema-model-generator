@@ -157,6 +157,12 @@ The code of a hook is inserted verbatim. Render values which originate from the 
 a PHP literal (eg. with ``var_export``) instead of interpolating them into a string literal, as a name may contain
 quotes or backslashes.
 
+An exception thrown by the code of a hook leaves the model unchanged, also if the hook belongs to a nested object, an
+array item or a branch of a composition (compare
+`exceptions which are no validation errors <../../gettingStarted.html#exceptions-which-are-no-validation-errors>`__). A
+``ValidationException`` is the result of a validation instead: a model which contains the model of the hook as a nested
+object evaluates it like the other errors of the nested object.
+
 A post processor which records the properties changed via the setters:
 
 .. code-block:: php
