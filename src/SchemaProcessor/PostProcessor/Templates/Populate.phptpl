@@ -35,7 +35,8 @@ public function populate(array $modelData): self
 
     {{ viewHelper.indent(modelStateRollback.wrap(schema, renderPopulateBody()), 1) }}
 
-    $this->_rawModelDataInput = array_merge($this->_rawModelDataInput, $modelData);
+    {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+    $this->_rawModelDataInput = array_replace($this->_rawModelDataInput, $modelData);
 
     {% if schema.hasMethod('_prepareBranchFilteredValues') %}
         $this->_applyBranchFilteredValues($preparedBranchFilteredValues);
