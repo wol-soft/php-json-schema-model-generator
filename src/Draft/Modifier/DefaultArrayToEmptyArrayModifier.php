@@ -40,7 +40,7 @@ class DefaultArrayToEmptyArrayModifier implements ModifierInterface
         // it runs after the modifiers of the array type) and replaces the empty array. A stated null default
         // therefore isn't assigned; the decorator above still turns the not provided value into an empty array.
         if ($property->getDefaultValue() === null) {
-            $property->setDefaultValue(DefaultValue::fromValue([]));
+            $property->setDefaultValue(DefaultValue::fromGeneratedValue([]));
         }
     }
 }

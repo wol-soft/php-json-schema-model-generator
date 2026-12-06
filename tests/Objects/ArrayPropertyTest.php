@@ -125,6 +125,26 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame([], (new $className())->getProperty());
     }
 
+    /**
+     * The empty array is a default the generator assigns, not one the schema states, so it is not validated against
+     * the schema at generation time: an optional array with a minItems the empty array violates still generates.
+     */
+    public function testArrayRejectingTheEmptyArrayGeneratesWithDefaultArraysToEmptyArrayEnabled(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayPropertyItemAmount.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setDefaultArraysToEmptyArray(true),
+        );
+
+        $this->assertSame([1, 2], (new $className(['property' => [1, 2]]))->getProperty());
+
+        // a provided empty array is still validated
+        $this->expectException(MinItemsException::class);
+        $this->expectExceptionMessage("Array 'property' must not contain less than 2 items");
+
+        new $className(['property' => []]);
+    }
+
     #[DataProvider('defaultArraysToEmptyArrayDataProvider')]
     public function testValidValueWithDefaultArraysToEmptyArrayEnabled(?array $input, array $expectedOutput): void
     {

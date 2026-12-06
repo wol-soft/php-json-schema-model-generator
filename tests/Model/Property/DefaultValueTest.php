@@ -28,6 +28,19 @@ class DefaultValueTest extends TestCase
         $this->assertSame('0', DefaultValue::fromValue(0)->getCode());
         $this->assertFalse(DefaultValue::fromValue(0)->isNull());
         $this->assertFalse(DefaultValue::fromValue(false)->isNull());
+        $this->assertTrue(DefaultValue::fromValue(0)->isStatedBySchema());
+        $this->assertTrue(DefaultValue::fromConvertedValue(5.0, 5)->isStatedBySchema());
+    }
+
+    public function testGeneratedDefaultIsNotStatedBySchema(): void
+    {
+        $defaultValue = DefaultValue::fromGeneratedValue([]);
+
+        $this->assertFalse($defaultValue->isStatedBySchema());
+        $this->assertTrue($defaultValue->hasValue());
+        $this->assertSame([], $defaultValue->getValue());
+        $this->assertSame([], $defaultValue->getDeclaredValue());
+        $this->assertSame('[]', $defaultValue->getCode());
     }
 
     public function testNullDefaultIsNotAssigned(): void

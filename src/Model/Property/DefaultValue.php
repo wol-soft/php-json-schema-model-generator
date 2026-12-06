@@ -24,6 +24,7 @@ final class DefaultValue
         private readonly bool $hasValue,
         private readonly mixed $value,
         private readonly mixed $declaredValue,
+        private readonly bool $statedBySchema = true,
     ) {}
 
     /**
@@ -43,6 +44,18 @@ final class DefaultValue
     public static function fromConvertedValue(mixed $value, mixed $declaredValue): self
     {
         return new self(RenderHelper::varExportArray($value), true, $value, $declaredValue);
+    }
+
+    /**
+     * A default the generator assigns to a property of the schema although the schema states none, e.g. the empty
+     * array of an optional array with setDefaultArraysToEmptyArray(). It isn't validated against the schema: the
+     * schema doesn't state it, so a schema rejecting it (an array with a minItems) isn't contradictory. Validating it
+     * like a stated default was rejected: the generation failed for a valid schema with a message naming a default
+     * the author never wrote.
+     */
+    public static function fromGeneratedValue(mixed $value): self
+    {
+        return new self(RenderHelper::varExportArray($value), true, $value, $value, false);
     }
 
     /**
@@ -101,6 +114,15 @@ final class DefaultValue
         }
 
         return $this->declaredValue;
+    }
+
+    /**
+     * Whether the schema states the default (directly, or as the value the generator converted), false for a default
+     * the generator assigns on its own (see fromGeneratedValue())
+     */
+    public function isStatedBySchema(): bool
+    {
+        return $this->statedBySchema;
     }
 
     /**

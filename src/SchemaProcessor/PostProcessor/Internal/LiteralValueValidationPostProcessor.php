@@ -480,10 +480,11 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      * The default is validated as the generated class assigns it (an int default of a number is the float the class
      * holds), which is the value of the default of the property. A null default is validated as well, although the
      * class doesn't assign it: the schema states it. A default built from code (e.g. a case of a generated enum) has
-     * no value known at generation time and is not validated. A null default of an optional property which rejects null
-     * (no implicit null) is reported with a warning only. The default of a scalar composition branch is dropped by
-     * DefaultValueModifier, so only a property of an object (or array items) can sit below a branch: there it is
-     * reported with a warning like every other schema below a branch of an anyOf, oneOf, not, if, then or else.
+     * no value known at generation time and is not validated, neither is a default the generator assigns although
+     * the schema states none (see DefaultValue::fromGeneratedValue()). A null default of an optional property which
+     * rejects null (no implicit null) is reported with a warning only. The default of a scalar composition branch is
+     * dropped by DefaultValueModifier, so only a property of an object (or array items) can sit below a branch: there
+     * it is reported with a warning like every other schema below a branch of an anyOf, oneOf, not, if, then or else.
      *
      * @throws SchemaException
      */
@@ -491,7 +492,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
     {
         $defaultValue = $property->getDefaultValue();
 
-        if ($defaultValue === null || !$defaultValue->hasValue()) {
+        if ($defaultValue === null || !$defaultValue->hasValue() || !$defaultValue->isStatedBySchema()) {
             return;
         }
 
