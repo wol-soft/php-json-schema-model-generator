@@ -6,11 +6,6 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class DefaultArrayToEmptyArrayDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class DefaultArrayToEmptyArrayDecorator implements PropertyDecoratorInterface
 {
     /**

@@ -14,11 +14,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInte
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
 use PHPModelGenerator\Utils\ResolvableInterface;
 
-/**
- * Interface PropertyInterface
- *
- * @package PHPModelGenerator\Model
- */
 interface PropertyInterface extends ResolvableInterface
 {
     public function getName(): string;

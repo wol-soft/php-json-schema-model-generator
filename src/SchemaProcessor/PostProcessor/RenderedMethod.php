@@ -14,11 +14,6 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class RenderedMethod
- *
- * @package PHPModelGenerator\SchemaProcessor\PostProcessor
- */
 class RenderedMethod implements MethodInterface
 {
     public function __construct(

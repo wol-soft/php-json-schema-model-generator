@@ -8,11 +8,7 @@ use PHPModelGenerator\Filter\FilterInterface;
 use PHPModelGenerator\Filter\NotEmpty;
 
 /**
- * Class NotEmptyFilter
- *
  * Removes empty elements from an array
- *
- * @package PHPModelGenerator\PropertyProcessor\Filter
  */
 class NotEmptyFilter implements FilterInterface
 {

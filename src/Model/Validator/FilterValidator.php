@@ -22,8 +22,6 @@ class FilterValidator extends PropertyTemplateValidator
     private bool $executed = true;
 
     /**
-     * FilterValidator constructor.
-     *
      * @throws SchemaException
      * @throws ReflectionException
      */

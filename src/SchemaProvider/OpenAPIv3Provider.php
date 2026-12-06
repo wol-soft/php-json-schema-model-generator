@@ -17,8 +17,6 @@ class OpenAPIv3Provider implements SchemaProviderInterface
     private string $rawSource;
 
     /**
-     * OpenAPIv3Provider constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(private string $sourceFile)

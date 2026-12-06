@@ -14,19 +14,12 @@ use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class PatternPropertiesValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PatternPropertiesValidator extends PropertyTemplateValidator implements ObjectUpdateDependentValidatorInterface
 {
     private readonly PropertyInterface $validationProperty;
     private readonly string $key;
 
     /**
-     * PatternPropertiesValidator constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(

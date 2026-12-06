@@ -10,11 +10,6 @@ use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
 use PHPModelGenerator\SchemaProcessor\ModelUpdate\DependencyValidation;
 use PHPModelGenerator\SchemaProcessor\ModelUpdate\ModelStateRollback;
 
-/**
- * Class PopulatePostProcessor
- *
- * @package PHPModelGenerator\SchemaProcessor\PostProcessor
- */
 class PopulatePostProcessor extends PostProcessor
 {
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void

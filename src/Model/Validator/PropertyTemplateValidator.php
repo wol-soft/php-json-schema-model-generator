@@ -11,19 +11,11 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Utils\RenderFactory;
 
-/**
- * Class PropertyTemplateValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PropertyTemplateValidator extends AbstractPropertyValidator
 {
     /** @var Schema|null */
     protected $scope;
 
-    /**
-     * PropertyTemplateValidator constructor.
-     */
     public function __construct(
         PropertyInterface $property,
         protected string $template,
