@@ -105,7 +105,6 @@ class RefResolver implements PropertyProducerInterface
                     $propertyName,
                     $path,
                     $required,
-                    $propertySchema->getJson()['_dependencies'] ?? null,
                     $isArrayItem,
                     $propertySchema->isObjectAssertedByContext(),
                 );
