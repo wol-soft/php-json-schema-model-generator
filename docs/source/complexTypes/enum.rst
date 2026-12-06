@@ -114,14 +114,22 @@ generation time against the other keywords of their property, with the same vali
   of the definition are checked against the keywords next to the reference and vice versa:
   ``{"$ref": "#/$defs/letter", "minLength": 2}`` with ``"letter": {"type": "string", "const": "a"}`` fails with
   ``Property 'example' in file ... can never be valid: its const "a" violates 'minLength' 2``.
-* An ``anyOf`` or ``oneOf`` whose every branch can never be satisfied - through its values, or through a type which
-  doesn't overlap the type of the property - and an ``if`` / ``then`` / ``else`` whose ``then`` and ``else`` both can't,
-  fail the generation like the values they consist of:
+* An ``anyOf`` or ``oneOf`` whose every branch can never be satisfied - through its values, through a type which
+  doesn't overlap the type of the property, or as it accepts no value by design (``false``, or a ``not`` of a schema
+  accepting every value like ``{"not": {}}``) - and an ``if`` / ``then`` / ``else`` whose ``then`` and ``else`` both
+  can't, fail the generation like the values they consist of. This applies to the compositions of the schema itself
+  (named like its class) as well as to the ones of a property:
 
   .. code-block:: text
 
       Property 'example' in file ... can never be valid: no anyOf branch can be satisfied: #1 (its const 1 violates 'type' 'string'), #2 (its const 2 violates 'type' 'string')
+      Property 'example' in file ... can never be valid: no anyOf branch can be satisfied: #1 (it is false and accepts no value), #2 (its const 1 violates 'type' 'string')
       Property 'example' in file ... can never be valid: neither the then nor the else branch can be satisfied: then (...), else (...)
+
+* A schema which accepts no value by design is the way to deny a property, so it is never reported on its own:
+  ``false``, ``{"not": {}}``, ``{"not": true}``, an ``allOf`` with a ``false`` branch, or an ``anyOf`` / ``oneOf`` /
+  ``then`` + ``else`` consisting of such schemas only (the generator warns about an always-unsatisfiable composition).
+  Only together with a branch which can never be satisfied through its values or its type does it fail the generation.
 
 * Below a branch of an ``anyOf``, ``oneOf``, ``not``, ``if``, ``then`` or ``else`` such a schema only makes the branch
   dead while the other branches still accept the value, so it is reported with a warning naming the branch instead.

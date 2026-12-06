@@ -182,7 +182,9 @@ While the branch is active the declared type is still enforced. A property which
       branch is rejected with a ``ConditionalException`` at runtime, all other values are valid.
       E.g. ``"if": {"required": ["kind"]}, "then": false`` on an object denies the key ``kind``.
       If both ``then`` and ``else`` are ``false``, any provided value is rejected and the generator
-      emits a warning at generation time.
+      emits a warning at generation time. A ``false`` branch next to a branch which can never be
+      satisfied through its values or its type (e.g. ``"then": false, "else": {"const": 1}`` on a
+      ``string``) rejects the schema with a ``SchemaException``.
     - ``then: true`` / ``else: true`` — when the relevant branch is entered, any value is
       accepted; treated as absent (no additional constraint).
 

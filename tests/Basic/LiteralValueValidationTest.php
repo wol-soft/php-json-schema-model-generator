@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Basic;
 
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
@@ -51,8 +52,11 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            '/^' . str_replace(preg_quote('{file}', '/'), '\S+\.json', preg_quote($expectedMessage, '/'))
-                . ' at line \d+, column \d+$/',
+            '/^' . str_replace(
+                [preg_quote('{file}', '/'), preg_quote('{class}', '/')],
+                ['\S+\.json', '\w+'],
+                preg_quote($expectedMessage, '/'),
+            ) . ' at line \d+, column \d+$/',
         );
 
         $this->generateClassFromFileTemplate(
@@ -179,6 +183,120 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                     . " satisfied: then (its const 1 violates 'type' 'string'), else (its const 2 violates 'type'"
                     . " 'string')",
             ],
+            // A false branch accepts no value, so it counts as dead like a branch dead through its values.
+            'every anyOf branch dead through false or its const' => [
+                '{"type": "string", "anyOf": [false, {"const": 1}]}',
+                "Property 'property' in file {file} can never be valid: no anyOf branch can be satisfied: #1 (it is"
+                    . " false and accepts no value), #2 (its const 1 violates 'type' 'string')",
+            ],
+            'then false and else dead through its const' => [
+                '{"type": "string", "if": {"minLength": 2}, "then": false, "else": {"const": 1}}',
+                "Property 'property' in file {file} can never be valid: neither the then nor the else branch can be"
+                    . " satisfied: then (it is false and accepts no value), else (its const 1 violates 'type'"
+                    . " 'string')",
+            ],
+            // A branch which is the not of a schema accepting every value accepts no value either.
+            'every oneOf branch dead through a not of the empty schema or its enum' => [
+                '{"type": "string", "oneOf": [{"not": {}}, {"enum": [1, 2]}]}',
+                "Property 'property' in file {file} can never be valid: no oneOf branch can be satisfied: #1 (its not"
+                    . " schema accepts every value), #2 (every enum value violates the schema of the property: 1"
+                    . " ('type' 'string'), 2 ('type' 'string'))",
+            ],
+            'every anyOf branch dead through a not of true or its const' => [
+                '{"type": "string", "anyOf": [{"not": true}, {"const": 1}]}',
+                "Property 'property' in file {file} can never be valid: no anyOf branch can be satisfied: #1 (its not"
+                    . " schema accepts every value), #2 (its const 1 violates 'type' 'string')",
+            ],
+            // A denial nested in a branch counts as well, once a branch is dead through a contradiction.
+            'every anyOf branch dead through a nested denial or its const' => [
+                '{"type": "string", "anyOf": [{"allOf": [false]}, {"const": 1}]}',
+                "Property 'property' in file {file} can never be valid: no anyOf branch can be satisfied: #1 (allOf"
+                    . " branch #1 can never be satisfied: it is false and accepts no value), #2 (its const 1 violates"
+                    . " 'type' 'string')",
+            ],
+            // The composition of an object property belongs to the schema of the object, which is named like its
+            // class, as by the check of the types of the branches.
+            'every anyOf branch of an object property dead through its const' => [
+                '{"type": "object", "anyOf": [{"const": 1}, {"const": 2}]}',
+                "Property '{class}' in file {file} can never be valid: no anyOf branch can be satisfied: #1 (its const"
+                    . " 1 violates 'type' 'object'), #2 (its const 2 violates 'type' 'object')",
+            ],
+        ];
+    }
+
+    /**
+     * The compositions of the schema itself are validated like the ones of a property: the class rejected every object
+     * while only a warning per branch was reported. The schema is named like the class, as by the check of the types of
+     * the branches.
+     */
+    #[DataProvider('unsatisfiableSchemaCompositionDataProvider')]
+    public function testCompositionOfTheSchemaWithoutASatisfiableBranchIsRejected(
+        string $composition,
+        string $reason,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property '\\w+' in file \\S+\\.json can never be valid: " . preg_quote($reason, '/')
+                . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFileTemplate('SchemaCompositionTemplate.json', [$composition], escape: false);
+    }
+
+    public static function unsatisfiableSchemaCompositionDataProvider(): array
+    {
+        return [
+            'anyOf dead through its values' => [
+                '"anyOf": [{"const": 1}, {"enum": [2, 3]}]',
+                "no anyOf branch can be satisfied: #1 (its const 1 violates 'type' 'object'), #2 (every enum value"
+                    . " violates the schema of the property: 2 ('type' 'object'), 3 ('type' 'object'))",
+            ],
+            'oneOf dead through false and its const' => [
+                '"oneOf": [false, {"const": 1}]',
+                "no oneOf branch can be satisfied: #1 (it is false and accepts no value), #2 (its const 1 violates"
+                    . " 'type' 'object')",
+            ],
+            'then and else dead through their const' => [
+                '"if": {"required": ["kind"]}, "then": {"const": 1}, "else": {"const": 2}',
+                "neither the then nor the else branch can be satisfied: then (its const 1 violates 'type' 'object'),"
+                    . " else (its const 2 violates 'type' 'object')",
+            ],
+        ];
+    }
+
+    /**
+     * A schema accepting no value on its own (false, the not of a schema accepting every value, an allOf with a false
+     * branch) is how a property is forbidden: it only makes a branch holding it dead, the property itself isn't
+     * reported. Rejecting it was ruled out: `{"not": {}}` is the common way to deny a property. That an absent property
+     * with a `not` is accepted is pinned by ComposedNotTest::testNotProvidedOptionalPropertyWithNotIsValid().
+     */
+    #[DataProvider('forbiddenPropertyDataProvider')]
+    public function testForbiddenPropertyIsNotReported(string $propertySchema): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFileTemplate(
+            'PropertyTemplate.json',
+            [$propertySchema],
+            (new GeneratorConfiguration())->setLogger($recordingLogger)->setCollectErrors(false),
+            escape: false,
+        );
+
+        $this->assertSame([], $this->collectWarnings($recordingLogger, self::BRANCH_WARNING, ['pointer']));
+
+        $this->expectException(ValidationException::class);
+
+        new $className(['property' => 'value']);
+    }
+
+    public static function forbiddenPropertyDataProvider(): array
+    {
+        return [
+            'not of the empty schema' => ['{"not": {}}'],
+            'not of true' => ['{"not": true}'],
+            'allOf with a false branch' => ['{"allOf": [false]}'],
+            // Every branch is a denial: the composition denies the property like false, which its factory warns about.
+            'anyOf of denials only' => ['{"anyOf": [false, {"not": {}}, {"allOf": [false]}]}'],
         ];
     }
 
@@ -571,8 +689,35 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                     "no anyOf branch can be satisfied: #1 (its const 1 violates 'type' 'string'), #2 (its const 2"
                         . " violates 'type' 'string')",
                 ],
+                [
+                    '/properties/deadObjectAnyOfInAnyOfBranch/anyOf/0/anyOf/0',
+                    'nested class',
+                    "its const 1 violates 'type' 'object'",
+                ],
+                [
+                    '/properties/deadObjectAnyOfInAnyOfBranch/anyOf/0/anyOf/1',
+                    'nested class',
+                    "its const 2 violates 'type' 'object'",
+                ],
+                [
+                    '/properties/deadObjectAnyOfInAnyOfBranch/anyOf/0',
+                    'nested class',
+                    "no anyOf branch can be satisfied: #1 (its const 1 violates 'type' 'object'), #2 (its const 2"
+                        . " violates 'type' 'object')",
+                ],
             ],
-            $this->collectWarnings($recordingLogger, self::BRANCH_WARNING, ['pointer', 'property', 'reason']),
+            array_map(
+                // The composition of an object belongs to the schema of the object, which is named like its class.
+                function (array $warning): array {
+                    if (str_starts_with($warning[0], '/properties/deadObjectAnyOfInAnyOfBranch/')) {
+                        $this->assertMatchesRegularExpression('/^\w+_DeadObjectAnyOfInAnyOfBranch\w+$/', $warning[1]);
+                        $warning[1] = 'nested class';
+                    }
+
+                    return $warning;
+                },
+                $this->collectWarnings($recordingLogger, self::BRANCH_WARNING, ['pointer', 'property', 'reason']),
+            ),
         );
 
         // The other branches still accept their values.
@@ -582,10 +727,12 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
             'itemsInOneOf' => 'text',
             'defaultInAnyOf' => 'text',
             'deadAnyOfInAnyOfBranch' => 5,
+            'deadObjectAnyOfInAnyOfBranch' => 7,
         ]);
         $this->assertSame('b', $object->getKind());
         $this->assertSame('text', $object->getObjectInAnyOf());
         $this->assertSame(5, $object->getDeadAnyOfInAnyOfBranch());
+        $this->assertSame(7, $object->getDeadObjectAnyOfInAnyOfBranch());
     }
 
     /**

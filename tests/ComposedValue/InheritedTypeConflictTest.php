@@ -298,10 +298,11 @@ class InheritedTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             'not' => ['RootLevelNotObjectTypeInjectionUnsatisfiableEnum.json', ['/not' => $enumViolation]],
             'if, then and else' => [
                 'RootLevelIfObjectTypeInjectionUnsatisfiableEnum.json',
+                // The else branch stays satisfiable: with the then and the else branch dead the schema can never be
+                // valid, which fails the generation (see LiteralValueValidationTest).
                 [
                     '/if' => $enumViolation,
                     '/then' => "its const 4 violates 'type' 'object'",
-                    '/else' => "its const \"text\" violates 'type' 'object'",
                 ],
             ],
         ];

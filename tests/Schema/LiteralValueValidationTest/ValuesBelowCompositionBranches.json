@@ -68,6 +68,24 @@
           "type": "integer"
         }
       ]
+    },
+    "deadObjectAnyOfInAnyOfBranch": {
+      "anyOf": [
+        {
+          "type": "object",
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "const": 2
+            }
+          ]
+        },
+        {
+          "type": "integer"
+        }
+      ]
     }
   },
   "oneOf": [

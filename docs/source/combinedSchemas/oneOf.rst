@@ -80,7 +80,9 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\One
     - ``false`` branch — can never be satisfied; always-failing branches participate in the
       composition but never succeed. If all branches are ``false``, any provided value raises a
       ``OneOfException`` at runtime, and the generator emits a warning at generation time.
-      Absent optional properties are still allowed. A ``false`` branch of a composition of the
+      Absent optional properties are still allowed. A ``false`` branch counts as a branch which can never be
+      satisfied: when every other branch can't be satisfied through its values or its type either, the schema is
+      rejected with a ``SchemaException``. A ``false`` branch of a composition of the
       object itself never matches, the object is always present.
 
 .. note::

@@ -52,6 +52,15 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * The property the composition validates. A composition of a schema itself (stored as a base validator of the
+     * schema) validates the base property built for the schema, which is named like the class of the schema.
+     */
+    public function getProperty(): PropertyInterface
+    {
+        return $this->property;
+    }
+
+    /**
      * @return CompositionPropertyDecorator[]
      */
     public function getComposedProperties(): array
@@ -378,8 +387,6 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      * schema with properties), false otherwise.
      *
      * @param array<int, array<string, array{string, string}>> $filteredKeyMap See getBranchFilteredKeyMap()
-     */
-    /**
      * @param string[] $sourceTrackedKeys The published properties which have to remember the producing filter: the
      *                                    active branch hands them over also if the filter didn't change the value
      */

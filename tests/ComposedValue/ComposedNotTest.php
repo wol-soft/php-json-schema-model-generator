@@ -59,29 +59,52 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * An optional property which declares a type and carries a `not` is valid when it is absent:
-     * an absent property is not validated, and its getter returns null. The generator marks a
-     * property with a `not` as required: without implicit null the type check of the property
-     * rejects the absent value ("Invalid type for 'property': requires 'string', got 'NULL'"),
-     * with implicit null the getter is typed `string` and throws a TypeError on read.
+     * An optional property which carries a `not` is valid when it is absent: an absent property is
+     * not validated, and its getter returns null. The generator marks a property with a `not` as
+     * required and validates the absent value as null:
+     *
+     * - a typed property: without implicit null the type check of the property rejects the absent
+     *   value ("Invalid type for 'property': requires 'string', got 'NULL'"), with implicit null the
+     *   getter is typed `string` and throws a TypeError on read;
+     * - `{"not": {}}`, the common way to deny a property: null matches the empty schema, so the
+     *   `not` rejects the absent value;
+     * - a number whose `not` declares `integer`: it is typed int | float, and the rebuilt type check
+     *   rejects the absent value with implicit null as well, as the property is marked required.
      *
      * Known gap: the test turns green by itself as soon as the absent property is accepted and
      * read as null.
      */
-    #[DataProvider('implicitNullDataProvider')]
-    public function testNotProvidedOptionalTypedPropertyWithNotIsValid(bool $implicitNull): void
+    #[DataProvider('notOnOptionalPropertyDataProvider')]
+    public function testNotProvidedOptionalPropertyWithNotIsValid(string $propertySchema, bool $implicitNull): void
     {
-        $className = $this->generateClassFromFile('NotOnOptionalTypedProperty.json', implicitNull: $implicitNull);
+        $className = $this->generateClassFromFileTemplate(
+            'NotOnOptionalPropertyTemplate.json',
+            [$propertySchema],
+            escape: false,
+            implicitNull: $implicitNull,
+        );
 
         try {
             $propertyValue = (new $className([]))->getProperty();
         } catch (ValidationException | TypeError) {
             $this->markTestIncomplete(
-                'Known gap: an absent optional property with a type and a not is rejected or typed as required.',
+                'Known gap: an absent optional property with a not is rejected or typed as required.',
             );
         }
 
         $this->assertNull($propertyValue);
+    }
+
+    public static function notOnOptionalPropertyDataProvider(): array
+    {
+        return self::combineDataProvider(
+            [
+                'typed property' => ['{"type": "string", "not": {"minLength": 5}}'],
+                'not of the empty schema' => ['{"not": {}}'],
+                'number with a not of integer' => ['{"type": "number", "not": {"type": "integer"}}'],
+            ],
+            self::implicitNullDataProvider(),
+        );
     }
 
     /**

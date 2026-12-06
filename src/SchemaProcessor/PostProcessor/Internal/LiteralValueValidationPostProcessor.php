@@ -20,6 +20,7 @@ use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConstValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Evaluation\PropertyValueEvaluator;
+use PHPModelGenerator\Model\Validator\Evaluation\UnsatisfiableReason;
 use PHPModelGenerator\Model\Validator\Evaluation\ValueEvaluation;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
@@ -38,8 +39,15 @@ use WeakMap;
  *
  * - every enum value which can never be accepted is reported with a warning;
  * - an enum without any acceptable value, a const or a default which can never be accepted fails the generation;
- * - an anyOf or oneOf whose every branch can never be satisfied (through its values or its type), and an if / then /
- *   else whose then and else branch both can't, fails the generation like the values it consists of.
+ * - an anyOf or oneOf whose every branch can never be satisfied (through its values, its type, or as it accepts no
+ *   value by design: `false`, or the `not` of a schema accepting every value), and an if / then / else whose then and
+ *   else branch both can't, fails the generation like the values it consists of. This applies to the compositions of
+ *   a schema itself (the base validators of the schema) like to the ones of a property.
+ *
+ * A schema accepting no value by design (see UnsatisfiableReason::denial()) is how a property is denied: `false`,
+ * `{"not": {}}`, an allOf with a `false` branch, an anyOf whose every branch is `false`. It only makes a branch holding
+ * it dead and is never reported itself, a composition of denials only is left to the warning of its factory. Failing
+ * the generation for it was rejected: denying a property this way is intended, unlike a const contradicting the type.
  *
  * Below a branch of an anyOf, oneOf, not, if, then or else (also as a property of an object, or the items of an array,
  * inside the branch) such a schema only makes the branch dead, so it is reported with a warning instead (see
@@ -66,19 +74,30 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      * a definition referenced by an optional and by a required property becomes two properties with different
      * validators (implicit null), and only the one referenced first was validated.
      *
-     * @var WeakMap<PropertyInterface, string|false>
+     * @var WeakMap<PropertyInterface, UnsatisfiableReason|false>
      */
     private WeakMap $validatedProperties;
+
+    /**
+     * The schemas which were validated already: a nested schema is validated with the property holding it and is
+     * processed as a schema of its own as well. Its own compositions aren't cached like its properties, without this
+     * their warnings were reported twice.
+     *
+     * @var WeakMap<Schema, true>
+     */
+    private WeakMap $validatedSchemas;
 
     public function __construct()
     {
         $this->evaluator = new PropertyValueEvaluator();
         $this->validatedProperties = new WeakMap();
+        $this->validatedSchemas = new WeakMap();
     }
 
     public function preProcess(): void
     {
         $this->validatedProperties = new WeakMap();
+        $this->validatedSchemas = new WeakMap();
     }
 
     /**
@@ -86,26 +105,38 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      */
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
     {
+        if ($this->validatedSchemas->offsetExists($schema)) {
+            return;
+        }
+
+        $this->validatedSchemas[$schema] = true;
+
         foreach ($schema->getProperties() as $property) {
             $this->validateProperty($property, $generatorConfiguration);
         }
 
+        // A composition of the schema itself is validated for the base property it was built for, like the composition
+        // of a property: validating its branches only was rejected, an anyOf whose every branch is dead through its
+        // values got a warning per branch while the class rejected every object.
         foreach ($schema->getBaseValidators() as $validator) {
-            $this->validateNestedProperties($validator, $generatorConfiguration);
+            $validator instanceof AbstractComposedPropertyValidator
+                ? $this->validateComposition($validator->getProperty(), $validator, $generatorConfiguration)
+                : $this->validateNestedProperties($validator, $generatorConfiguration);
         }
     }
 
     /**
-     * @return string|null why $property itself (its own values, or its own compositions) can never be valid, null if
-     *                     it can. A property, item or branch it holds which can never be valid doesn't count: an object
-     *                     without the property, an empty array, ... is still valid.
+     * @return UnsatisfiableReason|null why $property itself (its own values, or its own compositions) can never be
+     *                                  valid, null if it can. A property, item or branch it holds which can never be
+     *                                  valid doesn't count: an object without the property, an empty array, ... is
+     *                                  still valid.
      *
      * @throws SchemaException
      */
     private function validateProperty(
         PropertyInterface $property,
         GeneratorConfiguration $generatorConfiguration,
-    ): ?string {
+    ): ?UnsatisfiableReason {
         $validatedProperty = $property instanceof PropertyProxy ? $property->getProxiedProperty() : $property;
 
         if ($this->validatedProperties->offsetExists($validatedProperty)) {
@@ -164,11 +195,15 @@ class LiteralValueValidationPostProcessor extends PostProcessor
     /**
      * Validates the properties a validator of $property holds and combines the results of its branches like the
      * composition combines them: every allOf branch has to hold, one anyOf / oneOf branch has to, and the then or the
-     * else branch, whichever the condition selects. A branch is dead through its values (see validateProperty()) or
-     * through its type (BranchTypeConflictChecker). A composition dead through the types of its branches alone was
-     * reported when it was processed already, so it is not reported again.
+     * else branch, whichever the condition selects. A branch is dead through its values (see validateProperty()),
+     * through its type (BranchTypeConflictChecker) or as it is `false`. A composition dead through the types of its
+     * branches alone was reported when it was processed already, so it is not reported again.
      *
-     * @return string|null why the composition can never be satisfied, null if it can (or $validator is none)
+     * A `not` of a schema accepting every value accepts no value: like a dead allOf it makes $property dead without
+     * being reported, so a branch holding it is dead while a property denied by it (`{"not": {}}`) is valid.
+     *
+     * @return UnsatisfiableReason|null why the composition can never be satisfied, null if it can (or $validator is
+     *                                  none)
      *
      * @throws SchemaException
      */
@@ -176,7 +211,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
         PropertyInterface $property,
         PropertyValidatorInterface $validator,
         GeneratorConfiguration $generatorConfiguration,
-    ): ?string {
+    ): ?UnsatisfiableReason {
         if ($validator instanceof ConditionalPropertyValidator) {
             $this->validateProperty($validator->getIfBranch(), $generatorConfiguration);
 
@@ -187,10 +222,11 @@ class LiteralValueValidationPostProcessor extends PostProcessor
                 return null;
             }
 
-            return $this->reportUnsatisfiable(
+            return $this->reportDeadBranches(
                 $property,
                 'neither the then nor the else branch can be satisfied: '
                     . self::listDeadBranches($deadBranchReasons, ''),
+                $deadBranchReasons,
                 $generatorConfiguration,
             );
         }
@@ -204,24 +240,38 @@ class LiteralValueValidationPostProcessor extends PostProcessor
         $branches = $validator->getComposedProperties();
         $deadBranchReasons = $this->getDeadBranchReasons($property, $branches, $generatorConfiguration);
 
+        // A not with a dead schema always holds, which never makes the property unsatisfiable. A not of a schema
+        // accepting every value never holds: a denial.
+        if ($validator->isNotComposition()) {
+            $negatedSchema = reset($branches);
+
+            return $negatedSchema->isVacuousBranch() || $negatedSchema->isAlwaysTrueBranch()
+                ? UnsatisfiableReason::denial('its not schema accepts every value')
+                : null;
+        }
+
         if ($deadBranchReasons === null) {
             return null;
         }
 
-        // A dead allOf branch was reported as such, the property can never be valid with it.
+        // A dead allOf branch was reported as such (or is a denial), the property can never be valid with it.
         if ($validator->isAllOf()) {
-            return sprintf(
+            $deadBranchReason = reset($deadBranchReasons);
+            $reason = sprintf(
                 'allOf branch #%d can never be satisfied: %s',
                 array_key_first($deadBranchReasons) + 1,
-                reset($deadBranchReasons),
+                $deadBranchReason->getReason(),
             );
+
+            return $deadBranchReason->isDenial()
+                ? UnsatisfiableReason::denial($reason)
+                : UnsatisfiableReason::contradiction($reason);
         }
 
         $compositionProcessor = $validator->getCompositionProcessor();
         $keyword = match (true) {
             is_a($compositionProcessor, AnyOfValidatorFactory::class, true) => 'anyOf',
             is_a($compositionProcessor, OneOfValidatorFactory::class, true) => 'oneOf',
-            // A not with a dead schema always holds, which never makes the property unsatisfiable.
             default => null,
         };
 
@@ -229,11 +279,36 @@ class LiteralValueValidationPostProcessor extends PostProcessor
             return null;
         }
 
-        return $this->reportUnsatisfiable(
+        return $this->reportDeadBranches(
             $property,
             "no $keyword branch can be satisfied: " . self::listDeadBranches($deadBranchReasons, '#'),
+            $deadBranchReasons,
             $generatorConfiguration,
         );
+    }
+
+    /**
+     * Reports a composition whose every branch is dead (see reportUnsatisfiable()), unless every branch is a denial: a
+     * composition of denials only (e.g. `{"anyOf": [false, false]}`) denies the property like `false` does, which its
+     * factory warns about already.
+     *
+     * @param array<int|string, UnsatisfiableReason> $deadBranchReasons
+     *
+     * @throws SchemaException
+     */
+    private function reportDeadBranches(
+        PropertyInterface $property,
+        string $reason,
+        array $deadBranchReasons,
+        GeneratorConfiguration $generatorConfiguration,
+    ): UnsatisfiableReason {
+        foreach ($deadBranchReasons as $deadBranchReason) {
+            if (!$deadBranchReason->isDenial()) {
+                return $this->reportUnsatisfiable($property, $reason, $generatorConfiguration);
+            }
+        }
+
+        return UnsatisfiableReason::denial($reason);
     }
 
     /**
@@ -241,8 +316,9 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      *
      * @param array<int|string, CompositionPropertyDecorator> $branches
      *
-     * @return array<int|string, string>|null the reasons, null if no branch is dead through its values (so the
-     *                                         composition is satisfiable, or dead through its types alone)
+     * @return array<int|string, UnsatisfiableReason>|null the reasons, null if no branch is dead through its values or
+     *                                                     as a denial (so the composition is satisfiable, or dead
+     *                                                     through its types alone, which was reported already)
      *
      * @throws SchemaException
      */
@@ -253,32 +329,38 @@ class LiteralValueValidationPostProcessor extends PostProcessor
     ): ?array {
         $typeConflictChecker = new BranchTypeConflictChecker($generatorConfiguration);
         $deadBranchReasons = [];
-        $deadThroughValues = false;
+        $deadBeyondTypes = false;
 
         foreach ($branches as $key => $branch) {
-            $valueReason = $this->validateProperty($branch, $generatorConfiguration);
-            $deadThroughValues = $deadThroughValues || $valueReason !== null;
+            // A false branch is modeled without a type, the type check doesn't see it.
+            $reason = $branch->isAlwaysFalseBranch()
+                ? UnsatisfiableReason::denial('it is false and accepts no value')
+                : $this->validateProperty($branch, $generatorConfiguration);
+            $deadBeyondTypes = $deadBeyondTypes || $reason !== null;
 
-            $reason = $valueReason ?? $typeConflictChecker->describeDisjointBranch($property, $branch);
+            if ($reason === null) {
+                $typeConflict = $typeConflictChecker->describeDisjointBranch($property, $branch);
+                $reason = $typeConflict !== null ? UnsatisfiableReason::contradiction($typeConflict) : null;
+            }
 
             if ($reason !== null) {
                 $deadBranchReasons[$key] = $reason;
             }
         }
 
-        return $deadThroughValues ? $deadBranchReasons : null;
+        return $deadBeyondTypes ? $deadBranchReasons : null;
     }
 
     /**
-     * @param array<int|string, string> $deadBranchReasons
+     * @param array<int|string, UnsatisfiableReason> $deadBranchReasons
      */
     private static function listDeadBranches(array $deadBranchReasons, string $prefix): string
     {
         return implode(', ', array_map(
-            static fn(int | string $key, string $reason): string => sprintf(
+            static fn(int | string $key, UnsatisfiableReason $reason): string => sprintf(
                 '%s (%s)',
                 is_int($key) ? $prefix . ($key + 1) : $key,
-                $reason,
+                $reason->getReason(),
             ),
             array_keys($deadBranchReasons),
             $deadBranchReasons,
@@ -315,7 +397,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
     }
 
     /**
-     * @return string|null why the const can never be accepted, null if it can
+     * @return UnsatisfiableReason|null why the const can never be accepted, null if it can
      *
      * @throws SchemaException
      */
@@ -323,7 +405,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
         PropertyInterface $property,
         mixed $const,
         GeneratorConfiguration $generatorConfiguration,
-    ): ?string {
+    ): ?UnsatisfiableReason {
         $evaluation = $this->evaluateSchemaValue($property, $const);
 
         if (!$evaluation->isViolated()) {
@@ -338,7 +420,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
     }
 
     /**
-     * @return string|null why no enum value can ever be accepted, null if one can
+     * @return UnsatisfiableReason|null why no enum value can ever be accepted, null if one can
      *
      * @throws SchemaException
      */
@@ -346,7 +428,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
         PropertyInterface $property,
         array $enumValues,
         GeneratorConfiguration $generatorConfiguration,
-    ): ?string {
+    ): ?UnsatisfiableReason {
         $violations = [];
 
         foreach ($enumValues as $enumValue) {
@@ -502,7 +584,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      * Reports that $property can never be valid: with a warning below a branch of an anyOf, oneOf, not, if, then or
      * else (see CompositionBranchPosition), with a SchemaException anywhere else.
      *
-     * @return string $reason, the reason the property can never be valid
+     * @return UnsatisfiableReason $reason as the contradiction which makes the property invalid
      *
      * @throws SchemaException when the schema doesn't sit below a branch of an anyOf, oneOf, not, if, then or else
      */
@@ -510,7 +592,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
         PropertyInterface $property,
         string $reason,
         GeneratorConfiguration $generatorConfiguration,
-    ): string {
+    ): UnsatisfiableReason {
         $jsonSchema = $property->getJsonSchema();
         $pointer = $jsonSchema->getPointer();
         $enclosingBranch = CompositionBranchPosition::getEnclosingNonAllOfBranch($pointer);
@@ -542,7 +624,7 @@ class LiteralValueValidationPostProcessor extends PostProcessor
                     ],
                 );
 
-            return $reason;
+            return UnsatisfiableReason::contradiction($reason);
         }
 
         throw new SchemaException(

@@ -1015,7 +1015,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
      * "Property and item evaluation propagation") it credits nothing to `unevaluatedProperties`,
      * same as a literal `{}` or `true` branch. `whatever` is therefore correctly rejected.
      *
-     * Also asserts `warnIfVacuousBranch()` still flags this branch even though it inherits the
+     * Also asserts `markVacuousBranch()` still flags this branch even though it inherits the
      * outer `type: object` - the vacuousness check must look past an inherited type to the
      * branch's own authored content.
      */
@@ -2031,7 +2031,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
     }
 
     /**
-     * `warnIfVacuousBranch()` decides whether a branch carries any validation keyword by asking
+     * `markVacuousBranch()` decides whether a branch carries any validation keyword by asking
      * the Draft which types register the keyword. `$ref` is resolved by a producer rather than a
      * type modifier, so the lookup does not see it — and from Draft 2019-09 on, where `$ref` no
      * longer swallows its siblings, a `$ref`-only branch's own JSON carries nothing else either.

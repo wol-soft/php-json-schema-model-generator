@@ -31,6 +31,10 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     private bool $alwaysTrueBranch = false;
 
+    private bool $alwaysFalseBranch = false;
+
+    private bool $vacuousBranch = false;
+
     private ?bool $filtersArrayItems = null;
 
     private ?ArrayItemsCoverage $itemsCoverage = null;
@@ -193,6 +197,35 @@ class CompositionPropertyDecorator extends PropertyProxy
     public function isAlwaysTrueBranch(): bool
     {
         return $this->alwaysTrueBranch;
+    }
+
+    /**
+     * The branch is the schema `false`: it accepts no value.
+     */
+    public function markAsAlwaysFalseBranch(): void
+    {
+        $this->alwaysFalseBranch = true;
+    }
+
+    public function isAlwaysFalseBranch(): bool
+    {
+        return $this->alwaysFalseBranch;
+    }
+
+    /**
+     * The schema of the branch, as the author wrote it, accepts every value: it is `true` or carries no validation
+     * keyword (a type passed down from the enclosing schema doesn't count). An always true branch (a literal `true`
+     * modeled without any validator) is vacuous as well, while a vacuous branch may hold validators, e.g. the type
+     * passed down.
+     */
+    public function markAsVacuousBranch(): void
+    {
+        $this->vacuousBranch = true;
+    }
+
+    public function isVacuousBranch(): bool
+    {
+        return $this->vacuousBranch;
     }
 
     /**

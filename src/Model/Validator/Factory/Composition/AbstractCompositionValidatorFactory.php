@@ -212,8 +212,9 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
     }
 
     /**
-     * Emit a generation-time warning when a composition branch carries no validation/assertion
-     * keyword at all and therefore matches any value. This is purely informational and does not
+     * Marks a composition branch which carries no validation/assertion keyword at all and therefore
+     * matches any value (see CompositionPropertyDecorator::markAsVacuousBranch(): a `not` of it accepts
+     * no value) and emits a generation-time warning. The warning is purely informational and does not
      * change generated behavior - a vacuous branch keeps its full (odd but spec-correct) effect on
      * the composition regardless of this warning.
      *
@@ -222,9 +223,10 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      * @param Closure(string): (array|bool|null)|null $referencePeeker Resolves a `$ref` to the raw JSON of its
      *                                                                 target, see isVacuousSchema()
      */
-    private function warnIfVacuousBranch(
+    private function markVacuousBranch(
         SchemaProcessor $schemaProcessor,
         PropertyInterface $property,
+        CompositionPropertyDecorator $branch,
         int $oneBasedBranchIndex,
         array $branchJson,
         Draft $draft,
@@ -233,6 +235,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         if (!$this->isVacuousSchema($branchJson, $draft, $referencePeeker)) {
             return;
         }
+
+        $branch->markAsVacuousBranch();
 
         $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
             "Composition branch #{index} for '{property}' carries no validation keyword and"
@@ -442,14 +446,15 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
 
                 // A literal `true` branch is modeled as an empty-json branch (see
                 // createAlwaysTrueBranchProperty()) - byte-identical to the empty-`{}` branch shape
-                // handled below, so it is routed through the same warnIfVacuousBranch() check rather
+                // handled below, so it is routed through the same markVacuousBranch() check rather
                 // than a second, parallel warning call. `false` deliberately does NOT get this
                 // treatment: it is the opposite of vacuous (rejects everything) and already has its
                 // own diagnostic via warnIfAlwaysFalse().
                 if ($trueBranchProperty->isResolved()) {
-                    $this->warnIfVacuousBranch(
+                    $this->markVacuousBranch(
                         $schemaProcessor,
                         $property,
+                        $trueBranchProperty,
                         $index + 1,
                         $trueBranchProperty->getJsonSchema()->getJson(),
                         $draft,
@@ -499,9 +504,10 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                 unset($branchJson['type']);
             }
 
-            $this->warnIfVacuousBranch(
+            $this->markVacuousBranch(
                 $schemaProcessor,
                 $property,
+                $compositionProperty,
                 $index + 1,
                 $branchJson,
                 $draft,
@@ -558,6 +564,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             ),
             $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($branchSchema),
         );
+
+        $branchProperty->markAsAlwaysFalseBranch();
 
         $presenceCheck = $property instanceof BaseProperty
             ? 'true'

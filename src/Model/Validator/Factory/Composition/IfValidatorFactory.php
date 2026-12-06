@@ -226,6 +226,8 @@ class IfValidatorFactory
             $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($branchSchema),
         );
 
+        $branchProperty->markAsAlwaysFalseBranch();
+
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
         $branchProperty->onResolve(function () use ($branchProperty): void {

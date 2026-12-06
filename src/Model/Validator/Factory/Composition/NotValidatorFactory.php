@@ -164,6 +164,9 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
             $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($branchSchema),
         );
 
+        // The negated schema is `true`, which accepts every value.
+        $branchProperty->markAsVacuousBranch();
+
         $absenceCheck = $property instanceof BaseProperty
             ? 'false'
             : "!array_key_exists('" . addslashes($property->getName()) . "', \$modelData)";
