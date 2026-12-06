@@ -6,11 +6,6 @@ namespace PHPModelGenerator\Model;
 
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 
-/**
- * Class Validator
- *
- * @package PHPModelGenerator\Model
- */
 class Validator
 {
     private ?string $sourceKey = null;

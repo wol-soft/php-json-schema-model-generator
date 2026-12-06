@@ -7,11 +7,6 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Utils\ResolvableInterface;
 
-/**
- * Interface PropertyValidatorInterface
- *
- * @package PHPModelGenerator\Model\Validator
- */
 interface PropertyValidatorInterface extends ResolvableInterface
 {
     /**

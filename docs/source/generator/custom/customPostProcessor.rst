@@ -10,6 +10,8 @@ A custom post processor which adds a custom trait to the generated model (eg. a 
     namespace MyApp\Model\Generator\PostProcessor;
 
     use MyApp\Model\ActiveRecordTrait;
+    use PHPModelGenerator\Model\GeneratorConfiguration;
+    use PHPModelGenerator\Model\Schema;
     use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 
     class ActiveRecordPostProcessor extends PostProcessor
@@ -29,7 +31,7 @@ What can you do inside your custom post processor?
 * Add additional traits and interfaces to your models
 * Add additional methods and properties to your models
 * Add PHP attributes to the generated class or to individual properties (see `PHP Attributes`_ below)
-* Hook via **SchemaHooks** into the generated source code and add your snippets at defined places inside the model:
+* Hook via **SchemaHooks** into the generated source code and add your snippets at defined places inside the model (see `Schema hooks`_ below):
 
     * Implement the **ConstructorBeforeValidationHookInterface** to add code to the beginning of your constructor
     * Implement the **ConstructorAfterValidationHookInterface** to add code to the end of your constructor
@@ -46,7 +48,7 @@ What can you do inside your custom post processor?
 
     If a setter for a property is called with the same value which is already stored internally (consequently no update of the property is required), the setters will return directly and as a result of that the setter hooks will not be executed.
 
-    This behaviour also applies also to properties changed via the *populate* method added by the `PopulatePostProcessor <#populatepostprocessor>`__ and the *additionalProperties().set()* method added by the `AdditionalPropertiesAccessorPostProcessor <#additionalpropertiesaccessorpostprocessor>`__
+    This behaviour also applies to properties changed via the *populate* method added by the `PopulatePostProcessor <../builtin/populatePostProcessor.html>`__ and the *additionalProperties().set()* method added by the `AdditionalPropertiesAccessorPostProcessor <../builtin/additionalPropertiesAccessorPostProcessor.html>`__
 
 To execute code before/after the processing of the schemas override the methods **preProcess** and **postProcess** inside your custom post processor.
 
@@ -60,6 +62,8 @@ You can attach PHP 8.0 `attributes <https://www.php.net/manual/en/language.attri
 .. code-block:: php
 
     use PHPModelGenerator\Model\Attributes\PhpAttribute;
+    use PHPModelGenerator\Model\GeneratorConfiguration;
+    use PHPModelGenerator\Model\Schema;
     use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 
     class ORM_EntityPostProcessor extends PostProcessor
@@ -85,6 +89,8 @@ You can attach PHP 8.0 `attributes <https://www.php.net/manual/en/language.attri
 .. code-block:: php
 
     use PHPModelGenerator\Model\Attributes\PhpAttribute;
+    use PHPModelGenerator\Model\GeneratorConfiguration;
+    use PHPModelGenerator\Model\Schema;
     use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 
     class ORM_ColumnPostProcessor extends PostProcessor
@@ -110,4 +116,84 @@ The constructor of **PhpAttribute** accepts:
 
 .. hint::
 
-    The library implements a set of attributes which can be configured via the `attribute configuration <../../gettingStarted.html#serialization-methods>`__ on the **GeneratorConfiguration**
+    The library implements a set of attributes which can be configured via the `attribute configuration <../../gettingStarted.html#attributes>`__ on the **GeneratorConfiguration**
+
+Schema hooks
+------------
+
+A schema hook adds PHP code to a defined place of a generated model. Register it inside the **process** method of your
+post processor with ``$schema->addSchemaHook($hook)``; the hook only applies to the class of the given schema. A hook is
+an object implementing one of the hook interfaces from the namespace **PHPModelGenerator\\SchemaProcessor\\Hook**.
+Its **getCode** method returns the code to insert; an empty string inserts nothing, which allows a hook to apply to a
+subset of the properties only.
+
+``ConstructorBeforeValidationHookInterface``: ``getCode(): string``
+    Inserted at the beginning of the constructor, before any validation. ``$rawModelDataInput`` contains the provided
+    data.
+
+``ConstructorAfterValidationHookInterface``: ``getCode(): string``
+    Inserted at the end of the constructor. All properties are validated and set.
+
+``GetterHookInterface``: ``getCode(PropertyInterface $property): string``
+    Inserted at the beginning of the getter of the given property.
+
+``SetterBeforeValidationHookInterface``: ``getCode(PropertyInterface $property, bool $batchUpdate = false): string``
+    Inserted before the validation of an updated property. ``$modelData['<name>']`` contains the provided value
+    (``<name>`` is the name of the property in the schema). ``$batchUpdate`` is ``true`` if the code is inserted into the
+    *populate* method of the `PopulatePostProcessor <../builtin/populatePostProcessor.html>`__, ``false`` for the
+    setter.
+
+``SetterAfterValidationHookInterface``: ``getCode(PropertyInterface $property, bool $batchUpdate = false): string``
+    Inserted after an updated property is validated and set. ``$batchUpdate`` as above.
+
+``SerializationHookInterface``: ``getCode(): string``
+    Inserted at the end of the serialization (requires the
+    `serialization methods <../../gettingStarted.html#serialization-methods>`__ to be enabled). ``$data`` contains the
+    serialized values and may be modified, ``$depth`` and ``$except`` contain the parameters of the serialization.
+
+The code of a hook is inserted verbatim. Render values which originate from the schema (eg. the name of a property) as
+a PHP literal (eg. with ``var_export``) instead of interpolating them into a string literal, as a name may contain
+quotes or backslashes.
+
+A post processor which records the properties changed via the setters:
+
+.. code-block:: php
+
+    namespace MyApp\Model\Generator\PostProcessor;
+
+    use MyApp\Model\ChangeTrackingTrait;
+    use PHPModelGenerator\Model\GeneratorConfiguration;
+    use PHPModelGenerator\Model\Property\PropertyInterface;
+    use PHPModelGenerator\Model\Schema;
+    use PHPModelGenerator\SchemaProcessor\Hook\SetterAfterValidationHookInterface;
+    use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+
+    class ChangeTrackingPostProcessor extends PostProcessor
+    {
+        public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+        {
+            // the trait declares the property $changedProperties and a getter for it
+            $schema->addTrait(ChangeTrackingTrait::class);
+
+            $schema->addSchemaHook(new class () implements SetterAfterValidationHookInterface {
+                public function getCode(PropertyInterface $property, bool $batchUpdate = false): string
+                {
+                    return sprintf('$this->changedProperties[%s] = true;', var_export($property->getName(), true));
+                }
+            });
+        }
+    }
+
+Execution order
+---------------
+
+The post processors are executed in the following order:
+
+#. **preProcess** of every post processor, once per *generateModels* call.
+#. **process** of every post processor for every generated class. The post processors which are always active (they
+   implement the handling of compositions, additional, pattern and unevaluated properties) are executed first, followed
+   by the post processors added via *addPostProcessor* in the order they were added. The post processor which adds the
+   `serialization methods <../../gettingStarted.html#serialization-methods>`__ is executed last, so your post
+   processors can't rely on these methods being present yet. All classes are processed before the first class is
+   rendered, so a post processor may also modify the schema of another class.
+#. **postProcess** of every post processor, once per *generateModels* call after all classes have been rendered.

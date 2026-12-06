@@ -17,7 +17,7 @@ For example we combine two objects with `anyOf` for an object property:
 .. code-block:: json
 
     {
-        "$id": "company",
+        "title": "Company",
         "type": "object",
         "properties": {
             "ceo": {
@@ -87,7 +87,7 @@ If your composition is defined on object level the object will gain access to al
 .. code-block:: json
 
     {
-        "$id": "CEO",
+        "title": "CEO",
         "type": "object",
         "allOf": [
             {

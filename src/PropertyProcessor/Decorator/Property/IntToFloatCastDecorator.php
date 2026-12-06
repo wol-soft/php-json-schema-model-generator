@@ -6,11 +6,6 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class IntToFloatCastDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class IntToFloatCastDecorator implements PropertyDecoratorInterface
 {
     /**

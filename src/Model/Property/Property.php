@@ -15,11 +15,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInte
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class Property
- *
- * @package PHPModelGenerator\Model\Property
- */
 class Property extends AbstractProperty
 {
     /** @var PropertyType|null */
@@ -55,8 +50,6 @@ class Property extends AbstractProperty
     private int $pendingValidators = 0;
 
     /**
-     * Property constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(

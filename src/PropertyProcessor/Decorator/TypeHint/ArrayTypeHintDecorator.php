@@ -6,11 +6,6 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\TypeHint;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class ArrayTypeHintDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class ArrayTypeHintDecorator implements TypeHintDecoratorInterface
 {
     private int $recursiveArrayCheck = 0;
