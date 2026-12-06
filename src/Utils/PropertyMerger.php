@@ -45,7 +45,7 @@ class PropertyMerger
      * precedence over anyOf/oneOf branch definitions.
      *
      * Returns early (no-op) when:
-     * - Either property has a nested schema (object merging is handled elsewhere)
+     * - Either property of an allOf merge has a nested schema (object merging is handled elsewhere)
      * - Root-precedence guard blocks a non-allOf composition branch
      *
      * $rebuildFrom, $schemaProcessor, and $schema are only needed for $ref-driven allOf merges
@@ -81,10 +81,12 @@ class PropertyMerger
             return true;
         }
 
-        // Nested-object merging is owned by the merged-property system; don't interfere.
+        // Nested-object merging of allOf branches is owned by the merged-property system; don't interfere. The other
+        // compositions hand over the object of the active branch (see
+        // AbstractComposedPropertyValidator::publishesBranchValueOf()): the property holds an instance of the class
+        // of any declaring branch, so the classes are merged into a union like scalar types.
         if (
-            $existing->getNestedSchema() !== null
-            || $incoming->getNestedSchema() !== null
+            ($isAllOf && ($existing->getNestedSchema() !== null || $incoming->getNestedSchema() !== null))
             || $this->guardRootPrecedence($existing, $incoming, $isAllOf, $isRootRegistered)
         ) {
             return false;

@@ -52,6 +52,23 @@
         $componentModifiedValues = $this->{{ modifiedValuesMethod }}($originalModelData, $value, $validatorComponentIndex);
         {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
         $modifiedValues = array_replace($modifiedValues, $componentModifiedValues);
+        {% foreach mergedBranchProperties as mergedBranchProperty %}
+
+            // The values which the object of the branch produced for the merged class
+            if (
+                is_object($componentModifiedValues[{{ mergedBranchProperty.key }}] ?? null)
+                && is_array($originalModelData[{{ mergedBranchProperty.key }}] ?? null)
+            ) {
+                $mergedObjectValues[{{ mergedBranchProperty.key }}] = array_replace(
+                    $mergedObjectValues[{{ mergedBranchProperty.key }}] ?? [],
+                    $this->{{ mergedBranchProperty.method }}(
+                        $originalModelData[{{ mergedBranchProperty.key }}],
+                        $componentModifiedValues[{{ mergedBranchProperty.key }}],
+                        $validatorComponentIndex,
+                    ),
+                );
+            }
+        {% endforeach %}
         {% if filterSourceMap %}
 
             // Hand over which filter produced the values (see getFilterSourceMap()).

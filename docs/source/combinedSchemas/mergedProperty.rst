@@ -3,7 +3,7 @@ Merged Property
 
 If multiple subschemas are combined with `anyOf` and the subschemas contain multiple nested objects all properties of the nested objects will be merged together in a single object representing all composition elements.
 
-If the composition is used on object level no merged property will be generated as the object itself works as a merged property holding all properties of the nested objects from the composition subschemas.
+If the composition is used on object level no merged property will be generated as the object itself works as a merged property holding all properties of the nested objects from the composition subschemas. A merged class is generated on object level only for a property which several branches of an `anyOf` or `allOf` declare with different objects (see `Properties declared with different objects <crossTypedComposition.html#properties-declared-with-different-objects>`__).
 
 .. note::
 

@@ -181,6 +181,90 @@ apply when ``then`` and ``else`` define the same property with different types.
 
 See `If <if.html>`__ for examples and further details.
 
+Properties declared with different objects
+-------------------------------------------
+
+Several branches of a composition of the schema may declare the same property with different objects. The property
+behaves like a composition on the property itself:
+
+* **oneOf** and **if / then / else** — exactly one branch applies, so the property holds the object this branch
+  produced: an instance of the class of the branch. A branch which declares a scalar for the property leaves the
+  scalar as it is, a branch which doesn't declare the property leaves the value as provided. An object which only the
+  ``if`` schema declares is not instantiated, the condition only selects the branch which applies.
+* **anyOf** and **allOf** — more than one branch may apply, so the property holds an instance of a
+  `merged class <mergedProperty.html>`__ which provides the properties of all the objects. It is filled with the
+  values of every successful branch which declares the property. If only a branch which doesn't declare the property
+  succeeds, the value stays as provided.
+
+Branches which declare identical objects share a single class, no merged class is needed then.
+
+.. code-block:: json
+
+    {
+        "title": "Example",
+        "type": "object",
+        "oneOf": [
+            {
+                "properties": {
+                    "kind": {
+                        "const": "person"
+                    },
+                    "owner": {
+                        "title": "Person",
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["name"]
+                    }
+                },
+                "required": ["kind"]
+            },
+            {
+                "properties": {
+                    "kind": {
+                        "const": "company"
+                    },
+                    "owner": {
+                        "title": "Company",
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            }
+                        },
+                        "required": ["id"]
+                    }
+                },
+                "required": ["kind"]
+            }
+        ]
+    }
+
+Generated interface:
+
+.. code-block:: php
+
+    public function getOwner(): Example_Person | Example_Company | null;
+
+The input ``{"kind": "company", "owner": {"id": 5}}`` provides an ``Example_Company`` with the ``id`` 5. Combining the
+same branches with ``anyOf`` instead generates the merged class ``Example_Merged_Owner``:
+
+.. code-block:: php
+
+    public function getOwner(): ?Example_Merged_Owner;
+
+    # class Example_Merged_Owner
+    public function getName(): ?string;
+    public function getId(): ?int;
+
+.. note::
+
+    Branches which declare an array property with different item objects are not supported yet: the items are
+    validated against the item class of the first branch.
+
 Root-level property precedence
 --------------------------------
 
