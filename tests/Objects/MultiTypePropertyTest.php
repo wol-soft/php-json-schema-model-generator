@@ -375,7 +375,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
                     * Invalid type for 'property': requires 'object', got 'array'
                   - Composition element #2: Failed
                     * Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array property': requires 'string', got 'integer'
                 ERROR,
             ],
