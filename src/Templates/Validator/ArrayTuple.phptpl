@@ -27,7 +27,7 @@ is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
                     $invalidTuples[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid tuples
             isset($invalidTuples[$index])
                 ? $invalidTuples[$index][] = $exception

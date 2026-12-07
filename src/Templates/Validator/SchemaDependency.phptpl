@@ -13,8 +13,8 @@ array_key_exists({{ var_export(property.getName(), true) }}, $modelData) && (fun
     {% else %}
         try {
             {{ viewHelper.indent(renderSchemaDependencyBody(), 2) }}
-        } catch (\Exception $e) {
-            $dependencyException = $e;
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
+            $dependencyException = $exception;
         }
     {% endif %}
 

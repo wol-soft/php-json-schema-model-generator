@@ -16,6 +16,8 @@ class PropertyTemplateValidator extends AbstractPropertyValidator
     /** @var Schema|null */
     protected $scope;
 
+    private bool $executed = true;
+
     public function __construct(
         PropertyInterface $property,
         protected string $template,
@@ -24,6 +26,28 @@ class PropertyTemplateValidator extends AbstractPropertyValidator
         array $exceptionParams = [],
     ) {
         parent::__construct($property, $exceptionClass, $exceptionParams);
+    }
+
+    /**
+     * Returns a copy which keeps describing the validation but is not rendered into the validation code.
+     *
+     * Used for a property which receives its value from the branch of a composition that validates and converts it
+     * (a filtered value, the items of an array, the value of a composition on the property). The property still has
+     * to expose the description: the output type of a transforming filter and the serializers of filtered values and
+     * items are derived from the validators of a property. Deleting the validator instead would lose them, keeping it
+     * executed would validate and convert the value outside of its branch.
+     */
+    public function withoutExecution(): static
+    {
+        $clone = clone $this;
+        $clone->executed = false;
+
+        return $clone;
+    }
+
+    public function isExecuted(): bool
+    {
+        return $this->executed;
     }
 
     public function setScope(Schema $schema): void

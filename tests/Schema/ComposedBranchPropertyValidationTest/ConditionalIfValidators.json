@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "if": {
+    "properties": {
+      "tags": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    },
+    "required": [
+      "tags"
+    ]
+  },
+  "then": {
+    "required": [
+      "x"
+    ]
+  },
+  "else": {
+    "required": [
+      "y"
+    ]
+  }
+}

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PopulatePostProcessor;
@@ -179,19 +178,33 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $className = $this->generateClassFromFile('AnyOfSingleClassObjects.json', $configuration, true);
 
-        $person = new $className(['a' => 1, 'owner' => ['name' => 'Ann'], 'contact' => ['email' => 'a@b.c']]);
+        // Identical item objects share the class as well: no merged item class is needed
+        $this->assertFalse(class_exists("{$className}_Merged_OwnersItem"));
+
+        $person = new $className([
+            'a' => 1,
+            'owner' => ['name' => 'Ann'],
+            'contact' => ['email' => 'a@b.c'],
+            'owners' => [['name' => 'Ann']],
+        ]);
         $this->assertSame("{$className}_Person", $person->getOwner()::class);
         $this->assertSame('Ann', $person->getOwner()->getName());
         $this->assertSame("{$className}_Card", $person->getContact()::class);
         $this->assertSame('a@b.c', $person->getContact()->getEmail());
+        $this->assertSame("{$className}_Person", $person->getOwners()[0]::class);
+        $this->assertSame('Ann', $person->getOwners()[0]->getName());
 
-        $other = new $className(['b' => 2, 'owner' => ['name' => 'Bob']]);
+        $other = new $className(['b' => 2, 'owner' => ['name' => 'Bob'], 'owners' => [['name' => 'Bob']]]);
         $this->assertSame("{$className}_Person", $other->getOwner()::class);
         $this->assertSame('Bob', $other->getOwner()->getName());
+        $this->assertSame("{$className}_Person", $other->getOwners()[0]::class);
 
-        $free = new $className(['c' => 3, 'owner' => ['free' => true], 'contact' => ['phone' => 1]]);
+        $free = new $className(
+            ['c' => 3, 'owner' => ['free' => true], 'contact' => ['phone' => 1], 'owners' => [['free' => true]]],
+        );
         $this->assertSame(['free' => true], $free->getOwner());
         $this->assertSame(['phone' => 1], $free->getContact());
+        $this->assertSame([['free' => true]], $free->getOwners());
     }
 
     /**
@@ -233,25 +246,286 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Branches which declare an array property with different item objects. The items of an array are validated
-     * against the item class of the first branch, so an array valid for another branch is rejected.
+     * Branches which declare an array property with different item objects: like an object property the array holds
+     * the items of the active branch, instances of the item class of that branch.
      */
-    public function testOneOfArrayPropertyWithDifferentItemObjectsAcceptsTheItemsOfEveryBranch(): void
+    #[DataProvider('validationMethodDataProvider')]
+    public function testOneOfArrayPropertyHoldsTheItemsOfTheActiveBranch(GeneratorConfiguration $configuration): void
     {
-        $className = $this->generateClassFromFile('OneOfArrayItems.json');
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new PopulatePostProcessor());
+        };
 
-        $person = new $className(['kind' => 'person', 'owners' => [['name' => 'Ann']]]);
+        $className = $this->generateClassFromFile(
+            'OneOfArrayItems.json',
+            $configuration->setImmutable(false)->setSerialization(true),
+            true,
+        );
+
+        $person = new $className(['kind' => 'person', 'owners' => [['name' => 'Ann'], ['name' => 'Bob']]]);
+        $this->assertSame(
+            ["{$className}_Person", "{$className}_Person"],
+            array_map(static fn(object $owner): string => $owner::class, $person->getOwners()),
+        );
         $this->assertSame('Ann', $person->getOwners()[0]->getName());
 
-        try {
-            $company = new $className(['kind' => 'company', 'owners' => [['id' => 5]]]);
-        } catch (ValidationException $exception) {
-            $this->markTestIncomplete(
-                'Known gap: the items of an array property declared by several branches are validated against the'
-                    . ' item class of the first branch: ' . $exception->getMessage(),
-            );
-        }
-
+        $company = new $className(['kind' => 'company', 'owners' => [['id' => 5]]]);
+        $this->assertSame("{$className}_Company", $company->getOwners()[0]::class);
         $this->assertSame(5, $company->getOwners()[0]->getId());
+        $this->assertSame(['kind' => 'company', 'owners' => [['id' => 5]]], $company->toArray());
+
+        // A branch which doesn't declare the property leaves the value as provided
+        $other = new $className(['kind' => 'other', 'owners' => [['free' => true], 3]]);
+        $this->assertSame([['free' => true], 3], $other->getOwners());
+
+        // The items are validated by the item class of the active branch
+        $rejection = $this->catchException(
+            static fn() => new $className(['kind' => 'company', 'owners' => [['name' => 'Ann']]]),
+        );
+        $this->assertSame(
+            $configuration->collectErrors()
+                ? <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for 'kind' must be "person", got "company"
+                  - Composition element #2: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #0
+                        * Missing required value for 'id'
+                        * Invalid type for 'id': requires 'int', got 'NULL'
+                  - Composition element #3: Failed
+                    * Value for 'kind' must be "other", got "company"
+                ERROR
+                : <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for 'kind' must be "person", got "company"
+                  - Composition element #2: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #0
+                        * Missing required value for 'id'
+                  - Composition element #3: Failed
+                    * Value for 'kind' must be "other", got "company"
+                ERROR,
+            $rejection?->getMessage(),
+        );
+
+        // An update which switches the active branch switches the class of the items
+        $person->populate(['kind' => 'company', 'owners' => [['id' => 7]]]);
+        $this->assertSame("{$className}_Company", $person->getOwners()[0]::class);
+        $this->assertSame(7, $person->getOwners()[0]->getId());
+
+        $person->populate(['kind' => 'other']);
+        $this->assertSame([['id' => 7]], $person->getOwners());
+    }
+
+    #[DataProvider('validationMethodDataProvider')]
+    public function testConditionalArrayPropertyHoldsTheItemsOfTheActiveBranch(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('ConditionalArrayItems.json', $configuration, true);
+
+        $this->assertSame(
+            "{$className}_Person[]|{$className}_Company[]|null",
+            $this->getReturnTypeAnnotation($className, 'getOwners'),
+        );
+
+        $person = new $className(['kind' => 'person', 'owners' => [['name' => 'Ann']]]);
+        $this->assertSame("{$className}_Person", $person->getOwners()[0]::class);
+        $this->assertSame('Ann', $person->getOwners()[0]->getName());
+
+        $company = new $className(['kind' => 'company', 'owners' => [['id' => 5]]]);
+        $this->assertSame("{$className}_Company", $company->getOwners()[0]::class);
+        $this->assertSame(5, $company->getOwners()[0]->getId());
+    }
+
+    /**
+     * Several anyOf branches may succeed for an array whose items they declare with different objects: each item is an
+     * instance of a merged item class, built from the provided item and the values which the item objects of the
+     * successful branches produced. A branch which fails for the array contributes nothing, also not to the items
+     * which satisfy its item schema.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testAnyOfArrayPropertyHoldsTheMergedItems(GeneratorConfiguration $configuration): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new PopulatePostProcessor());
+        };
+
+        $className = $this->generateClassFromFile(
+            'AnyOfArrayItems.json',
+            $configuration->setImmutable(false)->setSerialization(true),
+            true,
+            false,
+        );
+        $mergedItemClassName = "{$className}_Merged_OwnersItem";
+        $describeOwner = static fn(object $owner): array => [
+            $owner->getName(),
+            $owner->getEmail(),
+            $owner->getVerified(),
+        ];
+
+        // A branch which doesn't declare the property may apply alone and leaves the value as provided: the property
+        // stays mixed instead of announcing items of the merged class
+        $this->assertSame('mixed', $this->getReturnTypeAnnotation($className, 'getOwners'));
+
+        $person = new $className(['a' => 1, 'owners' => [['name' => 'Ann']]]);
+        $this->assertSame($mergedItemClassName, $person->getOwners()[0]::class);
+        $this->assertSame(
+            ['Ann', null, null],
+            $describeOwner($person->getOwners()[0]),
+        );
+        $this->assertSame(['a' => 1, 'owners' => [['name' => 'Ann']]], $person->toArray());
+
+        $contact = new $className(['b' => 2, 'owners' => [['email' => 'bob@example.com']]]);
+        $this->assertSame($mergedItemClassName, $contact->getOwners()[0]::class);
+        $this->assertSame(
+            [null, 'bob@example.com', false],
+            $describeOwner($contact->getOwners()[0]),
+        );
+
+        $both = new $className(['a' => 1, 'b' => 2, 'owners' => [['name' => 'Ann', 'email' => 'ann@example.com']]]);
+        $this->assertSame(
+            ['Ann', 'ann@example.com', false],
+            $describeOwner($both->getOwners()[0]),
+        );
+        $this->assertSame(
+            ['a' => 1, 'b' => 2, 'owners' => [['name' => 'Ann', 'email' => 'ann@example.com', 'verified' => false]]],
+            $both->toArray(),
+        );
+
+        // The second branch fails for the array (an item without email): its default doesn't apply to any item
+        $partial = new $className(
+            ['a' => 1, 'b' => 2, 'owners' => [['name' => 'Ann', 'email' => 'ann@example.com'], ['name' => 'Bob']]],
+        );
+        $this->assertSame(
+            [['Ann', 'ann@example.com', null], ['Bob', null, null]],
+            array_map($describeOwner, $partial->getOwners()),
+        );
+
+        // Only a branch which doesn't declare the property succeeds: the value stays as provided
+        $other = new $className(['c' => 3, 'owners' => [['free' => true]]]);
+        $this->assertSame([['free' => true]], $other->getOwners());
+
+        // Each item satisfies one of the item schemas, but no branch is satisfied by the whole array
+        $rejection = $this->catchException(
+            static fn() => new $className(
+                ['a' => 1, 'b' => 2, 'owners' => [['name' => 'Ann'], ['email' => 'bob@example.com']]],
+            ),
+        );
+        $this->assertSame(
+            $configuration->collectErrors()
+                ? <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #1
+                        * Missing required value for 'name'
+                        * Invalid type for 'name': requires 'string', got 'NULL'
+                  - Composition element #2: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #0
+                        * Missing required value for 'email'
+                        * Invalid type for 'email': requires 'string', got 'NULL'
+                  - Composition element #3: Failed
+                    * Missing required value for 'c'
+                ERROR
+                : <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #1
+                        * Missing required value for 'name'
+                  - Composition element #2: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #0
+                        * Missing required value for 'email'
+                  - Composition element #3: Failed
+                    * Missing required value for 'c'
+                ERROR,
+            $rejection?->getMessage(),
+        );
+
+        // An update which lets the second branch succeed adds the values of its item objects
+        $person->populate(['b' => 2, 'owners' => [['name' => 'Ann', 'email' => 'ann@example.com']]]);
+        $this->assertSame($mergedItemClassName, $person->getOwners()[0]::class);
+        $this->assertSame(
+            ['Ann', 'ann@example.com', false],
+            $describeOwner($person->getOwners()[0]),
+        );
+
+        $person->setOwners([['name' => 'Bob']]);
+        $this->assertSame($mergedItemClassName, $person->getOwners()[0]::class);
+        $this->assertSame(
+            ['Bob', null, null],
+            $describeOwner($person->getOwners()[0]),
+        );
+    }
+
+    /**
+     * All allOf branches apply: each item is an instance of a merged item class which keeps the values of every item
+     * object. An invalid item is reported once, by the branch which declares the item schema.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testAllOfArrayPropertyHoldsTheMergedItems(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile(
+            'AllOfArrayItems.json',
+            $configuration->setSerialization(true),
+            true,
+            false,
+        );
+
+        $this->assertSame(
+            "{$className}_Merged_OwnersItem[]|null",
+            $this->getReturnTypeAnnotation($className, 'getOwners'),
+        );
+
+        $object = new $className(['owners' => [['name' => 'Ann', 'email' => 'ann@example.com']]]);
+        $describeOwner = static fn(object $owner): array => [
+            $owner->getName(),
+            $owner->getEmail(),
+            $owner->getVerified(),
+        ];
+        $this->assertSame("{$className}_Merged_OwnersItem", $object->getOwners()[0]::class);
+        $this->assertSame(
+            ['Ann', 'ann@example.com', false],
+            $describeOwner($object->getOwners()[0]),
+        );
+        $this->assertSame(
+            ['owners' => [['name' => 'Ann', 'email' => 'ann@example.com', 'verified' => false]]],
+            $object->toArray(),
+        );
+
+        $rejection = $this->catchException(
+            static fn() => new $className(['owners' => [['email' => 'ann@example.com']]]),
+        );
+        $this->assertSame(
+            $configuration->collectErrors()
+                ? <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #0
+                        * Missing required value for 'name'
+                        * Invalid type for 'name': requires 'string', got 'NULL'
+                  - Composition element #2: Valid
+                ERROR
+                : <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Invalid items in array 'owners':
+                      - invalid item #0
+                        * Missing required value for 'name'
+                  - Composition element #2: Valid
+                ERROR,
+            $rejection?->getMessage(),
+        );
     }
 }
