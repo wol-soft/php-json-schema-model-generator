@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\SchemaProvider;
 
+use OpenApiCarWithCustomId;
+use OpenApiPerson;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\SchemaProvider\OpenAPIv3Provider;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -73,13 +75,31 @@ class OpenAPIv3ProviderTest extends AbstractPHPModelGeneratorTestCase
     {
         $this->generateClassFromFile('MultipleSchemaDefinitions.json', null, true, true, OpenAPIv3Provider::class);
 
-        $person = new \OpenApiPerson(['name' => 'Hannes']);
+        $person = new OpenApiPerson(['name' => 'Hannes']);
         $this->assertSame('Hannes', $person->getName());
         $this->assertNull($person->getAge());
 
         // test if the custom ID is preferred over the object key
-        $car = new \OpenApiCarWithCustomId(['ps' => 150]);
+        $car = new OpenApiCarWithCustomId(['ps' => 150]);
         $this->assertSame(150, $car->getPs());
+    }
+
+    /**
+     * Every schema of the spec is generated as the class of a schema file, which is never renamed: two schemas whose
+     * classes get the same name (here the same title) are rejected. As they share the spec file, both are named by
+     * their pointer.
+     */
+    public function testSchemasWithTheSameClassNameThrowAnException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Class name 'OpenApiDuplicateTitle' of the schema at '\/components\/schemas\/Company' in file (.+\.json)"
+                . " is already used by the class of the schema at '\/components\/schemas\/Person' in file \\1: set a"
+                . " different 'title' on one of the schemas or configure a custom class name generator"
+                . ' at line 13, column 18$/',
+        );
+
+        $this->generateClassFromFile('DuplicateTitle.json', null, true, true, OpenAPIv3Provider::class);
     }
 
     #[DataProvider('referencedSchemaDataProvider')]

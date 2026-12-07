@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "legs": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}
