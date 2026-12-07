@@ -5,8 +5,8 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Draft\Modifier;
 
 use PHPModelGenerator\Draft\Modifier\DefaultValueModifier;
-use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -50,7 +50,22 @@ class DefaultValueModifierTest extends TestCase
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
 
-        $this->assertSame("'hello'", $property->getDefaultValue());
+        $this->assertSame("'hello'", $property->getDefaultValue()?->getCode());
+    }
+
+    /**
+     * A null default is recorded as a default holding null, unlike a missing default, so it is validated against the
+     * property; the generated class doesn't assign it.
+     */
+    public function testRecordsANullDefault(): void
+    {
+        $jsonSchema = new JsonSchema('', ['type' => 'string', 'default' => null]);
+        $property = new Property('name', new PropertyType('string'), $jsonSchema);
+
+        $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
+
+        $this->assertTrue($property->getDefaultValue()?->isNull());
+        $this->assertNull(DefaultValue::assignedTo($property));
     }
 
     public function testDoesNothingWhenNoDefaultPresent(): void
@@ -63,15 +78,19 @@ class DefaultValueModifierTest extends TestCase
         $this->assertNull($property->getDefaultValue());
     }
 
-    public function testThrowsForInvalidDefaultType(): void
+    /**
+     * A default of none of the declared types is kept as stated: the generated class rejects it like any other value,
+     * which LiteralValueValidationPostProcessor reports once every validator of the property is known (see
+     * DefaultValueTest for the generation-time rejection).
+     */
+    public function testKeepsDefaultOfAnotherTypeAsStated(): void
     {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage('Invalid type for default value of property name');
-
         $jsonSchema = new JsonSchema('test.json', ['type' => 'string', 'default' => 42]);
         $property = new Property('name', new PropertyType('string'), $jsonSchema);
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
+
+        $this->assertSame('42', $property->getDefaultValue()?->getCode());
     }
 
     public function testCoercesIntegerDefaultToFloatForNumberType(): void
@@ -81,17 +100,17 @@ class DefaultValueModifierTest extends TestCase
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
 
-        $this->assertSame('5.0', $property->getDefaultValue());
+        $this->assertSame('5.0', $property->getDefaultValue()?->getCode());
     }
 
-    public function testThrowsForNonNumericDefaultOnNumberType(): void
+    public function testKeepsNonNumericDefaultOfANumberAsStated(): void
     {
-        $this->expectException(SchemaException::class);
-
         $jsonSchema = new JsonSchema('test.json', ['type' => 'number', 'default' => 'not-a-number']);
         $property = new Property('price', new PropertyType('float'), $jsonSchema);
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
+
+        $this->assertSame("'not-a-number'", $property->getDefaultValue()?->getCode());
     }
 
     public function testIntegerDefaultValue(): void
@@ -101,7 +120,7 @@ class DefaultValueModifierTest extends TestCase
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
 
-        $this->assertSame('42', $property->getDefaultValue());
+        $this->assertSame('42', $property->getDefaultValue()?->getCode());
     }
 
     public function testBooleanDefaultValue(): void
@@ -111,7 +130,7 @@ class DefaultValueModifierTest extends TestCase
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
 
-        $this->assertSame('true', $property->getDefaultValue());
+        $this->assertSame('true', $property->getDefaultValue()?->getCode());
     }
 
     public function testSetsDefaultValueWhenNoTypeInSchema(): void
@@ -121,7 +140,7 @@ class DefaultValueModifierTest extends TestCase
 
         $this->modifier()->modify($this->schemaProcessor, $this->schema, $property, $jsonSchema);
 
-        $this->assertSame("'anything'", $property->getDefaultValue());
+        $this->assertSame("'anything'", $property->getDefaultValue()?->getCode());
     }
 
     public static function scalarCompositionBranchPointerProvider(): array
@@ -153,7 +172,7 @@ class DefaultValueModifierTest extends TestCase
                 [
                     'level' => 'warning',
                     'message' => "Property '{property}' declares a default value inside a composition branch in"
-                        . " file '{file}'. Scalar branch defaults are unreachable and will be ignored.",
+                        . " file '{file}': scalar branch defaults are unreachable and are ignored",
                     'context' => ['property' => 'flag', 'file' => 'test.json'],
                 ],
             ],
@@ -180,6 +199,10 @@ class DefaultValueModifierTest extends TestCase
             $this->recordingLogger->getEntries(),
             'No warning for named properties inside object branches.',
         );
-        $this->assertSame('true', $property->getDefaultValue(), 'Default must apply for object-branch properties.');
+        $this->assertSame(
+            'true',
+            $property->getDefaultValue()?->getCode(),
+            'Default must apply for object-branch properties.',
+        );
     }
 }
