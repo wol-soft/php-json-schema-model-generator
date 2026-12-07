@@ -27,6 +27,11 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
 
     private ?string $slotKey = null;
 
+    /**
+     * @var array<string, array{PropertyInterface, array<int, PropertyInterface>, string}> See addMergedBranchProperty()
+     */
+    private array $mergedBranchProperties = [];
+
     public function getCompositionProcessor(): string
     {
         return $this->compositionProcessor;
@@ -191,21 +196,47 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
-     * Whether the active branch hands the filtered value of the given branch property over to the schema which
-     * contains the composition.
+     * Whether the active branch hands the value it produced for the given branch property (the value transformed by
+     * a filter, or the instance of the class of a nested object) over to the given schema, which contains the
+     * composition.
      *
+     * Nested objects: every nested object of a branch, unless the schema declares the property itself (the
+     * declaration of the schema takes precedence and instantiates its own class). If several branches of an anyOf or
+     * allOf declare different objects, the composition hands over an instance of a merged class instead (see
+     * addMergedBranchProperty()). Instantiating the object on the schema instead was rejected: the schema can only
+     * instantiate one class, but each branch may declare a different object for the property, so valid data for any
+     * other branch was rejected by the class of the first branch.
+     *
+     * Filtered values:
      * - anyOf: never. A filter which every branch declares in the same way keeps being executed on the schema, any
      *   other filtered property in a branch of an anyOf is rejected at generation time.
-     * - allOf: only values forwarded from a nested composition. A property which is filtered directly in an
+     * - allOf: only filtered values forwarded from a nested composition. A property which is filtered directly in an
      *   allOf branch keeps its executed filter on the schema, all branches of an allOf are always active.
-     * - oneOf, if/then/else: every filtered property of a branch. The condition of an if/then/else only
-     *   selects the branch and never hands over values.
+     * - oneOf, if/then/else: every filtered property of a branch.
+     *
+     * The condition of an if/then/else only selects the branch and never hands over values. A not composition only
+     * decides whether the value is valid: it is satisfied if its branch fails, so it would hand over nothing and reset
+     * the value another composition handed over.
      */
-    public function publishesFilteredValueOf(CompositionPropertyDecorator $branch, PropertyInterface $property): bool
-    {
+    public function publishesBranchValueOf(
+        Schema $schema,
+        CompositionPropertyDecorator $branch,
+        PropertyInterface $property,
+    ): bool {
+        if (
+            $this->isNotComposition()
+            || ($this instanceof ConditionalPropertyValidator && $branch === $this->getIfBranch())
+        ) {
+            return false;
+        }
+
+        if ($property->getNestedSchema() !== null && !$schema->isRootRegistered($property->getName())) {
+            return true;
+        }
+
         // A property which every anyOf branch filters in the same way keeps its executed filter on the schema, like
         // a property which is filtered directly in an allOf branch. Other filters in an anyOf are rejected.
-        if ($this->isAnyOf() || ($this instanceof ConditionalPropertyValidator && $branch === $this->getIfBranch())) {
+        if ($this->isAnyOf()) {
             return false;
         }
 
@@ -219,18 +250,109 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
-     * Describes the properties for which the active branch of this composition hands the filtered value
-     * over to the schema which contains the composition: component index => property name =>
+     * Several branches of this composition declare the property with different objects (see
+     * SchemaProcessor::mergeBranchObjects()). The composition hands over an instance of the merged class instead of
+     * the object of a single branch: it is built from the provided value and the values which the objects of all
+     * successful branches produced, like a composition on a property builds its merged value.
+     *
+     * @param array<int, PropertyInterface> $branchProperties Component index => the property declared by the
+     *                                                        component
+     */
+    public function addMergedBranchProperty(
+        Schema $schema,
+        string $propertyName,
+        PropertyInterface $mergedProperty,
+        array $branchProperties,
+    ): void {
+        $this->mergedBranchProperties[$propertyName] = [
+            $mergedProperty,
+            $branchProperties,
+            $schema->reserveMethodName('_getMergedValues_' . substr(md5($propertyName), 0, 5)),
+        ];
+    }
+
+    /**
+     * Registers the helper methods which collect the values the objects of the successful branches produced for the
+     * merged branch properties (see addMergedBranchProperty()) and returns the template data of the merged branch
+     * properties: the property name as PHP code, the name of the helper method and the merged property.
+     *
+     * @param array<int, array<string, array{string, string}>> $filteredKeyMap See getBranchFilteredKeyMap()
+     *
+     * @return array<int, array{key: string, method: string, property: PropertyInterface}>
+     */
+    protected function setupMergedBranchPropertyHelpers(array $filteredKeyMap): array
+    {
+        $publishedKeys = array_replace([], ...array_values($filteredKeyMap));
+        $mergedBranchProperties = [];
+
+        foreach ($this->mergedBranchProperties as $propertyKey => [$mergedProperty, $branchProperties, $method]) {
+            // PHP stores a numeric property name ("1000") as an integer key of the map.
+            $propertyName = (string) $propertyKey;
+
+            if (!array_key_exists($propertyName, $publishedKeys)) {
+                continue;
+            }
+
+            $componentDefaultValueMap = [];
+            $propertyAccessors = [];
+
+            foreach ($branchProperties as $componentIndex => $branchProperty) {
+                foreach ($branchProperty->getNestedSchema()->getProperties() as $objectProperty) {
+                    if ($objectProperty->isInternal()) {
+                        continue;
+                    }
+
+                    $propertyAccessors[$objectProperty->getName()] = 'get' . ucfirst($objectProperty->getAttribute());
+
+                    if ($objectProperty->getDefaultValue() !== null) {
+                        $componentDefaultValueMap[$componentIndex][] = $objectProperty->getName();
+                    }
+                }
+            }
+
+            $this->scope->addMethod(
+                $method,
+                new RenderedMethod(
+                    $this->scope,
+                    $this->generatorConfiguration,
+                    'GetModifiedValues.phptpl',
+                    [
+                        'modifiedValuesMethod' => $method,
+                        'componentDefaultValueMap' => RenderHelper::varExportArray($componentDefaultValueMap),
+                        'propertyAccessors' => RenderHelper::varExportArray($propertyAccessors),
+                        'filteredKeys' => RenderHelper::varExportArray([]),
+                        'sourceTrackedKeys' => RenderHelper::varExportArray([]),
+                    ],
+                ),
+            );
+
+            $mergedBranchProperties[] = [
+                'key' => var_export($propertyName, true),
+                'method' => $method,
+                'property' => $mergedProperty,
+            ];
+        }
+
+        return $mergedBranchProperties;
+    }
+
+    /**
+     * Describes the properties for which the active branch of this composition hands the value it produced over to
+     * the schema which contains the composition (see publishesBranchValueOf()): component index => property name =>
      * [attribute, name of the method validating the property].
      *
      * Only the compositions of a schema (base validators) hand values over. A composition on a named property
-     * compiles its branches to classes of their own, nothing is transferred to the containing schema.
+     * compiles its branches to classes of their own, nothing is transferred to the containing schema. Without a scope
+     * there is no schema to hand values over to.
+     *
+     * The map and the handover it drives (BranchFilteredValueValidator, the staged branch filtered values) are named
+     * after the filtered values they were introduced for, they hand over the nested objects of a branch as well.
      *
      * @return array<int, array<string, array{string, string}>>
      */
     public function getBranchFilteredKeyMap(): array
     {
-        if ($this->scope !== null && !($this->templateValues['isBaseValidator'] ?? false)) {
+        if ($this->scope === null || !($this->templateValues['isBaseValidator'] ?? false)) {
             return [];
         }
 
@@ -246,8 +368,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
             foreach ($nestedSchema->getProperties() as $branchProperty) {
                 if (
                     $branchProperty->isInternal()
-                    || ($this->scope !== null && $this->scope->getProperty($branchProperty->getName()) === null)
-                    || !$this->publishesFilteredValueOf($compositionProperty, $branchProperty)
+                    || $this->scope->getProperty($branchProperty->getName()) === null
+                    || !$this->publishesBranchValueOf($this->scope, $compositionProperty, $branchProperty)
                 ) {
                     continue;
                 }

@@ -16,6 +16,9 @@
     $originalModelData = $value;
     $proposedValue = null;
     $modifiedValues = [];
+    {% if mergedBranchProperties %}
+        $mergedObjectValues = [];
+    {% endif %}
 
     {% if compositionValidator.hasItemFilteringBranches() %}
         $branchItemValues = [];
@@ -57,7 +60,7 @@
                     {% if publishesFilteredValues %}
                         $evaluatedComponents[] = $validatorComponentIndex;
                     {% endif %}
-                    {{ viewHelper.indent(renderComposedItemBody(compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                    {{ viewHelper.indent(renderComposedItemBody(compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap, mergedBranchProperties), 2) }}
                 {% else %}
                     // check if the state of the validator is already known.
                     // If none of the properties affected by the validator are changed the validator must not be re-evaluated
@@ -119,7 +122,7 @@
                         {% if publishesFilteredValues %}
                             $evaluatedComponents[] = $validatorComponentIndex;
                         {% endif %}
-                        {{ viewHelper.indent(renderComposedItemBody(compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
+                        {{ viewHelper.indent(renderComposedItemBody(compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap, mergedBranchProperties), 3) }}
                     }
                 {% endif %}
             {% else %}
@@ -129,7 +132,7 @@
                 {% if publishesFilteredValues %}
                     $evaluatedComponents[] = $validatorComponentIndex;
                 {% endif %}
-                {{ viewHelper.indent(renderComposedItemBody(compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                {{ viewHelper.indent(renderComposedItemBody(compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap, mergedBranchProperties), 2) }}
             {% endif %}
 
             {% if compositionValidator.hasItemFilteringBranches() and compositionProperty.filtersArrayItems() %}
@@ -185,7 +188,7 @@
                     {% endif %}
                 }
             {% endif %}
-        } catch (\Exception $e) {
+        } catch (\Exception $exception) {
             {% if viewHelper.isMutableBaseValidator(generatorConfiguration, isBaseValidator) and not generatorConfiguration.collectErrors() %}
                 {#
                     Keep the exception, not just the verdict: a later update which answers this branch from the
@@ -193,7 +196,7 @@
                     the message.
                 #}
                 if (isset($validatorIndex)) {
-                    $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $e;
+                    $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $exception;
                 }
             {% endif %}
 
@@ -209,8 +212,8 @@
                     ValidationExceptions and contribute no message.
                 #}
                 $branchErrorRegistry = new \PHPModelGenerator\Exception\ErrorRegistryException();
-                if ($e instanceof \PHPModelGenerator\Exception\ValidationException) {
-                    $branchErrorRegistry->addError($e);
+                if ($exception instanceof \PHPModelGenerator\Exception\ValidationException) {
+                    $branchErrorRegistry->addError($exception);
                 }
                 $compositionErrorCollection[] = $branchErrorRegistry;
             {% endif %}
@@ -245,6 +248,24 @@
             values of passing components, so for a oneOf these are the values of the single matching branch.
         #}
         $publishedValues = $compositionSatisfied ? array_intersect_key($modifiedValues, {{ filteredKeyLookup }}) : null;
+
+        {% foreach mergedBranchProperties as mergedBranchProperty %}
+            {#
+                Several branches declare the property with different objects: hand over an instance of the merged
+                class, built like the merged value of a composition on a property from the provided value and the
+                values the objects of the successful branches produced.
+            #}
+            if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedObjectValues)) {
+                $publishedValues[{{ mergedBranchProperty.key }}] = (function ($value) {
+                    {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 5) }}
+
+                    return $value;
+                })(array_replace(
+                    $originalModelData[{{ mergedBranchProperty.key }}],
+                    $mergedObjectValues[{{ mergedBranchProperty.key }}],
+                ));
+            }
+        {% endforeach %}
     {% endif %}
 
     {% if mergedProperty %}

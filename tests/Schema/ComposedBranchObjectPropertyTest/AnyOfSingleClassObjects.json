@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "properties": {
+    "a": {
+      "type": "integer"
+    },
+    "b": {
+      "type": "integer"
+    },
+    "c": {
+      "type": "integer"
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "owner": {
+          "title": "Person",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "contact": {
+          "title": "Card",
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ]
+        }
+      },
+      "required": [
+        "a"
+      ]
+    },
+    {
+      "properties": {
+        "owner": {
+          "title": "Person",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      },
+      "required": [
+        "b"
+      ]
+    },
+    {
+      "required": [
+        "c"
+      ]
+    }
+  ]
+}

@@ -31,8 +31,9 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ComposedItem.phptpl',
             array_merge($validatorVariables, [
                 'modifiedValuesMethod' => $this->modifiedValuesMethod,
-                // Set by getCheck(), see getFilterSourceMap().
+                // Set by getCheck(), see getFilterSourceMap() and setupMergedBranchPropertyHelpers().
                 'filterSourceMap' => '',
+                'mergedBranchProperties' => [],
                 // Rendered as its own template and embedded via viewHelper.indent() instead of being inlined
                 // directly: the shared per-composition-element validation body sits at a different real nesting
                 // depth depending on whether isMutableBaseValidator holds (it wraps the body in an extra
@@ -48,6 +49,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
                     $modifiedValuesMethod,
                     $postPropose,
                     $filterSourceMap,
+                    $mergedBranchProperties,
                 ) use (
                     $schema,
                     $generatorConfiguration,
@@ -64,6 +66,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
                             'modifiedValuesMethod' => $modifiedValuesMethod,
                             'postPropose' => $postPropose,
                             'filterSourceMap' => $filterSourceMap,
+                            'mergedBranchProperties' => $mergedBranchProperties,
                         ],
                     );
                 },
@@ -95,6 +98,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
 
         $this->templateValues['publishesFilteredValues'] = $filteredKeyMap !== [];
         $this->templateValues['filteredKeyLookup'] = $this->createFilteredKeyLookup($filteredKeyMap);
+        $this->templateValues['mergedBranchProperties'] = $this->setupMergedBranchPropertyHelpers($filteredKeyMap);
 
         return parent::getCheck();
     }

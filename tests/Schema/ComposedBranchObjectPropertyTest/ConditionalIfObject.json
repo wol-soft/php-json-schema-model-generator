@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "if": {
+    "properties": {
+      "owner": {
+        "title": "Probe",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "required": [
+      "owner"
+    ]
+  },
+  "then": {
+    "required": [
+      "x"
+    ]
+  },
+  "else": {
+    "required": [
+      "y"
+    ]
+  }
+}
