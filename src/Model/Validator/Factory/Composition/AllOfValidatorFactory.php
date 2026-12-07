@@ -80,6 +80,7 @@ class AllOfValidatorFactory
                                 $property,
                                 $compositionProperties,
                                 $wrappedSchema,
+                                true,
                             )
                             : null;
                     }

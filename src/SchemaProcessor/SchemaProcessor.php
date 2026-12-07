@@ -574,6 +574,9 @@ class SchemaProcessor
     /**
      * Gather all nested object properties and merge them together into a single merged property
      *
+     * $isAllOf must be true when every composition property applies to a value (allOf), false when a value may
+     * match a single composition property only (anyOf).
+     *
      * @param CompositionPropertyDecorator[] $compositionProperties
      *
      * @throws SchemaException
@@ -583,6 +586,7 @@ class SchemaProcessor
         PropertyInterface $property,
         array $compositionProperties,
         JsonSchema $propertySchema,
+        bool $isAllOf,
     ): ?PropertyInterface {
         $redirectToProperty = $this->redirectMergedProperty($compositionProperties);
         if ($redirectToProperty === null || $redirectToProperty instanceof PropertyInterface) {
@@ -625,7 +629,7 @@ class SchemaProcessor
                 ->addDecorator(new ObjectInstantiationDecorator($mergedClassName, $this->getGeneratorConfiguration()))
                 ->setNestedSchema($mergedPropertySchema);
 
-            $this->transferPropertiesToMergedSchema($schema, $mergedPropertySchema, $compositionProperties);
+            $this->transferPropertiesToMergedSchema($mergedPropertySchema, $compositionProperties, $isAllOf);
 
             // make sure the merged schema knows all imports of the parent schema
             $mergedPropertySchema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($schema));
@@ -680,36 +684,67 @@ class SchemaProcessor
     }
 
     /**
+     * The properties are transferred once the properties of every nested schema are resolved: whether a property of
+     * the merged class is required depends on all nested schemas. A value matching a single anyOf composition
+     * property doesn't provide the properties only the other composition properties require, so a property is
+     * required only if every nested schema requires it. Each allOf composition property applies to the value, so a
+     * property required by a single nested schema is always provided. Keeping the required flag of the first nested
+     * schema declaring the property was rejected: it types a getter as not nullable which returns null for a value
+     * matching an anyOf composition property which doesn't declare the property.
+     *
      * @param PropertyInterface[] $compositionProperties
      */
     private function transferPropertiesToMergedSchema(
-        Schema $schema,
         Schema $mergedPropertySchema,
         array $compositionProperties,
+        bool $isAllOf,
     ): void {
-        foreach ($compositionProperties as $property) {
-            if (!$property->getNestedSchema()) {
-                continue;
+        $nestedSchemas = array_values(array_filter(array_map(
+            static fn(PropertyInterface $property): ?Schema => $property->getNestedSchema(),
+            $compositionProperties,
+        )));
+        $unresolvedSchemas = count($nestedSchemas);
+
+        $transferProperties = static function () use (
+            &$unresolvedSchemas,
+            $nestedSchemas,
+            $mergedPropertySchema,
+            $isAllOf,
+        ): void {
+            if (--$unresolvedSchemas > 0) {
+                return;
             }
 
-            $property->getNestedSchema()->onAllPropertiesResolved(
-                function () use ($property, $schema, $mergedPropertySchema): void {
-                    foreach ($property->getNestedSchema()->getProperties() as $nestedProperty) {
-                        // Don't validate fields in merged properties. All fields were validated before corresponding
-                        // to the defined constraints of the composition property.
-                        // A property referencing a definition delegates to the property shared by every reference to
-                        // the definition: it is detached, removing the validators of a clone would remove them from
-                        // every property referencing the definition.
-                        $mergedProperty = $nestedProperty instanceof PropertyProxy
-                            ? $nestedProperty->detach()
-                            : clone $nestedProperty;
+            foreach ($nestedSchemas as $nestedSchema) {
+                foreach ($nestedSchema->getProperties() as $nestedProperty) {
+                    $requiredByNestedSchemas = array_map(
+                        static fn(Schema $schema): bool =>
+                            $schema->getProperty($nestedProperty->getName())?->isRequired() === true,
+                        $nestedSchemas,
+                    );
 
-                        $mergedPropertySchema->addProperty(
-                            $mergedProperty->filterValidators(static fn(): bool => false),
+                    // Don't validate fields in merged properties. All fields were validated before corresponding
+                    // to the defined constraints of the composition property.
+                    // A property referencing a definition delegates to the property shared by every reference to
+                    // the definition: it is detached, changing a clone would change every property referencing
+                    // the definition.
+                    $mergedProperty = ($nestedProperty instanceof PropertyProxy
+                        ? $nestedProperty->detach()
+                        : clone $nestedProperty)
+                        ->filterValidators(static fn(): bool => false)
+                        ->setRequired(
+                            $isAllOf
+                                ? in_array(true, $requiredByNestedSchemas, true)
+                                : !in_array(false, $requiredByNestedSchemas, true),
                         );
-                    }
-                },
-            );
+
+                    $mergedPropertySchema->addProperty($mergedProperty);
+                }
+            }
+        };
+
+        foreach ($nestedSchemas as $nestedSchema) {
+            $nestedSchema->onAllPropertiesResolved($transferProperties);
         }
     }
 
