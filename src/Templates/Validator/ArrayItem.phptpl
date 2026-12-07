@@ -20,7 +20,7 @@ is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelD
                     $invalidItems{{ suffix }}[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid items
             isset($invalidItems{{ suffix }}[$index])
                 ? $invalidItems{{ suffix }}[$index][] = $exception
