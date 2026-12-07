@@ -36,7 +36,7 @@ is_array($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
             // The index validated against the unevaluatedItems subschema — record it so an
             // enclosing schema's unevaluatedItems accumulator can credit it.
             $this->_evaluatedItemIndices[{{ var_export(arrayPropertyName, true) }}][$index] = true;
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             isset($invalidItems[$index])
                 ? $invalidItems[$index][] = $exception
                 : $invalidItems[$index] = [$exception];

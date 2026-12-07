@@ -1,12 +1,17 @@
 (function ($value) {
     try {
         return (is_array($value) && (!array_is_list($value) || $value === [])) ? new {{ className }}($value) : $value;
-    } catch (\Exception $instantiationException) {
+    } catch ({{ viewHelper.validationResultExceptions() }} $instantiationException) {
         {% if nestedProperty %}
             {{ viewHelper.validationError(nestedValidator) }}
         {% else %}
             {% if generatorConfiguration.collectErrors() %}
-                foreach ($instantiationException->getErrors() as $nestedValidationError) {
+                {# A schema hook of the nested object may throw a single validation error instead of the registry #}
+                $nestedValidationErrors = $instantiationException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
+                    ? $instantiationException->getErrors()
+                    : [$instantiationException];
+
+                foreach ($nestedValidationErrors as $nestedValidationError) {
                     $this->_errorRegistry->addError($nestedValidationError);
                 }
             {% else %}

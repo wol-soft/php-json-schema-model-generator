@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "$defs": {
+    "person": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "person": {
+      "$ref": "#/$defs/person"
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/person"
+      }
+    },
+    "choice": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/person"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    }
+  }
+}
