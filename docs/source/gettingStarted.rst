@@ -602,8 +602,8 @@ complete control over naming: you can derive names from external sources, enforc
 conventions, strip prefixes, and so on.
 
 See `Naming of nested classes <complexTypes/object.html#naming-of-nested-classes>`__ for a
-description of the built-in priority order. When the name returned for a schema without ``title``, ``$id``, ``$anchor``
-or definition key is already taken by another class, the generator appends the content hash of the schema to it, see
+description of the built-in priority order. When the name returned for a nested class is already taken by another
+class, the generator appends the content hash of the schema to it, see
 `Colliding class names <complexTypes/object.html#colliding-class-names>`__.
 
 A class name that is a reserved PHP word (``Class``, ``Match``, ``ReadOnly``, ``Int``, ``Mixed``,
