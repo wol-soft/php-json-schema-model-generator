@@ -178,19 +178,33 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $className = $this->generateClassFromFile('AnyOfSingleClassObjects.json', $configuration, true);
 
-        $person = new $className(['a' => 1, 'owner' => ['name' => 'Ann'], 'contact' => ['email' => 'a@b.c']]);
+        // Identical item objects share the class as well: no merged item class is needed
+        $this->assertFalse(class_exists("{$className}_Merged_OwnersItem"));
+
+        $person = new $className([
+            'a' => 1,
+            'owner' => ['name' => 'Ann'],
+            'contact' => ['email' => 'a@b.c'],
+            'owners' => [['name' => 'Ann']],
+        ]);
         $this->assertSame("{$className}_Person", $person->getOwner()::class);
         $this->assertSame('Ann', $person->getOwner()->getName());
         $this->assertSame("{$className}_Card", $person->getContact()::class);
         $this->assertSame('a@b.c', $person->getContact()->getEmail());
+        $this->assertSame("{$className}_Person", $person->getOwners()[0]::class);
+        $this->assertSame('Ann', $person->getOwners()[0]->getName());
 
-        $other = new $className(['b' => 2, 'owner' => ['name' => 'Bob']]);
+        $other = new $className(['b' => 2, 'owner' => ['name' => 'Bob'], 'owners' => [['name' => 'Bob']]]);
         $this->assertSame("{$className}_Person", $other->getOwner()::class);
         $this->assertSame('Bob', $other->getOwner()->getName());
+        $this->assertSame("{$className}_Person", $other->getOwners()[0]::class);
 
-        $free = new $className(['c' => 3, 'owner' => ['free' => true], 'contact' => ['phone' => 1]]);
+        $free = new $className(
+            ['c' => 3, 'owner' => ['free' => true], 'contact' => ['phone' => 1], 'owners' => [['free' => true]]],
+        );
         $this->assertSame(['free' => true], $free->getOwner());
         $this->assertSame(['phone' => 1], $free->getContact());
+        $this->assertSame([['free' => true]], $free->getOwners());
     }
 
     /**
