@@ -551,13 +551,14 @@ class SchemaProcessor
     /**
      * The key under which identical schemas share one class: the signature of the schema, in which every reference is
      * replaced by the location of the schema it points to (see JsonSchema::getSignature()). The references are located
-     * by the dictionary of the document the schema is written in, which resolves them as well.
+     * by the dictionary of the document the schema is written in, which resolves them as well. Also compares the
+     * declarations of a property in several schema dependencies, which convert a value alike if their keys are equal.
      *
      * Keying a schema which contains a reference by its document (or every schema by its document) was rejected: the
      * identical nested objects of different files are documented to share one class, including those which reference
      * the same schema of a shared file, possibly through different relative paths.
      */
-    private function getDeduplicationKey(JsonSchema $jsonSchema, SchemaDefinitionDictionary $dictionary): string
+    public function getDeduplicationKey(JsonSchema $jsonSchema, SchemaDefinitionDictionary $dictionary): string
     {
         return $jsonSchema->getSignature(
             fn(string $reference, string $baseId): string => $dictionary->getReferenceLocation(

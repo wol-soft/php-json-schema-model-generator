@@ -368,10 +368,13 @@ trait PropertyDependencyTrait
             );
 
             foreach ($declarations as $propertyName => $declaration) {
+                // Keyed with the references located by the dictionary of the declaration's file. Not by the text of
+                // the declaration: two dependency schemas in different files may declare the property with the same
+                // reference text, e.g. '#/definitions/item', which points to a different schema in each file.
                 $conversions[$propertyName]->addDeclaration(
                     $trigger,
                     $probe,
-                    $declaration->getJsonSchema()->getSignature(),
+                    $schemaProcessor->getDeduplicationKey($declaration->getJsonSchema(), $dictionary),
                 );
             }
         }

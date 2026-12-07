@@ -988,7 +988,7 @@ If several dependency schemas declare the same property, the dependencies whose 
 
 - no defining property is present: no declaration is unambiguous, the value stays as provided
 - one defining property is present: the declaration of its dependency converts the value
-- several defining properties are present whose dependencies declare the property identically: the common declaration converts the value
+- several defining properties are present whose dependencies declare the property identically: the common declaration converts the value. References are compared by the schema they point to, so declarations written alike in different files (e.g. ``{"$ref": "#/definitions/item"}``) are different declarations if their definitions differ
 - several defining properties are present whose dependencies declare different objects: the value is converted into an object of a merged class which contains the properties of all declared objects (like the objects of the branches of an ``allOf`` composition)
 - several defining properties are present whose dependencies declare the property differently but not all as an object: the value stays as provided
 
