@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -202,27 +201,81 @@ class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A class name chosen by the schema author (title, $id, $anchor, definition key) is never
-     * changed: when it is already taken, generation fails as before. This includes a name which
-     * was taken by a derived name processed earlier, as the derived class is in use already.
+     * A class name chosen by the schema author (title, $id, $anchor, definition key) is prefixed with the name of the
+     * parent class, which the author did not choose, so two different schemas may get the same name. The class
+     * processed first keeps the name, the other one gets the content hash of its schema appended. This includes a name
+     * which was taken by a derived name processed earlier, and the same $anchor declared in different $id scopes, which
+     * are different identifiers (the same $id or $anchor within one scope is rejected, see BasicSchemaGenerationTest).
      */
     #[DataProvider('explicitClassNameCollisionDataProvider')]
-    public function testCollidingExplicitClassNameThrowsAnException(string $file): void
+    public function testCollidingExplicitClassNamesAreDisambiguated(string $file): void
     {
-        $this->expectException(FileSystemException::class);
-        $this->expectExceptionMessageMatches(
-            '/^File .+\/ClassNameGeneratorTest_\w+_Owner\.php already exists\. Make sure object IDs are unique\.$/',
-        );
+        $className = $this->generateClassFromFile($file, null, true);
 
-        $this->generateClassFromFile($file, null, true);
+        // Both classes are instantiated directly, see testDerivedClassNamesOfDifferentSchemasAreDisambiguated
+        $firstOwnerClass = "{$className}_Owner";
+        $this->assertSame('Ann', (new $firstOwnerClass(['name' => 'Ann']))->getName());
+        $this->assertNestedObjectRejected($firstOwnerClass, ['id' => 42], 'name');
+
+        $secondOwnerClass = $this->getHashedClassName("{$className}_Owner");
+        $this->assertSame(42, (new $secondOwnerClass(['id' => 42]))->getId());
+        $this->assertNestedObjectRejected($secondOwnerClass, ['name' => 'Ann'], 'id');
     }
 
     public static function explicitClassNameCollisionDataProvider(): array
     {
         return [
-            'two explicit names' => ['ExplicitClassNameCollision.json'],
-            'derived name before explicit name' => ['DerivedBeforeExplicitClassNameCollision.json'],
+            'title before $anchor' => ['ExplicitClassNameCollision.json'],
+            'derived name before $id' => ['DerivedBeforeExplicitClassNameCollision.json'],
+            'same $anchor in different $id scopes' => ['AnchorsOfDifferentResources.json'],
         ];
+    }
+
+    /**
+     * Definitions with the same key in different files are named alike: both names consist of the name of the
+     * referencing class and the definition key. The definition processed first keeps the name, the other one gets the
+     * content hash appended, and identical definitions still share one class. The same $id in different files is no
+     * duplicate identifier either, as each file is a scope of its own.
+     */
+    public function testDefinitionsWithTheSameKeyInDifferentFilesAreDisambiguated(): void
+    {
+        $this->generateDirectory(
+            'DefinitionsOfDifferentFiles',
+            (new GeneratorConfiguration())->setNamespacePrefix('DefinitionsOfDifferentFiles')->setCollectErrors(false),
+        );
+
+        $rootFqcn = 'DefinitionsOfDifferentFiles\Root';
+        $root = new $rootFqcn([
+            'pet' => ['legs' => 4],
+            'car' => ['wheels' => 4],
+            'bike' => ['wheels' => 2],
+            'petOwner' => ['name' => 'Ann'],
+            'carOwner' => ['company' => 'ACME'],
+        ]);
+
+        $petClass = 'DefinitionsOfDifferentFiles\Root_Item';
+        $this->assertSame($petClass, $root->getPet()::class);
+        $this->assertSame(4, $root->getPet()->getLegs());
+        $this->assertNestedObjectRejected($petClass, ['wheels' => 4], 'legs');
+
+        $carClass = 'DefinitionsOfDifferentFiles\\' . $this->getHashedClassName('Root_Item');
+        $this->assertSame($carClass, $root->getCar()::class);
+        $this->assertSame(4, $root->getCar()->getWheels());
+        $this->assertNestedObjectRejected($carClass, ['legs' => 4], 'wheels');
+
+        $this->assertSame($carClass, $root->getBike()::class);
+        $this->assertSame(2, $root->getBike()->getWheels());
+
+        // Both owners declare the $id 'Person', each in its own file
+        $petOwnerClass = 'DefinitionsOfDifferentFiles\Root_Person';
+        $this->assertSame($petOwnerClass, $root->getPetOwner()::class);
+        $this->assertSame('Ann', $root->getPetOwner()->getName());
+        $this->assertNestedObjectRejected($petOwnerClass, ['company' => 'ACME'], 'name');
+
+        $carOwnerClass = 'DefinitionsOfDifferentFiles\\' . $this->getHashedClassName('Root_Person');
+        $this->assertSame($carOwnerClass, $root->getCarOwner()::class);
+        $this->assertSame('ACME', $root->getCarOwner()->getCompany());
+        $this->assertNestedObjectRejected($carOwnerClass, ['name' => 'Ann'], 'company');
     }
 
     private function getHashedClassName(string $baseName): string

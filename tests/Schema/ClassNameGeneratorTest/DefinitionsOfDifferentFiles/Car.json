@@ -1,0 +1,27 @@
+{
+  "definitions": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "wheels": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wheels"
+      ]
+    },
+    "owner": {
+      "$id": "Person",
+      "type": "object",
+      "properties": {
+        "company": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "company"
+      ]
+    }
+  }
+}

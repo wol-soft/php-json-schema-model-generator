@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "pet": {
+      "$ref": "Pet.json#/definitions/item"
+    },
+    "car": {
+      "$ref": "Car.json#/definitions/item"
+    },
+    "bike": {
+      "$ref": "Bike.json#/definitions/item"
+    },
+    "petOwner": {
+      "$ref": "Pet.json#/definitions/owner"
+    },
+    "carOwner": {
+      "$ref": "Car.json#/definitions/owner"
+    }
+  }
+}

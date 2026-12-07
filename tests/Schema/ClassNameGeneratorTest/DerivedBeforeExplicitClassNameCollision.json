@@ -19,7 +19,7 @@
     {
       "properties": {
         "holder": {
-          "title": "Owner",
+          "$id": "Owner",
           "type": "object",
           "properties": {
             "id": {

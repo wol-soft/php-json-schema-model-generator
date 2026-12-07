@@ -197,8 +197,8 @@ Colliding class names
 
 The branches of a composition and the schemas of `schema dependencies <#schema-dependencies>`__ may declare the same
 property with different objects. A name which is derived from the property (rules 5 and 6, and the ``_Merged_``
-classes of compositions) is then the same for all of them. The class processed first keeps the derived name, every
-further class gets the content hash of its schema appended:
+classes of compositions) is then the same for all of them. The class processed first keeps the name, every further
+class gets the content hash of its schema appended:
 
 .. code-block:: json
 
@@ -236,11 +236,25 @@ further class gets the content hash of its schema appended:
 The owner of the first branch is generated as **Contract_Owner**, the owner of the second branch as
 **Contract_Owner{hash}**. Objects with an identical schema share one class without a hash.
 
-A name chosen by the schema author (a ``title``, an ``$id``, an ``$anchor`` or a definition key) and the name of the
-class of a schema file are never changed: a collision of such a name with another class fails the generation with
-``File ... already exists. Make sure object IDs are unique.`` This includes a name which a derived name processed
-earlier already took. Set distinct titles to resolve it. The rule is decided from the schema, so it applies to a custom
+The same applies to a name chosen by the schema author (a ``title``, an ``$id``, an ``$anchor`` or a definition key),
+as the name of a nested class is always prefixed with the name of its parent class. If a class references
+``Pet.json#/definitions/item`` and ``Car.json#/definitions/item``, both classes are named **{Parent}_Item**: the one
+processed first keeps the name, the other one is generated as **{Parent}_Item{hash}**. Set distinct titles to get
+predictable names for both. The rule applies to the names returned by a custom
 `class name generator <../gettingStarted.html#class-name-generator>`__ as well.
+
+Two different schemas of one file which declare the same ``$id``, or the same ``$anchor`` below the same ``$id``,
+identify the same schema, which JSON Schema treats as an error. If their class names collide, the generation fails with
+a ``SchemaException``:
+
+.. code-block:: none
+
+    Duplicate '$id' value 'Person' in file /schemas/Order.json: declared by the schemas at '/properties/buyer' and '/properties/seller' at line 12, column 15
+
+The same ``$id`` in different files is no duplicate, as each file is a scope of its own.
+
+The name of the class of a schema file is never changed. A nested class which collides with it fails the generation with
+``File ... already exists. Make sure object IDs are unique.`` unless the class of the schema file was processed first.
 
 Property Name Normalization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^

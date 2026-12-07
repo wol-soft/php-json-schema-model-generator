@@ -81,9 +81,10 @@ class SchemaProcessor
     protected array $generatedFiles = [];
     /**
      * The target files of all classes created in this run. A class claims its file when it is created, not when it is
-     * rendered, as the nested classes of a class are completed before the class itself.
+     * rendered, as the nested classes of a class are completed before the class itself. Each file maps to the schema
+     * the class was named after.
      *
-     * @var array<string, true>
+     * @var array<string, JsonSchema>
      */
     private array $claimedClassFiles = [];
     /**
@@ -496,18 +497,25 @@ class SchemaProcessor
     }
 
     /**
-     * Several schemas of one class may declare the same property with different objects (the branches of a
-     * composition, the schemas of schema dependencies), and a class name which is derived from the property name is
-     * the same for all of them. A derived name which is already taken by another class gets the given hash appended,
-     * so the class processed first keeps the name it always had. The hash identifies the schema the same way the
-     * deduplication of the calling site does, so two classes which are not deduplicated never get the same name.
+     * Different schemas may get the same nested class name: several schemas of one class may declare the same
+     * property with different objects (the branches of a composition, the schemas of schema dependencies), and one
+     * class may reference definitions with the same key in different files. A nested class name which is already
+     * taken by another class gets the given hash appended, so the class processed first keeps the name it always had.
+     * The hash identifies the schema the same way the deduplication of the calling site does, so two classes which are
+     * not deduplicated never get the same name.
      *
-     * A name chosen by the schema author (see hasExplicitClassName()) and the name of an initial class are never
-     * changed: the author addresses the class by its name. Their collision fails when the class is rendered, as
-     * before. Making ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable,
+     * This applies to a name chosen by the schema author (a title, an $id, an $anchor or a definition key) as well.
+     * Keeping such a name and failing the generation was rejected: the name of a nested class is prefixed with the name
+     * of its parent class, which the author did not choose, so the collision is not the author's choice either.
+     * Naming a definition class after its own file rather than after the referencing class was rejected because it
+     * renames existing classes. Only two schemas which declare the same identifier are rejected, see
+     * rejectDuplicateIdentifier(). The name of an initial class is never changed: it is the public name of a schema
+     * file. Making ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable,
      * so a custom generator would keep producing the colliding names. Appending the hash to every name derived inside
      * a composition branch or a schema dependency was rejected as well: it would rename every such class, including
      * all which never collide.
+     *
+     * @throws SchemaException
      */
     private function claimClassName(
         string $classPath,
@@ -516,35 +524,71 @@ class SchemaProcessor
         string $hash,
         bool $initialClass = false,
     ): string {
-        if (
-            !$initialClass
-            && isset($this->claimedClassFiles[$this->getTargetFileName($classPath, $className)])
-            && !$this->hasExplicitClassName($namingSchema)
-        ) {
+        $claimingSchema = $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] ?? null;
+
+        if (!$initialClass && $claimingSchema !== null) {
+            $this->rejectDuplicateIdentifier($claimingSchema, $namingSchema);
+
             $className .= $hash;
         }
 
-        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = true;
+        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = $namingSchema;
 
         return $className;
     }
 
     /**
-     * Whether the class name of the schema is chosen by the schema author: a title, an $id, an $anchor or the key of a
-     * definition. The decision is taken from the schema rather than from the name, so it holds for a custom
-     * ClassNameGenerator as well.
+     * Two schemas of one file which declare the same $id, or the same $anchor within one $id scope, identify the same
+     * URI, which JSON Schema treats as an error: a reference to the identifier cannot tell them apart. Disambiguating
+     * their classes with the hash like any other colliding name was rejected, as it would generate an invalid schema
+     * silently. The scopes follow the identifiers the generator resolves references with: every $id of a file is a
+     * fragment of the file (see SchemaDefinitionDictionary), so the same $id in different files is no duplicate.
+     *
+     * Only schemas whose class names collide are compared, so a duplicate identifier of two schemas with different
+     * class names (e.g. below different parent classes) is not detected here.
+     *
+     * @throws SchemaException
      */
-    private function hasExplicitClassName(JsonSchema $jsonSchema): bool
+    private function rejectDuplicateIdentifier(JsonSchema $claimingSchema, JsonSchema $namingSchema): void
     {
-        $json = $jsonSchema->getJson();
-
-        if (isset($json['title']) || isset($json['$id']) || isset($json['$anchor'])) {
-            return true;
+        if (
+            $claimingSchema->getFile() !== $namingSchema->getFile()
+            || $claimingSchema->getPointer() === $namingSchema->getPointer()
+        ) {
+            return;
         }
 
-        $segments = explode('/', $jsonSchema->getPointer());
+        foreach (['$id', '$anchor'] as $keyword) {
+            $identifier = $this->getScopedIdentifier($namingSchema, $keyword);
 
-        return count($segments) >= 2 && in_array($segments[count($segments) - 2], ['definitions', '$defs'], true);
+            if ($identifier !== null && $identifier === $this->getScopedIdentifier($claimingSchema, $keyword)) {
+                throw new SchemaException(
+                    sprintf(
+                        "Duplicate '%s' value '%s' in file %s: declared by the schemas at '%s' and '%s'",
+                        $keyword,
+                        $namingSchema->getJson()[$keyword],
+                        $namingSchema->getFile(),
+                        $claimingSchema->getPointer(),
+                        $namingSchema->getPointer(),
+                    ),
+                    $namingSchema,
+                );
+            }
+        }
+    }
+
+    /**
+     * An $id is scoped by the file, an $anchor additionally by the nearest $id (the base the anchor is declared in).
+     */
+    private function getScopedIdentifier(JsonSchema $jsonSchema, string $keyword): ?string
+    {
+        $value = $jsonSchema->getJson()[$keyword] ?? null;
+
+        if (!is_string($value)) {
+            return null;
+        }
+
+        return $keyword === '$id' ? JsonSchema::normalizeId($value) : "{$jsonSchema->getBaseId()}/$value";
     }
 
     /**
