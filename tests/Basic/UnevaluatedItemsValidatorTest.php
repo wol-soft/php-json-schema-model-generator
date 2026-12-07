@@ -733,13 +733,13 @@ class UnevaluatedItemsValidatorTest extends AbstractPHPModelGeneratorTestCase
                   Requires to match all composition elements but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
                   - Composition element #2: Failed
                     * Invalid tuple item in array 'tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid type for 'tuple item #1 of array tags': requires 'string', got 'integer'
                 Provided JSON for 'tags' contains not allowed unevaluated items [#0, #1]
                 MSG,
@@ -1570,7 +1570,7 @@ MSG,
             $this->assertSame(
                 <<<'MSG'
                 Invalid tuple item in array 'tags':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
                 MSG,
                 $exception->getMessage(),

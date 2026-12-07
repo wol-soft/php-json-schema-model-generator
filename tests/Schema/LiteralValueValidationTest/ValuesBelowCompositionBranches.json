@@ -1,0 +1,114 @@
+{
+  "type": "object",
+  "properties": {
+    "objectInAnyOf": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": 5
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "itemsInOneOf": {
+      "oneOf": [
+        {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "enum": [
+              "a",
+              "b"
+            ]
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "defaultInAnyOf": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "size": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 0
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "deadAnyOfInAnyOfBranch": {
+      "anyOf": [
+        {
+          "type": "string",
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "const": 2
+            }
+          ]
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "deadObjectAnyOfInAnyOfBranch": {
+      "anyOf": [
+        {
+          "type": "object",
+          "anyOf": [
+            {
+              "const": 1
+            },
+            {
+              "const": 2
+            }
+          ]
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "const": 1
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "b"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ]
+}

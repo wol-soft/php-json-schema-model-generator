@@ -17,12 +17,16 @@ class SchemaDefinitionDictionary extends ArrayObject
     private array $parsedExternalFileSchemas = [];
 
     /**
-     * @var string[] maps a reference to a file → canonical file path, keyed by getFileReferenceKey(): the same
-     *               reference below another base $id may point to another file
+     * Maps the base a reference is resolved against (the nearest enclosing $id, see JsonSchema::getBaseId()) and the
+     * raw file part of the reference to the canonical file path. A relative reference names a different file in every
+     * scope with another $id, so keying by the raw reference alone was rejected: the scope resolved first decided the
+     * file for every scope of the document.
+     *
+     * @var array<string, array<string, string>>
      */
     private array $rawRefToCanonical = [];
 
-    /** @var JsonSchema[] the referenced files as the provider read them, keyed by getFileReferenceKey() */
+    /** @var JsonSchema[] the referenced files as the provider read them, keyed by the base $id and the reference */
     private array $referencedFiles = [];
 
     public function __construct(private readonly JsonSchema $schema)
@@ -120,10 +124,8 @@ class SchemaDefinitionDictionary extends ArrayObject
         if (!isset($this[$key])) {
             [$jsonSchemaFile, $externalKey] = $this->splitFileReference((string) $key);
 
-            $fileReferenceKey = $this->getFileReferenceKey($jsonSchemaFile, $baseId);
-
-            if (isset($this->rawRefToCanonical[$fileReferenceKey])) {
-                $canonicalKey = $this->rawRefToCanonical[$fileReferenceKey];
+            if (isset($this->rawRefToCanonical[$baseId][$jsonSchemaFile])) {
+                $canonicalKey = $this->rawRefToCanonical[$baseId][$jsonSchemaFile];
                 return $this->parsedExternalFileSchemas[$canonicalKey]->getSchemaDictionary()->getDefinition(
                     "#$externalKey",
                     $schemaProcessor,
@@ -217,23 +219,11 @@ class SchemaDefinitionDictionary extends ArrayObject
         // prefix back off - getRef() only builds a network URL from it when it's itself a full
         // URL, so a plain internal id (e.g. '#person') falls through to local-path resolution
         // exactly as no $id at all would.
-        return $this->referencedFiles[$this->getFileReferenceKey($jsonSchemaFile, $baseId)] ??= $schemaProcessor
-            ->getSchemaProvider()
-            ->getRef(
-                $this->schema->getFile(),
-                $baseId === '#' ? null : substr($baseId, 1),
-                $jsonSchemaFile,
-            );
-    }
-
-    /**
-     * A reference to a file is resolved against the base $id it is written below, so the same reference below another
-     * $id may point to another file. Caching the file by the reference alone was rejected: the second of two
-     * references written alike below different $ids was resolved to the file of the first one.
-     */
-    private function getFileReferenceKey(string $jsonSchemaFile, string $baseId): string
-    {
-        return "$baseId\n$jsonSchemaFile";
+        return $this->referencedFiles["$baseId\n$jsonSchemaFile"] ??= $schemaProcessor->getSchemaProvider()->getRef(
+            $this->schema->getFile(),
+            $baseId === '#' ? null : substr($baseId, 1),
+            $jsonSchemaFile,
+        );
     }
 
     /**
@@ -251,18 +241,31 @@ class SchemaDefinitionDictionary extends ArrayObject
         SchemaProcessor $schemaProcessor,
         string $baseId = '#',
     ): array | bool | null {
+        $target = $this->peekReferenceSchema($reference, $schemaProcessor, $baseId);
+
+        if ($target === null) {
+            return null;
+        }
+
+        return $target->isBooleanSchema() ? $target->getBooleanValue() : $target->getJson();
+    }
+
+    /**
+     * The same peek as peekReference(), returning the target as a JsonSchema: besides the JSON it carries the file
+     * and the base (the nearest enclosing $id) of the target, which a caller following a chain of references needs to
+     * resolve the next reference of the chain against.
+     */
+    public function peekReferenceSchema(
+        string $reference,
+        SchemaProcessor $schemaProcessor,
+        string $baseId = '#',
+    ): ?JsonSchema {
         $path = [];
 
         try {
-            $target = $this->getDefinition($reference, $schemaProcessor, $path, $baseId)
+            return $this->getDefinition($reference, $schemaProcessor, $path, $baseId)
                 ?->getSource()
                 ->navigate($path);
-
-            if ($target === null) {
-                return null;
-            }
-
-            return $target->isBooleanSchema() ? $target->getBooleanValue() : $target->getJson();
         } catch (Throwable) {
             // An unresolvable, malformed, or cyclic reference leaves the target genuinely
             // undetermined - it might turn out to be anything; returning null makes the caller
@@ -295,7 +298,7 @@ class SchemaDefinitionDictionary extends ArrayObject
             // The file was already processed (either as a top-level initial class, or by an
             // earlier $ref from another schema). Reuse the existing schema — no duplicate class.
             $this->parsedExternalFileSchemas[$canonicalKey] = $existingSchema;
-            $this->rawRefToCanonical[$this->getFileReferenceKey($jsonSchemaFile, $baseId)] = $canonicalKey;
+            $this->rawRefToCanonical[$baseId][$jsonSchemaFile] = $canonicalKey;
 
             return $existingSchema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
         }
@@ -345,7 +348,7 @@ class SchemaDefinitionDictionary extends ArrayObject
         }
 
         $this->parsedExternalFileSchemas[$canonicalKey] = $schema;
-        $this->rawRefToCanonical[$this->getFileReferenceKey($jsonSchemaFile, $baseId)] = $canonicalKey;
+        $this->rawRefToCanonical[$baseId][$jsonSchemaFile] = $canonicalKey;
 
         return $schema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
     }
