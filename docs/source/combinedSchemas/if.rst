@@ -182,7 +182,9 @@ While the branch is active the declared type is still enforced. A property which
       branch is rejected with a ``ConditionalException`` at runtime, all other values are valid.
       E.g. ``"if": {"required": ["kind"]}, "then": false`` on an object denies the key ``kind``.
       If both ``then`` and ``else`` are ``false``, any provided value is rejected and the generator
-      emits a warning at generation time.
+      emits a warning at generation time. A ``false`` branch next to a branch which can never be
+      satisfied through its values or its type (e.g. ``"then": false, "else": {"const": 1}`` on a
+      ``string``) rejects the schema with a ``SchemaException``.
     - ``then: true`` / ``else: true`` — when the relevant branch is entered, any value is
       accepted; treated as absent (no additional constraint).
 
@@ -191,6 +193,29 @@ While the branch is active the declared type is still enforced. A property which
     The union-widening and nullability rules for ``if``/``then``/``else`` follow the same logic as
     ``anyOf``/``oneOf``. See `Cross-typed compositions <crossTypedComposition.html>`__ for the full
     explanation.
+
+.. note::
+
+    A ``then`` or ``else`` schema whose ``type`` doesn't overlap the ``type`` declared on its property can never be
+    satisfied: every value selecting it is rejected. A single such branch is reported with a warning at generation
+    time (the values selecting the other branch are still valid), also when the other branch is absent:
+
+    .. code-block:: json
+
+        {
+            "type": "string",
+            "if": {
+                "minLength": 2
+            },
+            "then": {
+                "type": "integer"
+            }
+        }
+
+    When both ``then`` and ``else`` conflict with the declared type no value can be valid and the generation fails
+    with a ``SchemaException``, unless the ``if``/``then``/``else`` belongs to a branch of an ``anyOf``, ``oneOf``,
+    ``not``, ``if``, ``then`` or ``else``, which it only makes dead. See
+    `Declared type and branch types <crossTypedComposition.html#declared-type-and-branch-types>`__.
 
 .. hint::
 
@@ -207,7 +232,10 @@ While the branch is active the declared type is still enforced. A property which
     root always has ``"type": "object"`` applied to it). An ``enum`` or ``const`` of such a schema which lists no
     value of the inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied: an
     ``if`` which can't match always selects the ``else`` schema, a ``then`` or ``else`` which can't be satisfied
-    rejects every value it is applied to. The generator emits a warning at generation time.
+    rejects every value it is applied to. The generator emits a warning at generation time. When both the ``then``
+    and the ``else`` schema can't be satisfied - through their values or their type - every value fails and the
+    schema is rejected with a ``SchemaException``.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. note::
 

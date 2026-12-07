@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -13,8 +15,8 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\CompositionTypeHintDecorator;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
 /**
@@ -96,8 +98,8 @@ class PropertyMerger
         // Use getType(true) for the stored output type.
         // getType(false) returns a synthesised union type and cannot be decomposed into its parts.
         //
-        // For allOf: a truly-untyped incoming branch (no type keyword, not an explicit null-type
-        // branch) adds no type constraint — all allOf branches apply simultaneously, so the
+        // For allOf: a truly-untyped incoming branch (no type keyword; an explicit null-type branch
+        // is typed 'null') adds no type constraint — all allOf branches apply simultaneously, so the
         // existing type is unaffected. Skip mergeNullableBranch in that case to avoid wrongly
         // wiping the existing type. Defaults still need reconciliation even for untyped branches.
         // reapplyTypeSpecificConstraintsIfNeeded() is still called here (even though $existing's
@@ -108,14 +110,26 @@ class PropertyMerger
         if (
             $isAllOf
             && $incoming->getType(true) === null
-            && !str_contains($incoming->getTypeHint(), 'null')
         ) {
             $this->reconcileAllOfDefaults($existing, $incoming);
             $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
             return false;
         }
 
-        if ($this->mergeNullableBranch($existing, $incoming) || $this->mergeIntoExistingNull($existing, $incoming)) {
+        // allOf: a null-type declaration constrains the other one like any other type, so it takes the
+        // intersection below. Widening the other declaration to nullable (the anyOf semantics of the two
+        // methods) was rejected: a `$ref` to a string with a `{"type": "null"}` sibling accepted every
+        // string, which the null sibling rejects. An untyped existing declaration has no type set to intersect
+        // with: it keeps the property untyped (mergeNullableBranch()), like a declaration of any other type
+        // next to it, while the null declaration still rejects every other value through its own branch.
+        $nullTypeInAllOf = $isAllOf
+            && $existing->getType(true) !== null
+            && (self::isNullType($existing->getType(true)) || self::isNullType($incoming->getType(true)));
+
+        if (
+            !$nullTypeInAllOf
+            && ($this->mergeNullableBranch($existing, $incoming) || $this->mergeIntoExistingNull($existing, $incoming))
+        ) {
             if ($isAllOf) {
                 $this->reconcileAllOfDefaults($existing, $incoming);
                 $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
@@ -128,8 +142,8 @@ class PropertyMerger
                 $existing,
                 $incoming,
                 sprintf(
-                    "Property '%s' is defined with conflicting types across allOf branches. " .
-                    "allOf requires all constraints to hold simultaneously, making this schema unsatisfiable.",
+                    "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
+                        . ' constraints to hold simultaneously, making this schema unsatisfiable',
                     $incoming->getName(),
                 ),
                 $rebuildFrom,
@@ -166,22 +180,37 @@ class PropertyMerger
     ): void {
         $existingDefault = $existing->getDefaultValue();
         $incomingDefault = $incoming->getDefaultValue();
+        $existingAssignedDefault = DefaultValue::assignedTo($existing);
+        $incomingAssignedDefault = DefaultValue::assignedTo($incoming);
 
-        if ($existingDefault !== null && $incomingDefault !== null && $existingDefault !== $incomingDefault) {
+        if (
+            $existingAssignedDefault !== null
+            && $incomingAssignedDefault !== null
+            && !$existingAssignedDefault->declaresSameValueAs($incomingAssignedDefault)
+        ) {
             throw new SchemaException(sprintf(
-                "Conflicting default values for property '%s': '%s' declared at '%s'"
-                    . " conflicts with '%s' declared at '%s' in file %s",
+                "Conflicting default values for property '%s': %s declared at '%s'"
+                    . " conflicts with %s declared at '%s' in file %s",
                 $existing->getName(),
-                $existingDefault,
+                $existingAssignedDefault->format(),
                 $existing->getJsonSchema()->getPointer(),
-                $incomingDefault,
+                $incomingAssignedDefault->format(),
                 $incoming->getJsonSchema()->getPointer(),
                 $existing->getJsonSchema()->getFile(),
             ));
         }
 
-        if ($existingDefault === null && $incomingDefault !== null) {
-            $existing->setDefaultValue($incomingDefault, true);
+        // A null default is no conflict with a default of the other declaration (see above): an assigned default
+        // replaces it. It is still taken over by a declaration without any default, so the literal value validation
+        // checks it against the merged property.
+        if (
+            $incomingDefault !== null
+            && ($existingDefault === null || ($existingDefault->isNull() && !$incomingDefault->isNull()))
+        ) {
+            // The incoming default was converted for the type of the incoming declaration (5.0 for a `number`), which
+            // the merged property may not hold (an `integer` sibling of the referenced number): it is fitted to the
+            // merged property. Taking it over as converted was rejected: the int property rejected its default 5.0.
+            $existing->setDefaultValue(NumericLiteral::fitDefault($existing, $incomingDefault));
         }
     }
 
@@ -215,11 +244,11 @@ class PropertyMerger
 
             $this->generatorConfiguration?->getLogger()->warning(
                 "Composition branch defines property '{property}' with type {incomingType} which differs"
-                    . " from root type {rootType} — root definition takes precedence.",
+                    . ' from root type {rootType}: the root definition takes precedence',
                 [
                     'property' => $incoming->getName(),
-                    'incomingType' => implode('|', $incomingOutput->getNames()),
-                    'rootType' => implode('|', $existingOutput->getNames()),
+                    'incomingType' => TypeNameFormatter::fromPhpTypes($incomingOutput->getNames()),
+                    'rootType' => TypeNameFormatter::fromPhpTypes($existingOutput->getNames()),
                 ],
             );
         }
@@ -252,6 +281,7 @@ class PropertyMerger
 
     /**
      * Handle the case where the incoming branch carries no scalar type (null-type or truly untyped).
+     * Not used for a null-type declaration of an allOf, which is intersected instead (see merge()).
      *
      * - Explicit null-type branch (`{"type":"null"}`): adds nullable=true to the existing type.
      * - Truly untyped branch (`{}`): the combined type is unbounded — remove the type hint entirely.
@@ -264,15 +294,16 @@ class PropertyMerger
     ): bool {
         $incomingOutput = $incoming->getType(true);
 
-        if ($incomingOutput !== null) {
+        if ($incomingOutput !== null && !self::isNullType($incomingOutput)) {
             return false;
         }
 
         $existingOutput = $existing->getType(true);
 
-        if (str_contains($incoming->getTypeHint(), 'null')) {
-            // Explicit null-type branch: treat as nullable=true with no added scalar names.
-            if ($existingOutput) {
+        if ($incomingOutput !== null) {
+            // Explicit null-type branch: treat as nullable=true with no added scalar names. An existing slot typed
+            // null already holds null only and an untyped existing slot holds every value, so both are kept.
+            if ($existingOutput && !self::isNullType($existingOutput)) {
                 $existing->setType(
                     new PropertyType($existingOutput->getNames(), true),
                     new PropertyType($existingOutput->getNames(), true),
@@ -292,10 +323,11 @@ class PropertyMerger
 
     /**
      * Handle the case where the existing slot was claimed first by a null-type or truly-untyped
-     * branch, and a concrete-typed branch arrives second.
+     * branch, and a concrete-typed branch arrives second. Not used for a null-type declaration of
+     * an allOf, which is intersected instead (see merge()).
      *
-     * - If the existing slot carries a 'null' type hint (explicit null-type branch): promote to
-     *   nullable scalar using the incoming type names.
+     * - If the existing slot is typed 'null' (explicit null-type branch): promote to nullable
+     *   scalar using the incoming type names.
      * - If the existing slot is truly untyped: keep as-is (no type hint — it was already widened
      *   to unbounded by the untyped branch).
      *
@@ -307,13 +339,13 @@ class PropertyMerger
     ): bool {
         $existingOutput = $existing->getType(true);
 
-        if ($existingOutput !== null) {
+        if ($existingOutput !== null && !self::isNullType($existingOutput)) {
             return false;
         }
 
         $incomingOutput = $incoming->getType(true);
 
-        if (str_contains($existing->getTypeHint(), 'null')) {
+        if ($existingOutput !== null) {
             $existing->setType(
                 new PropertyType($incomingOutput->getNames(), true),
                 new PropertyType($incomingOutput->getNames(), true),
@@ -326,6 +358,14 @@ class PropertyMerger
         // For a truly untyped existing slot: keep as-is (already unbounded, no type hint).
 
         return true;
+    }
+
+    /**
+     * Whether $type is the type of an explicit null-type declaration (`{"type": "null"}`), which holds null only.
+     */
+    private static function isNullType(?PropertyType $type): bool
+    {
+        return $type?->getNames() === ['null'];
     }
 
     /**
@@ -382,8 +422,9 @@ class PropertyMerger
             $hasNull = true;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull);
+        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor, $schema);
         $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**
@@ -396,12 +437,17 @@ class PropertyMerger
      * Throws SchemaException with $conflictMessage when the declared intersection is empty
      * (the schema is unsatisfiable).
      *
+     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor and
+     * $schema are required.
+     *
      * @throws SchemaException
      */
     public function applyTypeConstraint(
         PropertyInterface $existing,
         PropertyType $constraintType,
         string $conflictMessage,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
     ): void {
         $existingOutput = $existing->getType(true);
 
@@ -418,7 +464,15 @@ class PropertyMerger
             return;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, in_array('null', $intersection, true));
+        $this->applyNarrowedType(
+            $existing,
+            $existingOutput,
+            $intersection,
+            in_array('null', $intersection, true),
+            $schemaProcessor,
+            $schema,
+        );
+        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**
@@ -440,7 +494,12 @@ class PropertyMerger
     ): ?array {
         $implicitNull = $this->generatorConfiguration?->isImplicitNullAllowed() ?? false;
 
-        if (!TypeIntersection::compute($existingType->getNames(), $incomingType->getNames())) {
+        // The declared types conflict when no value satisfies both of them. A type declaring null itself (`null`,
+        // or a type list containing it) contributes null to the check: `["string", "null"]` and `null` hold null
+        // together. Implicit null does not: it widens an optional property for absent values, two declarations
+        // contradicting each other in what they accept (`string` and `integer`, `string` and `null`) are an
+        // authoring error, also when implicit null makes both of them accept null.
+        if (!TypeIntersection::compute(self::declaredTypeSet($existingType), self::declaredTypeSet($incomingType))) {
             throw new SchemaException($conflictMessage, $jsonSchema);
         }
 
@@ -458,40 +517,61 @@ class PropertyMerger
     }
 
     /**
-     * Apply the result of a type intersection to $existing: update its PropertyType, strip stale
-     * type-check validators, and remove the IntToFloatCastDecorator when narrowing float → int.
+     * Apply the result of a type intersection to $existing: update its PropertyType and strip stale
+     * type-check validators. A number narrowed to int is retyped by NumberRetyper, like a number
+     * narrowed by its own composition: the int-to-float cast is removed, the type check and the
+     * range keywords of the number are rebuilt for the int and an integer default stays an int.
+     * Only removing the cast was rejected: the range keywords of the number are guarded by
+     * is_float, so they silently stopped applying to the int, and the default stayed the float the
+     * cast produced, which the getter of the int property can't return.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
+     *
+     * @throws SchemaException
+     * @throws LogicException when a number is narrowed to int without $schemaProcessor and $schema
      */
     private function applyNarrowedType(
         PropertyInterface $existing,
         PropertyType $existingOutput,
         array $intersection,
         bool $hasNull,
+        ?SchemaProcessor $schemaProcessor,
+        ?Schema $schema,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 
-        if (!$nonNull) {
-            // Only null survives — keep as-is; the null-processor path handles pure-null types.
-            return;
-        }
+        // Only null survives (`["string", "null"]` and `null`): the property is typed `null`, like a `null`
+        // property and like a composition narrowing a property to null only.
+        $narrowedType = $nonNull ? new PropertyType($nonNull, $hasNull ? true : null) : new PropertyType('null');
 
-        $existing->setType(
-            new PropertyType($nonNull, $hasNull ? true : null),
-            new PropertyType($nonNull, $hasNull ? true : null),
-        );
+        $existing->setType($narrowedType, $narrowedType);
         $existing->filterValidators(
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
 
-        // When narrowing from float to int (JSON: number → integer), the IntToFloatCastDecorator
-        // is no longer appropriate — the property now holds a strict int value.
-        if (in_array('float', $existingOutput->getNames(), true) && in_array('int', $nonNull, true)) {
-            $existing->filterDecorators(
-                static fn($decorator): bool => !($decorator instanceof IntToFloatCastDecorator),
+        if (!$nonNull) {
+            return;
+        }
+
+        if (!in_array('float', $existingOutput->getNames(), true) || !in_array('int', $nonNull, true)) {
+            return;
+        }
+
+        // Every merge which can narrow (the allOf transfer of a composition, the merge of a `$ref` with its
+        // siblings, the merged schema of a `$ref` object and the pattern property constraint) passes the schema
+        // processor and the schema. Falling back to only removing the int-to-float cast was rejected: the range
+        // keywords of the number are guarded by is_float and silently stopped applying to the int.
+        if ($schemaProcessor === null || $schema === null) {
+            throw new LogicException(
+                sprintf(
+                    "The number property '%s' is narrowed to int without a schema processor and a schema to retype it",
+                    $existing->getName(),
+                ),
             );
         }
+
+        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($existing, []);
     }
 
     private function reapplyTypeSpecificConstraintsIfNeeded(
@@ -549,7 +629,7 @@ class PropertyMerger
 
                 if ($modifier instanceof AbstractValidatorFactory && ($modifierKey = $modifier->getKey()) !== null) {
                     foreach (array_slice($existing->getValidators(), $countBefore) as $validatorWrapper) {
-                        $validatorWrapper->setSourceKey($modifierKey);
+                        $validatorWrapper->setSource($modifierKey, $rebuildFromWithEffectiveType);
                     }
                 }
             }
@@ -603,6 +683,17 @@ class PropertyMerger
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
+    }
+
+    /**
+     * The names of $type with 'null' when the type declares null itself (nullable=true for a type list containing
+     * null). Undecided nullability (implicit null) is not taken into account, see resolveEffectiveIntersection().
+     *
+     * @return string[]
+     */
+    private static function declaredTypeSet(PropertyType $type): array
+    {
+        return $type->isNullable() === true ? [...$type->getNames(), 'null'] : $type->getNames();
     }
 
     /**
