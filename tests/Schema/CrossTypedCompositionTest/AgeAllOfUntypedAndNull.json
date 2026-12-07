@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "allOf": [
+    {
+      "properties": {
+        "age": {
+          "minimum": 1
+        },
+        "name": {
+          "type": "null"
+        }
+      }
+    },
+    {
+      "properties": {
+        "age": {
+          "type": "null"
+        },
+        "name": {
+          "minLength": 1
+        }
+      }
+    }
+  ]
+}

@@ -10,6 +10,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -39,11 +40,8 @@ class OneOfValidatorFactory
         }
 
         $this->warnIfEmpty($schemaProcessor, $property, $propertySchema);
-        [$propertySchema, $injectedTypeBranchIndices] = $this->inheritPropertyType(
-            $schemaProcessor,
-            $property,
-            $propertySchema,
-        );
+        $branchTypeInheritance = new BranchTypeInheritance($schemaProcessor, $schema, $this->key);
+        [$propertySchema, $injectedTypeBranchIndices] = $branchTypeInheritance->inherit($propertySchema);
         $this->checkForFilterInBranches($property, $propertySchema);
 
         $onlyForDefinedValues = !($property instanceof BaseProperty)
@@ -68,9 +66,15 @@ class OneOfValidatorFactory
         $resolvedCompositions = 0;
         foreach ($compositionProperties as $compositionProperty) {
             $compositionProperty->onResolve(
-                function () use (&$resolvedCompositions, $property, $compositionProperties): void {
+                function () use (
+                    &$resolvedCompositions,
+                    $property,
+                    $compositionProperties,
+                    $schemaProcessor,
+                    $schema,
+                ): void {
                     if (++$resolvedCompositions === count($compositionProperties)) {
-                        self::transferPropertyType($property, $compositionProperties, false);
+                        $this->resolveBranchTypes($schemaProcessor, $schema, $property, $compositionProperties);
                     }
                 },
             );
