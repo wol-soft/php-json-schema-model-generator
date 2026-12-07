@@ -1,0 +1,117 @@
+{
+  "type": "object",
+  "properties": {
+    "home": {
+      "type": "integer"
+    },
+    "billed": {
+      "type": "integer"
+    },
+    "shipped": {
+      "type": "integer"
+    },
+    "invoiced": {
+      "type": "integer"
+    }
+  },
+  "definitions": {
+    "addressDependency": {
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "street"
+          ]
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "home": {
+      "$ref": "#/definitions/addressDependency"
+    },
+    "billed": {
+      "allOf": [
+        {
+          "properties": {
+            "billing": {
+              "type": "object",
+              "properties": {
+                "street": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "street"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "shipped": {
+      "oneOf": [
+        {
+          "properties": {
+            "shipping": {
+              "type": "object",
+              "properties": {
+                "street": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "street"
+              ]
+            }
+          },
+          "required": [
+            "shipping"
+          ]
+        },
+        {
+          "properties": {
+            "pickup": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "pickup"
+          ]
+        }
+      ]
+    },
+    "invoiced": {
+      "properties": {
+        "invoice": {
+          "type": "object",
+          "properties": {
+            "street": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "street"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "invoice": {
+              "required": [
+                "street"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

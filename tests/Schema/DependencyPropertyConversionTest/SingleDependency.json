@@ -1,0 +1,88 @@
+{
+  "type": "object",
+  "properties": {
+    "credit_card": {
+      "type": "integer"
+    }
+  },
+  "dependencies": {
+    "credit_card": {
+      "properties": {
+        "owner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 3
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "previous_owners": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 3
+              }
+            },
+            "required": [
+              "name"
+            ]
+          },
+          "minItems": 1
+        },
+        "contact": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "email": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "email"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "object",
+              "properties": {
+                "phone": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "phone"
+              ],
+              "additionalProperties": false
+            }
+          ]
+        },
+        "issued": {
+          "type": "string",
+          "filter": "dateTime"
+        },
+        "payments": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "filter": "dateTime"
+          }
+        },
+        "reference": {
+          "type": "string",
+          "format": "throwing"
+        }
+      },
+      "required": [
+        "owner"
+      ]
+    }
+  }
+}

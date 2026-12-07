@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "properties": {
+    "contacted": {
+      "type": "integer"
+    },
+    "billed": {
+      "type": "integer"
+    }
+  },
+  "dependencies": {
+    "contacted": {
+      "$ref": "Definitions.json#/definitions/contactDependency"
+    },
+    "billed": {
+      "allOf": [
+        {
+          "$ref": "Definitions.json#/definitions/billingBranch"
+        }
+      ],
+      "properties": {
+        "note": {
+          "type": "string",
+          "filter": "trim"
+        }
+      }
+    }
+  }
+}
