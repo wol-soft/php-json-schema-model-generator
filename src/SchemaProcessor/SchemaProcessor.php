@@ -17,9 +17,12 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\ArrayItemValidator;
+use PHPModelGenerator\Model\Validator\BranchFilteredValueValidator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
+use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
@@ -28,6 +31,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ArrayTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\CompositionTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
@@ -1162,6 +1166,11 @@ class SchemaProcessor
      * (see createMergedProperty()). The branches of a oneOf or if/then/else don't need it: exactly one of them applies
      * and hands over the object of its own class.
      *
+     * The same holds for the items of an array property which the branches declare with different objects: each item
+     * is an instance of a class which merges the item objects. Validating the items against a merged items schema
+     * ({anyOf: [items, items]}) on the schema was rejected: an anyOf branch applies to the whole array, an item
+     * would take over the values of an item schema whose branch fails for the array.
+     *
      * @throws SchemaException
      */
     private function mergeBranchObjects(AbstractComposedPropertyValidator $validator, Schema $schema): void
@@ -1171,13 +1180,20 @@ class SchemaProcessor
         }
 
         $branchObjects = [];
+        $branchItemObjects = [];
         foreach ($validator->getComposedProperties() as $componentIndex => $composedProperty) {
             foreach ($composedProperty->getNestedSchema()?->getProperties() ?? [] as $branchProperty) {
-                if (
-                    $branchProperty->getNestedSchema() !== null
-                    && $validator->publishesBranchValueOf($schema, $composedProperty, $branchProperty)
-                ) {
+                if (!$validator->publishesBranchValueOf($schema, $composedProperty, $branchProperty)) {
+                    continue;
+                }
+
+                if ($branchProperty->getNestedSchema() !== null) {
                     $branchObjects[$branchProperty->getName()][$componentIndex] = $branchProperty;
+                }
+
+                $itemProperty = $this->getObjectItemProperty($branchProperty);
+                if ($itemProperty !== null) {
+                    $branchItemObjects[$branchProperty->getName()][$componentIndex] = $itemProperty;
                 }
             }
         }
@@ -1185,50 +1201,14 @@ class SchemaProcessor
         foreach ($branchObjects as $branchPropertyName => $branchProperties) {
             // PHP stores a numeric property name ("1000") as an integer key of the map.
             $propertyName = (string) $branchPropertyName;
-            $branchSchemas = [];
-            foreach ($branchProperties as $branchProperty) {
-                $branchSchemas[spl_object_id($branchProperty->getNestedSchema())] = $branchProperty->getNestedSchema();
-            }
+            $merge = $this->mergeBranchDeclarations($validator, $schema, $propertyName, $branchProperties, '');
 
-            // Identical objects share one class (see generateModel()), which represents the value of every branch.
-            if (count($branchSchemas) < 2) {
+            if ($merge === null) {
                 continue;
             }
 
-            // Located at the property of the first declaring branch, which names the merged class after the property.
-            // The schema of the branch property is not used as the location: a property referencing another file
-            // carries the location of the referenced schema, which names the class after a hash of its content.
-            $firstBranchSchema = $validator->getComposedProperties()[array_key_first($branchProperties)]
-                ->getBranchSchema();
-            $mergeSchema = $firstBranchSchema
-                ->withPointer(
-                    $firstBranchSchema->getPointer() . '/properties/' . JsonSchemaUtil::encodePointer($propertyName),
-                )
-                ->withJson([
-                    ($validator->isAllOf() ? 'allOf' : 'anyOf') => array_values(array_map(
-                        static fn(PropertyInterface $branchProperty): array =>
-                            $branchProperty->getJsonSchema()->getJson(),
-                        $branchProperties,
-                    )),
-                ]);
-
-            $mergedProperty = $this->getMergedProperty(
-                $schema,
-                $propertyName,
-                $branchProperties,
-                $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
-                $schema->getClassName(),
-                $validator->isAllOf(),
-            );
-
-            // The merged class declares the properties of the objects: it needs the imports of their classes.
-            foreach ($branchSchemas as $branchSchema) {
-                $mergedProperty->getNestedSchema()->addNamespaceTransferDecorator(
-                    new SchemaNamespaceTransferDecorator($branchSchema),
-                );
-            }
-
-            $validator->addMergedBranchProperty($schema, $propertyName, $mergedProperty, $branchProperties);
+            [$mergedProperty, $branchSchemas] = $merge;
+            $validator->addMergedBranchProperty($schema, $propertyName, $mergedProperty, $branchProperties, false);
 
             $branchClassNames = array_map(
                 static fn(Schema $branchSchema): string => $branchSchema->getClassName(),
@@ -1258,6 +1238,116 @@ class SchemaProcessor
                 },
             );
         }
+
+        foreach ($branchItemObjects as $branchPropertyName => $itemProperties) {
+            $propertyName = (string) $branchPropertyName;
+            $merge = $this->mergeBranchDeclarations($validator, $schema, $propertyName, $itemProperties, '/items');
+
+            if ($merge === null) {
+                continue;
+            }
+
+            [$mergedItemProperty] = $merge;
+            $validator->addMergedBranchProperty($schema, $propertyName, $mergedItemProperty, $itemProperties, true);
+
+            // The items of the array are instances of the merged class. The type hint of the items of an array is
+            // taken from the last item declaration, which overrides the declaration the copy took over from its
+            // branch. A property which is widened to mixed (a branch which doesn't declare it applies) stays mixed:
+            // the value of that branch keeps the items as provided.
+            $schema->withOwnedProperty(
+                $propertyName,
+                static function (PropertyInterface $property) use ($mergedItemProperty): void {
+                    if ($property->getType(true) !== null) {
+                        $property->addTypeHintDecorator(new ArrayTypeHintDecorator($mergedItemProperty));
+                    }
+                },
+            );
+        }
+    }
+
+    /**
+     * Creates the class merging the objects of the declarations (the object properties or the array items of several
+     * branches) located at the property of the first declaring branch, which names the merged class after the
+     * property. Null if the declarations share one class: identical objects share one class (see generateModel()),
+     * which represents the value of every branch.
+     *
+     * The schema of a declaration is not used as the location: a property referencing another file carries the
+     * location of the referenced schema, which names the class after a hash of its content.
+     *
+     * @param array<int, PropertyInterface> $declarations Component index => the property declaring the object
+     * @param string $pointerSuffix The location of the object relative to the property ('/items' for array items)
+     *
+     * @return array{PropertyInterface, array<int, Schema>}|null The merged property and the classes it merges
+     *
+     * @throws SchemaException
+     */
+    private function mergeBranchDeclarations(
+        AbstractComposedPropertyValidator $validator,
+        Schema $schema,
+        string $propertyName,
+        array $declarations,
+        string $pointerSuffix,
+    ): ?array {
+        $branchSchemas = [];
+        foreach ($declarations as $declaration) {
+            $branchSchemas[spl_object_id($declaration->getNestedSchema())] = $declaration->getNestedSchema();
+        }
+
+        if (count($branchSchemas) < 2) {
+            return null;
+        }
+
+        $firstBranchSchema = $validator->getComposedProperties()[array_key_first($declarations)]->getBranchSchema();
+        $mergeSchema = $firstBranchSchema
+            ->withPointer(
+                $firstBranchSchema->getPointer()
+                    . '/properties/'
+                    . JsonSchemaUtil::encodePointer($propertyName)
+                    . $pointerSuffix,
+            )
+            ->withJson([
+                ($validator->isAllOf() ? 'allOf' : 'anyOf') => array_values(array_map(
+                    static fn(PropertyInterface $declaration): array => $declaration->getJsonSchema()->getJson(),
+                    $declarations,
+                )),
+            ]);
+
+        $mergedProperty = $this->getMergedProperty(
+            $schema,
+            $propertyName,
+            $declarations,
+            $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
+            $schema->getClassName(),
+            $validator->isAllOf(),
+        );
+
+        // The merged class declares the properties of the objects: it needs the imports of their classes.
+        foreach ($branchSchemas as $branchSchema) {
+            $mergedProperty->getNestedSchema()->addNamespaceTransferDecorator(
+                new SchemaNamespaceTransferDecorator($branchSchema),
+            );
+        }
+
+        return [$mergedProperty, $branchSchemas];
+    }
+
+    /**
+     * The property validating the items of an array property if the items are objects (schema-form items).
+     */
+    private function getObjectItemProperty(PropertyInterface $property): ?PropertyInterface
+    {
+        foreach ($property->getValidators() as $wrapper) {
+            $validator = $wrapper->getValidator();
+
+            if (
+                $validator instanceof ArrayItemValidator
+                && $validator->getNestedProperty()->getNestedSchema() !== null
+            ) {
+                return $validator->getNestedProperty();
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -1293,16 +1383,22 @@ class SchemaProcessor
         // AbstractComposedPropertyValidator::publishesBranchValueOf()). The copy must not instantiate the class of its
         // branch itself: it would do so for the data of every other branch. The condition of an if/then/else only
         // selects the branch, the schema keeps the value as provided unless then/else hands over a value.
+        //
+        // The same holds for the other validators of the branch which convert the value (the items of an array, a
+        // composition or condition on the property): the copy only describes them, the serializers and the output
+        // types of filtered items are derived from them. Executing them on the schema was rejected: they validated the
+        // value also for the data of another branch, which doesn't declare the property or declares it differently,
+        // rejecting valid data or converting it into the items of the wrong class, and they reported a violation of an
+        // allOf branch a second time.
         if (
-            $property->getNestedSchema() !== null
-            && (
-                $validator->publishesBranchValueOf($schema, $sourceBranch, $property)
-                || ($validator instanceof ConditionalPropertyValidator && $sourceBranch === $validator->getIfBranch())
-            )
+            $validator->publishesBranchValueOf($schema, $sourceBranch, $property)
+            || ($validator instanceof ConditionalPropertyValidator && $sourceBranch === $validator->getIfBranch())
         ) {
             $transferredProperty->filterDecorators(
                 static fn($decorator): bool => !($decorator instanceof ObjectInstantiationDecorator),
             );
+
+            $this->describeConvertingValidatorsOnly($transferredProperty);
         }
 
         if (!is_a($compositionProcessor, AllOfValidatorFactory::class, true)) {
@@ -1337,6 +1433,35 @@ class SchemaProcessor
         }
 
         return $transferredProperty;
+    }
+
+    /**
+     * Replaces the validators of a transferred property which convert the value by copies which only describe them:
+     * every template validator besides the filters, which are scoped by BranchFilterScope::scopeFiltersToBranch(),
+     * and the takeover of the value a composition nested in the branch handed over, which receives the value the
+     * composition of the schema hands over just as well (the branch property and the copy share the name).
+     */
+    private function describeConvertingValidatorsOnly(PropertyInterface $transferredProperty): void
+    {
+        $convertingValidators = array_filter(
+            $transferredProperty->getValidators(),
+            static fn(Validator $wrapper): bool => $wrapper->getValidator() instanceof PropertyTemplateValidator
+                && !($wrapper->getValidator() instanceof FilterValidator)
+                && !($wrapper->getValidator() instanceof BranchFilteredValueValidator)
+                && $wrapper->getValidator()->isExecuted(),
+        );
+
+        $transferredProperty->filterValidators(
+            static fn(Validator $wrapper): bool => !in_array($wrapper, $convertingValidators, true),
+        );
+
+        foreach ($convertingValidators as $wrapper) {
+            $transferredProperty->addValidator(
+                $wrapper->getValidator()->withoutExecution(),
+                $wrapper->getPriority(),
+                $wrapper->getSourceKey(),
+            );
+        }
     }
 
     /**

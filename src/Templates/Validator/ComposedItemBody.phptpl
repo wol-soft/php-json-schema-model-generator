@@ -53,21 +53,46 @@
         {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
         $modifiedValues = array_replace($modifiedValues, $componentModifiedValues);
         {% foreach mergedBranchProperties as mergedBranchProperty %}
+            {% if mergedBranchProperty.items %}
 
-            // The values which the object of the branch produced for the merged class
-            if (
-                is_object($componentModifiedValues[{{ mergedBranchProperty.key }}] ?? null)
-                && is_array($originalModelData[{{ mergedBranchProperty.key }}] ?? null)
-            ) {
-                $mergedObjectValues[{{ mergedBranchProperty.key }}] = array_replace(
-                    $mergedObjectValues[{{ mergedBranchProperty.key }}] ?? [],
-                    $this->{{ mergedBranchProperty.method }}(
-                        $originalModelData[{{ mergedBranchProperty.key }}],
-                        $componentModifiedValues[{{ mergedBranchProperty.key }}],
-                        $validatorComponentIndex,
-                    ),
-                );
-            }
+                // The values which the item objects of the branch produced for the merged item class
+                if (
+                    is_array($componentModifiedValues[{{ mergedBranchProperty.key }}] ?? null)
+                    && is_array($originalModelData[{{ mergedBranchProperty.key }}] ?? null)
+                ) {
+                    foreach ($componentModifiedValues[{{ mergedBranchProperty.key }}] as $itemIndex => $itemObject) {
+                        if (
+                            is_object($itemObject)
+                            && is_array($originalModelData[{{ mergedBranchProperty.key }}][$itemIndex] ?? null)
+                        ) {
+                            $mergedObjectValues[{{ mergedBranchProperty.key }}][$itemIndex] = array_replace(
+                                $mergedObjectValues[{{ mergedBranchProperty.key }}][$itemIndex] ?? [],
+                                $this->{{ mergedBranchProperty.method }}(
+                                    $originalModelData[{{ mergedBranchProperty.key }}][$itemIndex],
+                                    $itemObject,
+                                    $validatorComponentIndex,
+                                ),
+                            );
+                        }
+                    }
+                }
+            {% else %}
+
+                // The values which the object of the branch produced for the merged class
+                if (
+                    is_object($componentModifiedValues[{{ mergedBranchProperty.key }}] ?? null)
+                    && is_array($originalModelData[{{ mergedBranchProperty.key }}] ?? null)
+                ) {
+                    $mergedObjectValues[{{ mergedBranchProperty.key }}] = array_replace(
+                        $mergedObjectValues[{{ mergedBranchProperty.key }}] ?? [],
+                        $this->{{ mergedBranchProperty.method }}(
+                            $originalModelData[{{ mergedBranchProperty.key }}],
+                            $componentModifiedValues[{{ mergedBranchProperty.key }}],
+                            $validatorComponentIndex,
+                        ),
+                    );
+                }
+            {% endif %}
         {% endforeach %}
         {% if filterSourceMap %}
 

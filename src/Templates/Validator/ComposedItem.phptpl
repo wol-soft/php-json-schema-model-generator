@@ -246,17 +246,33 @@
             {#
                 Several branches declare the property with different objects: hand over an instance of the merged
                 class, built like the merged value of a composition on a property from the provided value and the
-                values the objects of the successful branches produced.
+                values the objects of the successful branches produced. Several branches declare the items of the
+                array with different objects: each item which a successful branch turned into an object is merged
+                that way.
             #}
             if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedObjectValues)) {
-                $publishedValues[{{ mergedBranchProperty.key }}] = (function ($value) {
-                    {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 5) }}
+                {% if mergedBranchProperty.items %}
+                    $mergedItems = $originalModelData[{{ mergedBranchProperty.key }}];
 
-                    return $value;
-                })(array_replace(
-                    $originalModelData[{{ mergedBranchProperty.key }}],
-                    $mergedObjectValues[{{ mergedBranchProperty.key }}],
-                ));
+                    foreach ($mergedObjectValues[{{ mergedBranchProperty.key }}] as $itemIndex => $mergedItemValues) {
+                        $mergedItems[$itemIndex] = (function ($value) {
+                            {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 7) }}
+
+                            return $value;
+                        })(array_replace($originalModelData[{{ mergedBranchProperty.key }}][$itemIndex], $mergedItemValues));
+                    }
+
+                    $publishedValues[{{ mergedBranchProperty.key }}] = $mergedItems;
+                {% else %}
+                    $publishedValues[{{ mergedBranchProperty.key }}] = (function ($value) {
+                        {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 6) }}
+
+                        return $value;
+                    })(array_replace(
+                        $originalModelData[{{ mergedBranchProperty.key }}],
+                        $mergedObjectValues[{{ mergedBranchProperty.key }}],
+                    ));
+                {% endif %}
             }
         {% endforeach %}
     {% endif %}

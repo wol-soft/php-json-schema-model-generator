@@ -14,6 +14,7 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\CompositionTypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
 /**
@@ -581,6 +582,14 @@ class PropertyMerger
         }
 
         $mergedType = new PropertyType($nonNullNames, $hasNull ? true : null);
+
+        // Declarations of the same type may still describe different values: the branches validate the items of an
+        // array against their own item schemas, the property holds the items of the branch which accepts the array.
+        // The type hint lists the items of every declaration. Keeping the type hint of the first declaration was
+        // rejected: it announced the items of the first branch for an array which another branch accepted.
+        if ($mergedType->getNames() === $existingOutput->getNames()) {
+            $existing->addTypeHintDecorator(new CompositionTypeHintDecorator($incoming));
+        }
 
         if (
             $mergedType->getNames() === $existingOutput->getNames()

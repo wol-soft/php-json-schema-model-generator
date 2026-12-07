@@ -260,10 +260,31 @@ same branches with ``anyOf`` instead generates the merged class ``Example_Merged
     public function getName(): ?string;
     public function getId(): ?int;
 
-.. note::
+The same holds for the items of an array property which several branches declare with different objects:
 
-    Branches which declare an array property with different item objects are not supported yet: the items are
-    validated against the item class of the first branch.
+* **oneOf** and **if / then / else** — the items are instances of the item class of the branch which applies.
+* **anyOf** and **allOf** — each item is an instance of a merged item class (``Example_Merged_OwnersItem`` for the
+  property ``owners``) which provides the properties of all the item objects. An item is filled with the values the
+  item objects of the successful branches produced. A branch applies to the whole array: a branch which fails for the
+  array contributes nothing, also not to the items which satisfy its item schema, and a ``default`` of its item
+  schema doesn't apply.
+
+The annotation of the getter lists the items of every declaring branch, for example
+``@return Example_Person[]|Example_Company[]|null`` for a ``oneOf``, or the merged item class
+(``@return Example_Merged_OwnersItem[]|null``) for an ``anyOf``. If a branch which doesn't declare the property
+applies, the property is ``mixed``.
+
+Branch validation of properties
+-------------------------------
+
+A property declared by a branch of a composition of the schema is validated by the branch only. The validators of the
+branch which convert the value — the items of an array, a tuple, a filter, a composition, condition or ``not`` on the
+property — run while the branch is evaluated, the schema takes over the value the branch produced. Therefore:
+
+* a value which another branch accepts isn't rejected by the declaration of a branch which doesn't apply (for
+  example the items of an array which one ``oneOf`` branch declares as strings and another one as integers),
+* a value is never converted by the declaration of a branch which doesn't apply,
+* a violation inside an ``allOf`` branch is reported once, by the composition.
 
 Root-level property precedence
 --------------------------------

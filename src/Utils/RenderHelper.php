@@ -11,7 +11,6 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\ExtractedMethodValidator;
-use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
@@ -213,7 +212,7 @@ class RenderHelper
             $validator->setScope($schema);
         }
 
-        if ($validator instanceof FilterValidator && !$validator->isExecuted()) {
+        if ($validator instanceof PropertyTemplateValidator && !$validator->isExecuted()) {
             return '';
         }
 
