@@ -22,7 +22,15 @@ class ComposedBranchPropertyValidationTest extends AbstractPHPModelGeneratorTest
         $className = $this->generateClassFromFile('OneOfBranchValidators.json', $configuration);
 
         // The second branch doesn't declare the properties, every value is valid
-        $values = ['tags' => [1], 'pair' => [1, 'a', 3], 'choice' => 'ab', 'conditional' => 'ab', 'negated' => 1];
+        $values = [
+            'tags' => [1],
+            'pair' => [1, 'a', 3],
+            'choice' => 'ab',
+            'conditional' => 'ab',
+            'negated' => 1,
+            'unique' => [1, 1],
+            'containing' => ['x'],
+        ];
         $object = new $className(['kind' => 'b'] + $values);
         $this->assertSame(
             $values,
@@ -32,6 +40,8 @@ class ComposedBranchPropertyValidationTest extends AbstractPHPModelGeneratorTest
                 'choice' => $object->getChoice(),
                 'conditional' => $object->getConditional(),
                 'negated' => $object->getNegated(),
+                'unique' => $object->getUnique(),
+                'containing' => $object->getContaining(),
             ],
         );
 
@@ -43,15 +53,27 @@ class ComposedBranchPropertyValidationTest extends AbstractPHPModelGeneratorTest
             'choice' => 5,
             'conditional' => 'abcde',
             'negated' => 'x',
+            'unique' => [1, 2],
+            'containing' => ['x', 1],
         ]);
         $this->assertSame(
-            ['tags' => ['x'], 'pair' => ['x', 1], 'choice' => 5, 'conditional' => 'abcde', 'negated' => 'x'],
+            [
+                'tags' => ['x'],
+                'pair' => ['x', 1],
+                'choice' => 5,
+                'conditional' => 'abcde',
+                'negated' => 'x',
+                'unique' => [1, 2],
+                'containing' => ['x', 1],
+            ],
             [
                 'tags' => $object->getTags(),
                 'pair' => $object->getPair(),
                 'choice' => $object->getChoice(),
                 'conditional' => $object->getConditional(),
                 'negated' => $object->getNegated(),
+                'unique' => $object->getUnique(),
+                'containing' => $object->getContaining(),
             ],
         );
 
@@ -67,6 +89,32 @@ class ComposedBranchPropertyValidationTest extends AbstractPHPModelGeneratorTest
               - Composition element #2: Failed
                 * Value for 'kind' must be "b", got "a"
             ERROR,
+            $rejection?->getMessage(),
+        );
+
+        // The first branch validates the uniqueItems and contains constraints of its properties
+        $rejection = $this->catchException(
+            static fn() => new $className(['kind' => 'a', 'unique' => [1, 1], 'containing' => ['x']]),
+        );
+        $this->assertSame(
+            $configuration->collectErrors()
+                ? <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Items of array 'unique' are not unique
+                    * No item in array 'containing' matches the 'contains' constraint
+                  - Composition element #2: Failed
+                    * Value for 'kind' must be "b", got "a"
+                ERROR
+                : <<<ERROR
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Items of array 'unique' are not unique
+                  - Composition element #2: Failed
+                    * Value for 'kind' must be "b", got "a"
+                ERROR,
             $rejection?->getMessage(),
         );
     }

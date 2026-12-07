@@ -169,4 +169,23 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
         $verified = new $className(['owner' => ['name' => 'Ann', 'verified' => true]]);
         $this->assertTrue($verified->getOwner()->getVerified());
     }
+
+    /**
+     * The merged class takes over the properties of the objects once every property of the objects is resolved. A
+     * property with uniqueItems or contains must not keep its object unresolved: the merged class would provide no
+     * property at all.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMergedClassHoldsThePropertiesOfObjectsWithUniqueItemsAndContains(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('AnyOfArrayValidators.json', $configuration, true);
+
+        $object = new $className(['owner' => ['name' => 'Ann', 'tags' => ['a', 'b'], 'id' => 5, 'refs' => ['x', 1]]]);
+        $this->assertSame("{$className}_Merged_Owner", $object->getOwner()::class);
+        $this->assertSame('Ann', $object->getOwner()->getName());
+        $this->assertSame(['a', 'b'], $object->getOwner()->getTags());
+        $this->assertSame(5, $object->getOwner()->getId());
+        $this->assertSame(['x', 1], $object->getOwner()->getRefs());
+    }
 }
