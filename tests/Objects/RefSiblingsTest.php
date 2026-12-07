@@ -493,25 +493,45 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Draft 2019-09+: analogous to testDefaultValuePropagatedFromRef() above, but for the
-     * null-type-sibling merge path — the sibling declares "name" as an explicit "type":"null"
-     * with no default, which is merged via PropertyMerger::mergeIntoExistingNull() rather than
-     * the typed-intersection path, and must still propagate the ref's default onto the merged
-     * (now nullable-string) property. A true conflict can't be constructed for this path: a
-     * "type":"null" property is rejected earlier in the pipeline if it declares any non-null
-     * default, so the only reachable pairing is "no default" vs "a default" — propagation.
+     * Draft 2019-09+: the referenced `string` and the `null` sibling both apply, so they contradict
+     * each other like a `string` and an `integer` sibling and the generation fails. Merging the null
+     * sibling as a nullable widening was rejected: the property was typed `?string` and accepted
+     * every string, which the null sibling rejects.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testDefaultValuePropagatedFromRefWithNullTypedSibling(): void
+    public function testNullTypedSiblingOfARefToAStringThrowsSchemaException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'name' is defined with conflicting types across allOf branches: allOf requires all"
+                . ' constraints to hold simultaneously, making this schema unsatisfiable at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile('RefToStringWithNullTypedSibling.json');
+    }
+
+    /**
+     * Draft 2019-09+: a referenced `["string", "null"]` and a `null` sibling hold null together, so
+     * the property is narrowed to null only: it is typed `null`, and its rebuilt type check rejects
+     * a string.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testNullTypedSiblingOfARefToANullableStringNarrowsThePropertyToNull(): void
     {
         $className = $this->generateClassFromFile(
-            'DefaultValuePropagationWithNullTypedSibling.json',
+            'RefToNullableStringWithNullTypedSibling.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        // Ref's default 'Alice' propagated even though the null-typed sibling had none.
-        $object = new $className([]);
-        $this->assertSame('Alice', $object->getName());
+        $this->assertSame(['null'], $this->getReturnTypeNames($className, 'getName'));
+        $this->assertNull((new $className([]))->getName());
+        $this->assertNull((new $className(['name' => null]))->getName());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['name' => 'text'],
+            ValidationException::class,
+            "Invalid type for 'name': requires 'null', got 'string'",
+        );
     }
 
     /**

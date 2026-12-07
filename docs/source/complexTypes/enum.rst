@@ -93,6 +93,13 @@ Numbers are compared by their value, like JSON Schema compares them: ``1`` and `
   stores the enum value a provided number equals: ``{"enum": [1, 2.5]}`` stores ``1`` for the input ``1.0``, so the
   value always matches the type hint generated from the enum values. The setter replaces the value the same way. The
   raw model data keeps the provided value.
+* An enum listing the same number as an int and as a float (``[1, 1.0]``) lists one value twice. Both values are kept
+  (a generated `enum class <../generator/builtin/enumPostProcessor.html>`__ gets a case for each of them), and the
+  duplicate is reported with a warning:
+
+  .. code-block:: text
+
+      Enum values 1 and 1.0 of property 'example' in file ... are the same number in JSON Schema: both are kept
 
 Values checked at generation time
 ---------------------------------
@@ -178,7 +185,9 @@ generation time against the other keywords of their property, with the same vali
 * A property which can never be valid fails the generation whenever it is provided outside of such a branch - also
   when it is optional (the schema stays satisfiable by omitting it).
 
-Numbers are compared by their value: ``1.0`` is an acceptable value of an ``integer`` property. Implicit null is
+Numbers listed in the schema are compared by their value: an ``enum``, ``const`` or ``default`` value ``1.0`` of an
+``integer`` property is accepted and compared as ``1`` (a provided ``1.0`` is still rejected at runtime, see
+`Number <../types/number.html>`__). Implicit null is
 applied like at runtime, so ``null`` in the enum, or as the ``default``, of an optional property is acceptable with
 implicit null enabled. Without implicit null, the ``"default": null`` of an optional property which rejects null is
 reported with a warning only (``Null default of optional property 'example' in file ... violates 'type' 'string': it is

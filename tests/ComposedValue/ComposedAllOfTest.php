@@ -782,9 +782,12 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * A property-level allOf whose branch type constraints have an empty intersection is
-     * unsatisfiable — no value can pass all branch type checks simultaneously.
+     * unsatisfiable — no value can pass all branch type checks simultaneously. `null` is a type
+     * like any other (string and null): skipping a `{"type": "null"}` branch as untyped was
+     * rejected, it generated a `?string` property which rejected every provided value.
      */
-    public function testPropertyLevelAllOfWithConflictingTypesThrowsSchemaException(): void
+    #[DataProvider('conflictingAllOfTypesDataProvider')]
+    public function testPropertyLevelAllOfWithConflictingTypesThrowsSchemaException(string $schemaFile): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
@@ -793,7 +796,15 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
                 . ' unsatisfiable at line \\d+, column \\d+$/',
         );
 
-        $this->generateClassFromFile('PropertyLevelAllOfConflictingTypes.json');
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    public static function conflictingAllOfTypesDataProvider(): array
+    {
+        return [
+            'integer and string' => ['PropertyLevelAllOfConflictingTypes.json'],
+            'string and null' => ['PropertyLevelAllOfStringAndNull.json'],
+        ];
     }
 
     /**
@@ -919,35 +930,6 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className(['property' => 42]);
         $this->assertSame(42, $object->getProperty());
-    }
-
-    /**
-     * When two allOf branches both declare nullable types whose non-null names have an
-     * empty intersection (e.g. string|null AND integer|null), the property's effective
-     * non-null type set is empty. Both branches allow null, so no SchemaException is
-     * thrown. transferAllOfType returns early — the property carries no non-null type
-     * hint and accepts only null.
-     */
-    public function testAllOfNullableTypesWithEmptyNonNullIntersectionReturnsEarlyWithoutType(): void
-    {
-        $className = $this->generateClassFromFile(
-            'AllOfNullableIntersectsToNullOnly.json',
-            (new GeneratorConfiguration())->setImmutable(false),
-        );
-
-        // No non-null type was imposed; the getter and setter carry no concrete type hint.
-        $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
-        $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
-
-        // Null is accepted via constructor and via setter.
-        $object = new $className([]);
-        $this->assertNull($object->getProperty());
-
-        $object = new $className(['property' => null]);
-        $this->assertNull($object->getProperty());
-
-        $object->setProperty(null);
-        $this->assertNull($object->getProperty());
     }
 
     /**

@@ -34,6 +34,9 @@ class CompositionTypeTransfer
      * constraint and are excluded from the intersection. An empty intersection (contradictory
      * branch types) was already rejected by BranchTypeConflictChecker.
      *
+     * A composition which leaves null as the only valid value types the property `null` (see
+     * applyNullOnlyType()).
+     *
      * anyOf / oneOf: union of all typed branch types — at least one branch must pass, so the PHP
      * type is the union. An untyped branch accepts every value, making the composition satisfied
      * by any input; the property's type hint is removed (remains mixed) in that case. A branch
@@ -147,7 +150,7 @@ class CompositionTypeTransfer
      * Does not throw: an empty non-null intersection is already rejected by
      * BranchTypeConflictChecker, called unconditionally before transfer(), so
      * by the time we get here an empty intersection can only mean "every branch allows null"
-     * rather than a genuine conflict.
+     * rather than a genuine conflict: null is the only valid value.
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
      */
@@ -165,23 +168,39 @@ class CompositionTypeTransfer
 
         [$nonNullNames, $allBranchesAllowNull] = DeclaredTypeNames::intersectAllOfBranches($constrainingBranches);
 
-        if (empty($nonNullNames)) {
-            // Only null survives the intersection; the null-processor path handles pure-null types.
-            return;
-        }
-
+        $allowsNull = $allBranchesAllowNull && !self::declaredTypeExcludesNull($property);
         $nonNullNames = self::narrowToDeclaredType($property, $nonNullNames);
 
         if (!$nonNullNames) {
-            // The branches don't overlap the declared type: the allOf can never be satisfied. It is
+            // No non-null value satisfies the branches and the declared type together: null is the
+            // only valid value if they all allow it. Otherwise the allOf can never be satisfied. It is
             // only accepted inside a branch of another composition (see BranchTypeConflictChecker),
             // where the property keeps its declared type.
+            self::applyNullOnlyType($property, $allowsNull);
+
             return;
         }
 
-        $nullable = (($allBranchesAllowNull && !self::declaredTypeExcludesNull($property))
-            || $hasBranchWithOptionalProperty) ? true : null;
+        $nullable = ($allowsNull || $hasBranchWithOptionalProperty) ? true : null;
         $property->setType(new PropertyType($nonNullNames, $nullable));
+    }
+
+    /**
+     * Types the property `null` when a composition leaves null as its only valid value, e.g. a
+     * `["string", "null"]` property with `allOf: [{"type": "null"}]`, so the type hint matches the
+     * single value the generated validation accepts. Keeping the declared type was rejected: the
+     * getter of such a property was typed `?string` although every string is rejected. Typing it
+     * `mixed` was rejected as well: `{"type": "null"}` itself is typed `null`, and a composition
+     * reaching the same value set must not be typed differently.
+     *
+     * Applies to required and optional properties alike: an optional property is null when it is
+     * absent, so `null` describes it completely.
+     */
+    private static function applyNullOnlyType(PropertyInterface $property, bool $allowsNull): void
+    {
+        if ($allowsNull) {
+            $property->setType(new PropertyType('null'));
+        }
     }
 
     /**
@@ -203,18 +222,18 @@ class CompositionTypeTransfer
     /**
      * Derive and apply the parent property's type using anyOf/oneOf union semantics.
      *
-     * Branches are partitioned into three categories:
-     * - Typed (getType() !== null): contribute their names to the union.
-     * - Explicit null-type ({type:null}): getType() is null but typeHint contains 'null';
-     *   contributes nullable=true to the result, unless the declared type of the property
-     *   excludes null (see declaredTypeExcludesNull()), which makes the branch dead.
-     * - Truly untyped ({}): getType() is null and typeHint does not contain 'null'; the branch
-     *   accepts every value, so the composition is always satisfiable and no type hint applies.
+     * Branches are partitioned into two categories:
+     * - Typed (getType() !== null): contribute their names to the union. The 'null' of a branch,
+     *   including an explicit null-type branch ({type:null}, typed 'null'), contributes
+     *   nullable=true, unless the declared type of the property excludes null (see
+     *   declaredTypeExcludesNull()), which makes the null dead.
+     * - Truly untyped ({}): getType() is null; the branch accepts every value, so the composition
+     *   is always satisfiable and no type hint applies.
      *
      * A truly untyped branch causes early return without setting a type (property remains mixed),
      * matching the behaviour of PropertyMerger::mergeNullableBranch for object-level compositions.
-     * An explicit null-type branch ({type:null}) is NOT treated as untyped — it adds nullable=true
-     * to the typed union rather than removing the type hint.
+     * When no non-null type of a branch is valid for the property, null is its only valid value
+     * (see applyNullOnlyType()).
      *
      * @param CompositionPropertyDecorator[] $compositionProperties the branches which aren't `true`
      * @param string[] $alwaysTrueTypeNames the declared type of the property if it has a `true` branch, which accepts
@@ -226,45 +245,25 @@ class CompositionTypeTransfer
         bool $hasBranchWithOptionalProperty,
         array $alwaysTrueTypeNames,
     ): void {
-        $hasExplicitNullBranch = in_array('null', $alwaysTrueTypeNames, true);
-
         foreach ($compositionProperties as $compositionProperty) {
-            if ($compositionProperty->getType() !== null) {
-                continue;
-            }
-
-            if (str_contains($compositionProperty->getTypeHint(), 'null')) {
-                // Explicit null-type branch ({type: null}): contributes nullable=true.
-                $hasExplicitNullBranch = true;
-            } else {
+            if ($compositionProperty->getType() === null) {
                 // Truly untyped branch ({}): any value is valid, so the composition is
                 // always satisfiable — no type hint is appropriate for this property.
                 return;
             }
         }
 
-        $typedBranches = array_values(array_filter(
-            $compositionProperties,
-            static fn(CompositionPropertyDecorator $branch): bool => $branch->getType() !== null,
-        ));
-
         $alwaysTrueNonNullNames = array_values(array_filter(
             $alwaysTrueTypeNames,
             static fn(string $typeName): bool => $typeName !== 'null',
         ));
 
-        if (empty($typedBranches) && $alwaysTrueNonNullNames === []) {
-            // Only explicit null branches; no scalar type to build a union from.
-            return;
-        }
-
-        $allNames = array_merge([], ...array_map(
+        $allNames = array_merge($alwaysTrueTypeNames, ...array_map(
             static fn(CompositionPropertyDecorator $branch): array => $branch->getType()->getNames(),
-            $typedBranches,
+            $compositionProperties,
         ));
 
-        $hasNull = ($hasExplicitNullBranch || in_array('null', $allNames, true))
-            && !self::declaredTypeExcludesNull($property);
+        $hasNull = in_array('null', $allNames, true) && !self::declaredTypeExcludesNull($property);
 
         // Every branch is narrowed to the declared type on its own before the union is built.
         // Building the union first and narrowing it afterwards was rejected: an integer and a
@@ -279,10 +278,12 @@ class CompositionTypeTransfer
                     static fn(string $typeName): bool => $typeName !== 'null',
                 )),
             ),
-            $typedBranches,
+            $compositionProperties,
         ))));
 
         if (!$nonNullNames) {
+            self::applyNullOnlyType($property, $hasNull);
+
             return;
         }
 

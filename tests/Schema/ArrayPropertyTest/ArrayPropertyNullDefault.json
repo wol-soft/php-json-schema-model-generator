@@ -1,9 +1,0 @@
-{
-  "type": "object",
-  "properties": {
-    "property": {
-      "type": "array",
-      "default": null
-    }
-  }
-}

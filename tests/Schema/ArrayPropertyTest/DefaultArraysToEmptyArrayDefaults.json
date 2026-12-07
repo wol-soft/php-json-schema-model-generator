@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "properties": {
+    "nullDefault": {
+      "type": "array",
+      "default": null
+    },
+    "itemAmount": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3
+    },
+    "itemAmountWithDefault": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 3,
+      "default": [1, 2]
+    }
+  }
+}

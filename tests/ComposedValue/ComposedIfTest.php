@@ -8,10 +8,7 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
-use PHPModelGenerator\Exception\RenderException;
-use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -266,11 +263,6 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidConditionalObjectPropertyDataProvider')]
     public function testInvalidConditionalObjectPropertyThrowsAnException(
         string $schemaFile,
@@ -316,10 +308,6 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
      * already restores $originalModelData right after its own check) — that leftover must not
      * leak out as the reported providedValue, especially since array items are validated by
      * reference into the original array.
-     *
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
      */
     public function testInvalidConditionalArrayItemPreservesProvidedValueOnThenBranchFailure(): void
     {
@@ -709,25 +697,6 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
         $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
-    }
-
-    /**
-     * A property-level if/then/else where the parent declares type:string but both then and
-     * else explicitly declare types incompatible with string. No value can satisfy the parent
-     * type constraint together with whichever branch fires — the schema is unsatisfiable. A single
-     * dead then or else only rejects the values selecting it and is reported with a warning (see
-     * DeclaredTypeConflictTest::testDeadConditionalBranchIsReported).
-     */
-    public function testPropertyLevelIfThenElseConflictingBranchTypesThrowsSchemaException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/^Property 'property' is declared with type 'string' which conflicts with the type 'integer' of the"
-                . " then branch and the type 'boolean' of the else branch \\(file .+\\.json\\): every value fails the"
-                . ' branch its condition selects, making this schema unsatisfiable at line \d+, column \d+$/',
-        );
-
-        $this->generateClassFromFile('PropertyLevelIfThenElseConflictingTypes.json');
     }
 
     /**

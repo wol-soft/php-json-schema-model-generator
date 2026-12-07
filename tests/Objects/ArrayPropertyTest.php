@@ -10,10 +10,8 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -26,11 +24,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[ApplicableDrafts]
 class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validArrayPropertyValueProvider')]
     public function testProvidedArrayPropertyIsValidForUntypedArray(
         GeneratorConfiguration $configuration,
@@ -112,29 +105,21 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A stated null default replaces the empty array default, but isn't assigned: the not provided value is still
-     * turned into an empty array, so the getter typed `array` never returns null.
-     */
-    public function testNotProvidedArrayWithNullDefaultIsEmptyWithDefaultArraysToEmptyArrayEnabled(): void
-    {
-        $className = $this->generateClassFromFile(
-            'ArrayPropertyNullDefault.json',
-            (new GeneratorConfiguration())->setDefaultArraysToEmptyArray(true),
-        );
-
-        $this->assertSame([], (new $className())->getProperty());
-    }
-
-    /**
-     * The empty array is a default the generator assigns, not one the schema states, so it is not validated against
-     * the schema: an optional array with a minItems the empty array violates still generates, and a missing or null
-     * value becomes the empty array without being rejected by the minItems (the property is optional).
+     * The empty array is a default the generator assigns, not one the schema states:
+     * - A stated null default replaces the empty array default, but isn't assigned: the not provided value is still
+     *   turned into an empty array, so the getter typed `array` never returns null (nullDefault).
+     * - The empty array is not validated against the schema: an optional array with a minItems the empty array violates
+     *   still generates, and a missing or null value becomes the empty array without being rejected by the minItems
+     *   (itemAmount). A provided empty array is still validated.
+     * - A stated default replaces the empty array for a missing value and is validated like any provided value, while a
+     *   provided null still becomes the empty array the generator assigns, which isn't validated
+     *   (itemAmountWithDefault).
      */
     #[DataProvider('implicitNullDataProvider')]
-    public function testArrayRejectingTheEmptyArrayWithDefaultArraysToEmptyArrayEnabled(bool $implicitNull): void
+    public function testStatedDefaultsAndItemAmountsWithDefaultArraysToEmptyArrayEnabled(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
-            'ArrayPropertyItemAmount.json',
+            'DefaultArraysToEmptyArrayDefaults.json',
             (new GeneratorConfiguration())
                 ->setCollectErrors(false)
                 ->setImmutable(false)
@@ -143,48 +128,34 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $implicitNull,
         );
 
-        $this->assertSame([], (new $className())->getProperty());
-        $this->assertSame([], (new $className(['property' => null]))->getProperty());
+        $notProvided = new $className();
+        $this->assertSame([], $notProvided->getNullDefault());
+        $this->assertSame([], $notProvided->getItemAmount());
+        $this->assertSame([1, 2], $notProvided->getItemAmountWithDefault());
 
-        $object = new $className(['property' => [1, 2]]);
-        $this->assertSame([1, 2], $object->getProperty());
+        $providedNull = new $className(['itemAmount' => null, 'itemAmountWithDefault' => null]);
+        $this->assertSame([], $providedNull->getItemAmount());
+        $this->assertSame([], $providedNull->getItemAmountWithDefault());
+
+        $object = new $className(['itemAmount' => [1, 2], 'itemAmountWithDefault' => [1, 2, 3]]);
+        $this->assertSame([1, 2], $object->getItemAmount());
+        $this->assertSame([1, 2, 3], $object->getItemAmountWithDefault());
 
         // the setter accepts null with implicit null enabled only: like in the constructor it becomes the empty array
         if ($implicitNull) {
-            $object->setProperty(null);
-            $this->assertSame([], $object->getProperty());
+            $object->setItemAmount(null);
+            $object->setItemAmountWithDefault(null);
+            $this->assertSame([], $object->getItemAmount());
+            $this->assertSame([], $object->getItemAmountWithDefault());
         }
 
         // a provided empty array is still validated
-        $this->expectException(MinItemsException::class);
-        $this->expectExceptionMessage("Array 'property' must not contain less than 2 items");
-
-        new $className(['property' => []]);
-    }
-
-    /**
-     * A stated default replaces the empty array for a missing value and is validated like any provided value, while a
-     * provided null still becomes the empty array the generator assigns, which isn't validated.
-     */
-    public function testArrayWithStatedDefaultRejectingTheEmptyArrayWithDefaultArraysToEmptyArrayEnabled(): void
-    {
-        $className = $this->generateClassFromFile(
-            'ArrayPropertyItemAmountWithDefault.json',
-            (new GeneratorConfiguration())
-                ->setCollectErrors(false)
-                ->setImmutable(false)
-                ->setDefaultArraysToEmptyArray(true),
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['itemAmount' => []],
+            MinItemsException::class,
+            "Array 'itemAmount' must not contain less than 2 items",
         );
-
-        $this->assertSame([1, 2], (new $className())->getProperty());
-        $this->assertSame([], (new $className(['property' => null]))->getProperty());
-
-        $object = new $className(['property' => [1, 2, 3]]);
-        $this->assertSame([1, 2, 3], $object->getProperty());
-
-        // a null provided to the setter becomes the empty array like a null provided to the constructor
-        $object->setProperty(null);
-        $this->assertSame([], $object->getProperty());
     }
 
     #[DataProvider('defaultArraysToEmptyArrayDataProvider')]
@@ -232,11 +203,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('array', $setterType->getName());
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('optionalArrayPropertyDataProvider')]
     public function testNotProvidedOptionalArrayPropertyIsValid(
         GeneratorConfiguration $configuration,
@@ -248,11 +214,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getProperty());
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('optionalArrayPropertyDataProvider')]
     public function testNullProvidedOptionalArrayPropertyIsValid(
         GeneratorConfiguration $configuration,
@@ -275,11 +236,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidPropertyTypeDataProvider')]
     public function testInvalidPropertyTypeThrowsAnException(
         GeneratorConfiguration $configuration,
@@ -321,11 +277,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validUniqueArrayPropertyValueProvider')]
     public function testUniqueArrayIsValidWithUniqueConstraint(
         GeneratorConfiguration $configuration,
@@ -358,11 +309,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidUniqueArrayPropertyValueProvider')]
     public function testNotUniqueArrayThrowsAnExceptionWithUniqueConstraint(
         GeneratorConfiguration $configuration,
@@ -421,11 +367,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => [['a' => 1, 'b' => 2], ['b' => 2, 'a' => 1]]]);
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('arrayInItemAmountValidationRangePassesDataProvider')]
     public function testArrayInItemAmountValidationRangePasses(
         GeneratorConfiguration $configuration,
@@ -449,11 +390,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidItemAmountDataProvider')]
     public function testArrayWithInvalidItemAmountThrowsAnException(
         GeneratorConfiguration $configuration,
@@ -494,11 +430,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validTypedArrayDataProvider')]
     public function testTypedArrayIsValid(
         GeneratorConfiguration $configuration,
@@ -600,11 +531,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             ],
         );
     }
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidTypedArrayDataProvider')]
     public function testInvalidTypedArrayThrowsAnException(
         GeneratorConfiguration $configuration,
@@ -825,11 +751,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validObjectArrayDataProvider')]
     public function testValidObjectArray(
         string $file,
@@ -887,11 +808,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidObjectArrayDataProvider')]
     #[DataProvider('invalidCombinedObjectArrayDataProvider')]
     public function testInvalidObjectArrayThrowsAnException(

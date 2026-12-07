@@ -109,8 +109,13 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\All
     When a property is defined in multiple ``allOf`` branches with conflicting types (e.g. one branch
     requires ``string`` and another requires ``integer``), the generator will throw a ``SchemaException``
     at generation time. ``allOf`` requires all constraints to hold simultaneously, so conflicting types
-    make the schema unsatisfiable. When branches agree on a type, the generator narrows the property to
-    the intersection of all declared types across branches. See
+    make the schema unsatisfiable. ``null`` is a type like any other: ``string`` in one branch and
+    ``null`` in another conflict as well, also with implicit null, which only covers an absent value. The
+    same applies to a ``$ref`` and a declaration next to it (Draft 2019-09 on). When branches agree on a
+    type, the generator narrows the property to the intersection of all declared types across branches.
+    Branches which share ``null`` only (``["integer", "null"]`` and ``"null"``, or ``["integer", "null"]``
+    and ``["string", "null"]``) narrow the property to ``null``, which generates ``null`` getters and
+    setters. See
     `Cross-typed compositions <crossTypedComposition.html>`__ for the full explanation and a contrast
     with ``anyOf``/``oneOf`` union widening.
 

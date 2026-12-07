@@ -39,8 +39,9 @@ final class DeclaredTypeNames
     /**
      * The generator-internal type names a branch declares in its own `type` keyword, or null for a
      * branch without one (including an always-true branch). The type is read from the JSON like
-     * BranchTypeConflictChecker::branchPermitsObjectValues() does, because PropertyInterface::getType() is null for an
-     * explicit `{type: null}` branch, which would make it indistinguishable from an untyped one.
+     * BranchTypeConflictChecker::branchPermitsObjectValues() does, because PropertyInterface::getType() of an untyped
+     * branch carries the type BranchTypeInheritance passed down from the property, which would make it
+     * indistinguishable from a branch declaring that type itself.
      *
      * Only the resolved schema is consulted: it is the branch schema itself for an inline branch
      * and the target for a `$ref` branch. Reading the branch schema first was rejected: keywords

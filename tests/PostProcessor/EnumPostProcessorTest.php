@@ -290,50 +290,93 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * 1.0 is the JSON number 1, which an integer property accepts, so it is the case backed by the int 1. Leaving it
-     * out of the enum as a value which can't be an integer was rejected: the generated class rejected the input 1 as
-     * no valid backing value, and nothing reported the dropped value. The default 1.0 is the case of the value 1 too.
+     * The numbers of an enum and its default are mapped to the cases by their value, like JSON Schema compares them:
+     * - 1.0 is the JSON number 1, which an integer property accepts, so it is the case backed by the int 1
+     *   (integerWithIntegralFloat). Leaving it out of the enum as a value which can't be an integer was rejected: the
+     *   generated class rejected the input 1 as no valid backing value, and nothing reported the dropped value. The
+     *   default 1.0 is the case of the value 1 too.
+     * - The default 2 is the enum value 2.0 of a number enum (numberWithIntegerDefault). Looking the case of the
+     *   default up by the value as written in the schema was rejected: the int 2 isn't strictly the float 2.0 of the
+     *   enum map, and the generation crashed.
+     * - A null default isn't mapped to a case (stringWithNullDefault): the class doesn't assign it, so a property which
+     *   isn't provided stays null like a property without a default. Mapping it was rejected: null names no case, and
+     *   the generation crashed.
+     * - An enum listing an int and a float of the same value (equalNumbers) keeps both as cases and is reported with a
+     *   warning, as JSON Schema counts them as one value.
      */
-    public function testIntegralFloatOfAnIntegerEnumIsTheIntCase(): void
+    public function testEnumNumbersAndDefaultsAreMappedToTheCasesByTheirValue(): void
     {
         $this->addPostProcessor();
 
+        $recordingLogger = new RecordingLogger();
         $className = $this->generateClassFromFile(
-            'IntegerEnumWithIntegralFloat.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
+            'EnumNumbersAndDefaults.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
         );
 
-        $this->assertSame('One', (new $className())->getProperty()->name);
-        $this->assertSame(1, (new $className(['property' => 1]))->getProperty()->value);
-        $this->assertSame(2, (new $className(['property' => 2]))->getProperty()->value);
+        $defaultObject = new $className();
 
-        $enum = $this->getReturnType($className, 'getProperty')->getName();
-
+        // integerWithIntegralFloat
+        $this->assertSame('One', $defaultObject->getIntegerWithIntegralFloat()->name);
+        $this->assertSame(1, (new $className(['integerWithIntegralFloat' => 1]))->getIntegerWithIntegralFloat()->value);
+        $this->assertSame(2, (new $className(['integerWithIntegralFloat' => 2]))->getIntegerWithIntegralFloat()->value);
         $this->assertSame(
             ['One' => 1, 'Two' => 2],
-            array_combine(
-                array_map(static fn(BackedEnum $case): string => $case->name, $enum::cases()),
-                array_map(static fn(BackedEnum $case): int => $case->value, $enum::cases()),
+            $this->getEnumCases($this->getReturnType($className, 'getIntegerWithIntegralFloat')->getName()),
+        );
+
+        // numberWithIntegerDefault
+        $this->assertSame('High', $defaultObject->getNumberWithIntegerDefault()->name);
+        $this->assertSame(
+            'Low',
+            (new $className(['numberWithIntegerDefault' => 1.5]))->getNumberWithIntegerDefault()->name,
+        );
+
+        // stringWithNullDefault
+        $this->assertNull($defaultObject->getStringWithNullDefault());
+        $this->assertSame(
+            'second',
+            (new $className(['stringWithNullDefault' => 'second']))->getStringWithNullDefault()->value,
+        );
+
+        // equalNumbers: a provided 1.0 is normalized to the int 1 of the enum and is the case backed by the int
+        $this->assertSame('One', (new $className(['equalNumbers' => 1]))->getEqualNumbers()->name);
+        $this->assertSame('One', (new $className(['equalNumbers' => 1.0]))->getEqualNumbers()->name);
+        $this->assertSame(
+            ['One' => 1, 'OneFloat' => 1.0, 'Two' => 2],
+            $this->getEnumCases($this->getReturnType($className, 'getEqualNumbers')->getName()),
+        );
+        $this->assertTrue($this->hasLogEntry(
+            $recordingLogger->getEntries(),
+            'warning',
+            "Enum values {integer} and {float} of property '{property}' in file {file} are the same number in JSON"
+                . ' Schema: both are kept',
+            ['integer' => '1', 'float' => '1.0', 'property' => 'equalNumbers'],
+        ));
+        $this->assertCount(
+            1,
+            array_filter(
+                $recordingLogger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning',
             ),
         );
     }
 
     /**
-     * JSON Schema compares numbers by their value, so the default 2 is the enum value 2.0 of a number enum. Looking the
-     * case of the default up by the value as written in the schema was rejected: the int 2 isn't strictly the float
-     * 2.0 of the enum map, and the generation crashed.
+     * @param class-string<UnitEnum> $enum
+     *
+     * @return array<string, mixed> the values of the cases of $enum by their names: the backing value of a backed enum,
+     *                              the value() of an enum of mixed values, which can't be backed
      */
-    public function testIntegerDefaultOfANumberEnumIsTheCaseOfTheEqualFloat(): void
+    private function getEnumCases(string $enum): array
     {
-        $this->addPostProcessor();
-
-        $className = $this->generateClassFromFile(
-            'NumberEnumWithIntegerDefault.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
+        return array_combine(
+            array_map(static fn(UnitEnum $case): string => $case->name, $enum::cases()),
+            array_map(
+                static fn(UnitEnum $case): mixed => $case instanceof BackedEnum ? $case->value : $case->value(),
+                $enum::cases(),
+            ),
         );
-
-        $this->assertSame('High', (new $className())->getProperty()->name);
-        $this->assertSame('Low', (new $className(['property' => 1.5]))->getProperty()->name);
     }
 
     public function testMixedEnum(): void
@@ -536,21 +579,6 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['property' => '2_value']);
         $this->assertSame('2_value', $object->getProperty()->value);
         $this->assertSame('_2Value', $object->getProperty()->name);
-    }
-
-    /**
-     * A null default isn't mapped to a case of the enum: the class doesn't assign it, so a property which isn't
-     * provided stays null like a property without a default. Mapping it was rejected: null names no case, and the
-     * generation crashed.
-     */
-    public function testNullDefaultIsNotMappedToACase(): void
-    {
-        $this->addPostProcessor();
-
-        $className = $this->generateClassFromFile('EnumPropertyNullDefault.json');
-
-        $this->assertNull((new $className())->getProperty());
-        $this->assertSame('second', (new $className(['property' => 'second']))->getProperty()->value);
     }
 
     public function testNotProvidedRequiredEnumThrowsAnException(): void

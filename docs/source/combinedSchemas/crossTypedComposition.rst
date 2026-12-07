@@ -229,6 +229,12 @@ The check follows these rules:
   ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened, and a branch
   allowing ``null`` doesn't make its type hint nullable: ``{"type": "string", "anyOf": [{"type": "string"},
   {"type": "null"}]}`` on a required property generates a ``string`` getter.
+* A composition which leaves ``null`` as the only valid value types the property ``null``, like a
+  `null <../types/null.html>`__ property: ``{"type": ["string", "null"], "allOf": [{"type": "null"}]}``, an
+  ``anyOf`` / ``oneOf`` whose only branch overlapping the declared type is ``null``, an untyped property with an
+  ``allOf`` / ``anyOf`` of ``{"type": "null"}`` only, and ``allOf`` branches allowing ``null`` without a common
+  non-null type (``["string", "null"]`` and ``["integer", "null"]``) generate ``null`` getters and setters. With
+  implicit null this also holds for an optional ``{"type": "string", "allOf": [{"type": "null"}]}``.
 * A branch without a ``type`` keyword, and the boolean ``true`` branch, constrain no type and never
   conflict.
 * A ``$ref`` branch is checked with the ``type`` of the referenced definition. A branch which declares no

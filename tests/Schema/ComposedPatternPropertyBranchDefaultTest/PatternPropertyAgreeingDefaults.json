@@ -10,6 +10,13 @@
     },
     "p_float": {
       "type": "number"
+    },
+    "retry_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null
     }
   },
   "patternProperties": {
@@ -18,6 +25,13 @@
     },
     "^p_": {
       "default": 5
+    },
+    "^retry_": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": 3
     }
   },
   "oneOf": [

@@ -142,21 +142,6 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
     }
 
     /**
-     * A null default of the root property is no conflict with the default of a matching pattern: the class doesn't
-     * assign the null default, so the pattern default is propagated like to a property without a default.
-     */
-    public function testPatternDefaultReplacesRootNullDefault(): void
-    {
-        $className = $this->generateClassFromFile(
-            'PatternPropertyDefaultReplacesRootNullDefault.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
-        );
-
-        $this->assertSame(3, (new $className([]))->getRetryCount());
-        $this->assertNull((new $className(['retry_count' => null]))->getRetryCount());
-    }
-
-    /**
      * @return array<string, array{string, string}>
      */
     public static function patternDefaultConflictProvider(): array
@@ -211,17 +196,20 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
     }
 
     /**
-     * A pattern default states the same number as the default of a property (p_root, a `number` holding the float
-     * 5.0), of another matching pattern (5.0 and 5 for p_int) or of a branch (p_branch): the defaults agree. Comparing
-     * the code of the defaults was rejected: it reported the same number of an int and a float as conflicting defaults.
-     * The pattern default is fitted to the property: the integers p_int and p_items (declared by a branch) hold the
-     * int 5 for the stated 5.0, which an int property rejected as the float 5.0, the number p_float holds the float 5.0
-     * for the stated 5.
+     * Pattern defaults which agree with the other defaults of a property are no conflict:
+     * - A pattern default states the same number as the default of a property (p_root, a `number` holding the float
+     *   5.0), of another matching pattern (5.0 and 5 for p_int) or of a branch (p_branch). Comparing the code of the
+     *   defaults was rejected: it reported the same number of an int and a float as conflicting defaults. The pattern
+     *   default is fitted to the property: the integers p_int and p_items (declared by a branch) hold the int 5 for the
+     *   stated 5.0, which an int property rejected as the float 5.0, the number p_float holds the float 5.0 for the
+     *   stated 5.
+     * - A null default of the root property (retry_count): the class doesn't assign the null default, so the pattern
+     *   default is propagated like to a property without a default.
      */
-    public function testPatternDefaultsStatingTheSameNumberAgree(): void
+    public function testPatternDefaultsAgreeingWithTheOtherDefaultsArePropagated(): void
     {
         $className = $this->generateClassFromFile(
-            'PatternPropertyNumberDefaults.json',
+            'PatternPropertyAgreeingDefaults.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
@@ -235,6 +223,9 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
         $branchB = new $className(['kind' => 'B']);
         $this->assertSame(5.0, $branchB->getPBranch());
         $this->assertSame(5, $branchB->getPItems());
+
+        $this->assertSame(3, $branchA->getRetryCount());
+        $this->assertNull((new $className(['kind' => 'A', 'retry_count' => null]))->getRetryCount());
     }
 
     #[DataProvider('patternDefaultConflictProvider')]

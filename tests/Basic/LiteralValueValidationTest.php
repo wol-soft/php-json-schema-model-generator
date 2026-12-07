@@ -50,14 +50,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $propertySchema,
         string $expectedMessage,
     ): void {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            '/^' . str_replace(
-                [preg_quote('{file}', '/'), preg_quote('{class}', '/')],
-                ['\S+\.json', '\w+'],
-                preg_quote($expectedMessage, '/'),
-            ) . ' at line \d+, column \d+$/',
-        );
+        $this->expectSchemaException($expectedMessage);
 
         $this->generateClassFromFileTemplate(
             'PropertyTemplate.json',
@@ -234,11 +227,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $composition,
         string $reason,
     ): void {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/^Property '\\w+' in file \\S+\\.json can never be valid: " . preg_quote($reason, '/')
-                . ' at line \d+, column \d+$/',
-        );
+        $this->expectSchemaException("Property '{class}' in file {file} can never be valid: $reason");
 
         $this->generateClassFromFileTemplate('SchemaCompositionTemplate.json', [$composition], escape: false);
     }
@@ -309,10 +298,8 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $propertySchema,
         string $violation,
     ): void {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/^Invalid default value null for property 'property' in file \\S+\\.json: it violates "
-                . preg_quote($violation, '/') . ' at line \\d+, column \\d+$/',
+        $this->expectSchemaException(
+            "Invalid default value null for property 'property' in file {file}: it violates $violation",
         );
 
         $this->generateClassFromFileTemplate('RequiredPropertyTemplate.json', [$propertySchema], escape: false);
@@ -332,59 +319,46 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     /**
      * Without implicit null an optional property rejects null, so its null default violates the schema. The generated
      * class doesn't assign a null default, a property which isn't provided is null anyway, so the default changes
-     * nothing and is reported with a warning. Failing the generation was rejected: a null default is the common way to
-     * document "no value", and the class behaves exactly like the schema without it. Treating a null default as "no
-     * default" (not reporting it) was rejected as well: the schema states a value the property rejects.
+     * nothing and is reported with a warning (typedEnum, untypedEnum, string). Failing the generation was rejected: a
+     * null default is the common way to document "no value", and the class behaves exactly like the schema without it.
+     * Treating a null default as "no default" (not reporting it) was rejected as well: the schema states a value the
+     * property rejects.
+     *
+     * A null default isn't rendered, so it is carried by the property like every other default: the property of a
+     * reference with sibling keywords (Draft 2019-09 on) is built from the siblings, which don't declare it, and the
+     * null default of the definition is reported for the referencing property (reference).
+     *
+     * The null of the enum of an optional property is reported like the one of a required property (enumWithNull).
      */
-    #[DataProvider('nullDefaultRejectingNullDataProvider')]
-    public function testNullDefaultOfAnOptionalPropertyRejectingNullIsReportedWithAWarning(
-        string $propertySchema,
-        string $violation,
-        string $template = 'PropertyTemplate.json',
-        string $definitionSchema = '',
-    ): void {
+    public function testNullLiteralsOfOptionalPropertiesRejectingNullAreReportedWithoutImplicitNull(): void
+    {
         $recordingLogger = new RecordingLogger();
 
-        $className = $this->generateClassFromFileTemplate(
-            $template,
-            array_values(array_filter([$definitionSchema, $propertySchema])),
+        $className = $this->generateClassFromFile(
+            'OptionalNullLiteralsWithoutImplicitNull.json',
             (new GeneratorConfiguration())->setLogger($recordingLogger),
-            escape: false,
             implicitNull: false,
         );
 
-        $this->assertSame(
-            [['property', $violation]],
+        $this->assertEqualsCanonicalizing(
+            [
+                ['typedEnum', "'type' 'string'"],
+                ['untypedEnum', "'enum' [\"a\",\"b\"]"],
+                ['string', "'type' 'string'"],
+                ['reference', "'type' 'string'"],
+            ],
             $this->collectWarnings($recordingLogger, self::NULL_DEFAULT_WARNING, ['property', 'violation']),
         );
-        $this->assertNull((new $className([]))->getProperty());
-    }
+        $this->assertSame(
+            [['null', 'enumWithNull', "'type' 'string'"]],
+            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
+        );
 
-    public static function nullDefaultRejectingNullDataProvider(): array
-    {
-        return [
-            'null default of a typed enum' => [
-                '{"type": "string", "enum": ["a", "b"], "default": null}',
-                "'type' 'string'",
-            ],
-            'null default of an untyped enum' => [
-                '{"enum": ["a", "b"], "default": null}',
-                "'enum' [\"a\",\"b\"]",
-            ],
-            'null default of a string' => [
-                '{"type": "string", "minLength": 2, "default": null}',
-                "'type' 'string'",
-            ],
-            // A null default isn't rendered, so it is carried by the property like every other default: the property
-            // of a reference with sibling keywords (Draft 2019-09 on) is built from the siblings, which don't declare
-            // it, and the null default of the definition is reported for the referencing property.
-            'null default of a referenced definition' => [
-                '{"$ref": "#/$defs/definition", "minLength": 1}',
-                "'type' 'string'",
-                'ReferenceTemplate.json',
-                '{"type": "string", "default": null}',
-            ],
-        ];
+        $object = new $className([]);
+
+        foreach (['getTypedEnum', 'getUntypedEnum', 'getString', 'getReference'] as $getter) {
+            $this->assertNull($object->$getter(), $getter);
+        }
     }
 
     /**
@@ -395,17 +369,9 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
     #[DataProvider('unacceptableLiteralOfADefinitionDataProvider')]
     public function testLiteralOfADefinitionWhichCanNeverBeAcceptedNamesTheDefinition(string $propertySchema): void
     {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            '/^' . str_replace(
-                preg_quote('{file}', '/'),
-                '\S+\.json',
-                preg_quote(
-                    "Definition at '/\$defs/definition' referenced by property 'property' in file {file} can never be"
-                        . " valid: its const \"a\" violates 'minLength' 2",
-                    '/',
-                ),
-            ) . ' at line \d+, column \d+$/',
+        $this->expectSchemaException(
+            "Definition at '/\$defs/definition' referenced by property 'property' in file {file} can never be valid:"
+                . " its const \"a\" violates 'minLength' 2",
         );
 
         $this->generateClassFromFileTemplate(
@@ -436,17 +402,9 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $firstProperty,
         string $secondProperty,
     ): void {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            '/^' . str_replace(
-                preg_quote('{file}', '/'),
-                '\S+\.json',
-                preg_quote(
-                    "Definition at '/\$defs/definition' referenced by property 'mandatory' in file {file} can never"
-                        . " be valid: every enum value violates the schema of the property: null ('type' 'string')",
-                    '/',
-                ),
-            ) . ' at line \d+, column \d+$/',
+        $this->expectSchemaException(
+            "Definition at '/\$defs/definition' referenced by property 'mandatory' in file {file} can never be valid:"
+                . " every enum value violates the schema of the property: null ('type' 'string')",
         );
 
         $this->generateClassFromFileTemplate(
@@ -477,11 +435,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         string $propertySchema,
         string $expectedMessage,
     ): void {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            '/^' . str_replace(preg_quote('{file}', '/'), '\S+\.json', preg_quote($expectedMessage, '/'))
-                . ' at line \d+, column \d+$/',
-        );
+        $this->expectSchemaException($expectedMessage);
 
         $this->generateClassFromFileTemplate(
             'ReferenceTemplate.json',
@@ -531,7 +485,8 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
      * - firstSharedEnum / secondSharedEnum: a definition referenced twice is reported once.
      * - filteredDefault: like filteredEnum, the default is only checked up to the filter, so it is accepted.
      * - optionalNullDefault: the null default of an optional property is acceptable with implicit null (without
-     *   implicit null it is reported, see testNullDefaultOfAnOptionalPropertyRejectingNullIsReportedWithAWarning).
+     *   implicit null it is reported, see
+     *   testNullLiteralsOfOptionalPropertiesRejectingNullAreReportedWithoutImplicitNull).
      * - oneOfNullDefault, oneOfEnumWithNull, conditionalNullDefault: the anyOf / oneOf / if of an optional property
      *   with implicit null is skipped for null, so a null default or enum value is acceptable. Evaluating null through
      *   the branches was rejected: both oneOf branches accept the implicit null, so null "matched 2 branches", and the
@@ -586,28 +541,6 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 ],
             ],
             $this->collectWarnings($recordingLogger, self::BRANCH_WARNING, ['pointer', 'property', 'reason']),
-        );
-    }
-
-    /**
-     * Without implicit null the type check of an optional property rejects null as well, so the null of its enum is
-     * reported like the one of a required property.
-     */
-    public function testNullEnumValueOfAnOptionalPropertyIsReportedWithoutImplicitNull(): void
-    {
-        $recordingLogger = new RecordingLogger();
-
-        $this->generateClassFromFileTemplate(
-            'PropertyTemplate.json',
-            ['{"type": "string", "enum": ["a", null]}'],
-            (new GeneratorConfiguration())->setLogger($recordingLogger),
-            escape: false,
-            implicitNull: false,
-        );
-
-        $this->assertSame(
-            [['null', 'property', "'type' 'string'"]],
-            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
         );
     }
 
@@ -733,6 +666,22 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('text', $object->getObjectInAnyOf());
         $this->assertSame(5, $object->getDeadAnyOfInAnyOfBranch());
         $this->assertSame(7, $object->getDeadObjectAnyOfInAnyOfBranch());
+    }
+
+    /**
+     * Expects the SchemaException with the complete $expectedMessage, in which {file} stands for the path of the schema
+     * file and {class} for a generated class name, followed by the position the exception appends.
+     */
+    private function expectSchemaException(string $expectedMessage): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . str_replace(
+                [preg_quote('{file}', '/'), preg_quote('{class}', '/')],
+                ['\S+\.json', '\w+'],
+                preg_quote($expectedMessage, '/'),
+            ) . ' at line \d+, column \d+$/',
+        );
     }
 
     /**

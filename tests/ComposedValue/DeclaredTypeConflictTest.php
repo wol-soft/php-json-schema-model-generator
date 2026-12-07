@@ -35,6 +35,20 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         . ' {declaredType} and can never be satisfied';
 
     /**
+     * The anyOf / oneOf keywords every keyword-dependent test runs for, with the header of their failure message when
+     * no branch matches and the one when an int matches both an integer and a number branch (null for anyOf, which
+     * accepts it through the first matching branch). The data providers below are derived from it, so a keyword is
+     * added or its message changed in one place.
+     */
+    private const array COMPOSITION_KEYWORDS = [
+        'anyOf' => ['Requires to match at least one composition element', null],
+        'oneOf' => [
+            'Requires to match one composition element but matched 0 elements',
+            'Requires to match one composition element but matched 2 elements',
+        ],
+    ];
+
+    /**
      * The declared type of the property takes part in the allOf conflict check: a branch type
      * which is disjoint from it can never be satisfied together with the property's own type
      * check, so the schema is rejected at generation time instead of producing a class which
@@ -682,33 +696,112 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Implicit null widens the declared type of a property it applies to (optional property with
-     * implicit null enabled): the property's own type check accepts null, so a `null` branch
-     * can be satisfied and the schema is not a contradiction.
+     * A composition which narrows the property to null only types the getter and the setter `null`, like a `null`
+     * property, wherever the narrowing comes from: an allOf null branch under a declared type allowing null
+     * (requiredAllOf), an anyOf / oneOf whose only branch overlapping the declared type is null (requiredAnyOf, whose
+     * integer branch is dead, requiredOneOf), an untyped allOf / anyOf with a null branch only (requiredUntypedAllOf,
+     * optionalUntypedAllOf, optionalUntypedAnyOf) and nullable allOf branches without a common non-null type
+     * (optionalDisjointNullableAllOf, whose branches both allow null, so the schema is no contradiction). Keeping the
+     * declared type in the type hint was rejected: `?string` claimed a string which the null branch rejects. Typing the
+     * untyped properties `mixed` was rejected as well: they accept null only, like a `null` property.
+     *
+     * Implicit null widens the declared type of an optional property (optionalAllOf): its own type check accepts null,
+     * so a `null` branch under a declared string can be satisfied and the schema is not a contradiction. Only null
+     * satisfies both, so it is typed `null` as well.
      */
-    public function testPropertyLevelAllOfNullBranchWithImplicitNullOnOptionalPropertyIsAccepted(): void
+    public function testCompositionNarrowingThePropertyToNullOnlyIsTypedNull(): void
     {
         $className = $this->generateClassFromFile(
-            'PropertyLevelAllOfNullBranchOptionalProperty.json',
+            'NullOnlyNarrowing.json',
             (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
             implicitNull: true,
         );
 
-        $this->assertNull((new $className([]))->getProperty());
-        $this->assertNull((new $className(['property' => null]))->getProperty());
+        $requiredInput = [
+            'requiredAllOf' => null,
+            'requiredAnyOf' => null,
+            'requiredOneOf' => null,
+            'requiredUntypedAllOf' => null,
+        ];
 
-        // Only null satisfies both the declared string and the null branch.
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['property' => 'text'],
-            ValidationException::class,
-            <<<ERROR
-            Invalid value for 'property' declined by composition constraint
-              Requires to match all composition elements but matched 0 elements
-              - Composition element #1: Failed
-                * Invalid type for 'property': requires 'null', got 'string'
-            ERROR,
-        );
+        $object = new $className($requiredInput);
+
+        $nullOnlyProperties = [
+            'RequiredAllOf',
+            'RequiredAnyOf',
+            'RequiredOneOf',
+            'RequiredUntypedAllOf',
+            'OptionalAllOf',
+            'OptionalUntypedAllOf',
+            'OptionalDisjointNullableAllOf',
+            'OptionalUntypedAnyOf',
+        ];
+
+        foreach ($nullOnlyProperties as $name) {
+            $this->assertSame(['null'], $this->getReturnTypeNames($className, "get$name"), "Getter of $name");
+            $this->assertSame(['null'], $this->getParameterTypeNames($className, "set$name"), "Setter of $name");
+            $this->assertNull($object->{"get$name"}());
+            $this->assertNull($object->{"set$name"}(null)->{"get$name"}());
+        }
+
+        $this->assertNull((new $className([...$requiredInput, 'optionalAllOf' => null]))->getOptionalAllOf());
+
+        $invalidInputs = [
+            [
+                ['requiredAllOf' => 'text'],
+                <<<ERROR
+                Invalid value for 'requiredAllOf' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid type for 'requiredAllOf': requires 'null', got 'string'
+                ERROR,
+            ],
+            [
+                ['optionalAllOf' => 'text'],
+                <<<ERROR
+                Invalid value for 'optionalAllOf' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid type for 'optionalAllOf': requires 'null', got 'string'
+                ERROR,
+            ],
+            [
+                ['optionalDisjointNullableAllOf' => 1],
+                <<<ERROR
+                Invalid value for 'optionalDisjointNullableAllOf' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Invalid type for 'optionalDisjointNullableAllOf': requires ['string', 'null'], got 'integer'
+                  - Composition element #2: Valid
+                ERROR,
+            ],
+        ];
+
+        foreach ($invalidInputs as [$input, $expectedMessage]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [...$requiredInput, ...$input],
+                ValidationException::class,
+                $expectedMessage,
+            );
+        }
+    }
+
+    /**
+     * Known bug, deferred: the docblock of a property whose native type a composition narrows still lists the type of
+     * every branch, the excluded ones included. The annotation is assembled from the type hints of the branches, while
+     * the native type is the narrowed one. The assertions pin the current, wrong annotations next to the correct native
+     * types; once the annotation follows the narrowed type, they turn into `string` and `int`.
+     */
+    public function testDocblockOfACompositionNarrowedPropertyStillListsTheExcludedBranchTypes(): void
+    {
+        $className = $this->generateClassFromFile('NarrowedCompositionDocblock.json');
+
+        $this->assertSame(['string'], $this->getReturnTypeNames($className, 'getNarrowedAnyOf'));
+        $this->assertSame('string|int', $this->getReturnTypeAnnotation($className, 'getNarrowedAnyOf'));
+
+        $this->assertSame(['int'], $this->getReturnTypeNames($className, 'getNarrowedAllOf'));
+        $this->assertSame('string|int|bool', $this->getReturnTypeAnnotation($className, 'getNarrowedAllOf'));
     }
 
     /**
@@ -747,10 +840,12 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
     public static function compositionKeywordDataProvider(): array
     {
-        return [
-            'anyOf' => ['anyOf'],
-            'oneOf' => ['oneOf'],
-        ];
+        $dataSets = [];
+        foreach (array_keys(self::COMPOSITION_KEYWORDS) as $keyword) {
+            $dataSets[$keyword] = [$keyword];
+        }
+
+        return $dataSets;
     }
 
     /**
@@ -758,24 +853,26 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
      */
     public static function compositionFailureDataProvider(): array
     {
-        return [
-            'anyOf' => ['anyOf', 'Requires to match at least one composition element'],
-            'oneOf' => ['oneOf', 'Requires to match one composition element but matched 0 elements'],
-        ];
+        $dataSets = [];
+        foreach (self::COMPOSITION_KEYWORDS as $keyword => [$failureHeader]) {
+            $dataSets[$keyword] = [$keyword, $failureHeader];
+        }
+
+        return $dataSets;
     }
 
+    /**
+     * The keyword with both of its failure headers: the integer branch of an anyOf matches an int first, so the int is
+     * stored, while oneOf rejects an int matching both branches.
+     */
     public static function branchesUnderDeclaredTypeDataProvider(): array
     {
-        return [
-            // The integer branch matches an int first, so the int is stored.
-            'anyOf' => ['anyOf', 'Requires to match at least one composition element', null],
-            // An int matches both branches, which oneOf rejects.
-            'oneOf' => [
-                'oneOf',
-                'Requires to match one composition element but matched 0 elements',
-                'Requires to match one composition element but matched 2 elements',
-            ],
-        ];
+        $dataSets = [];
+        foreach (self::COMPOSITION_KEYWORDS as $keyword => $headers) {
+            $dataSets[$keyword] = [$keyword, ...$headers];
+        }
+
+        return $dataSets;
     }
 
     /**
@@ -1048,7 +1145,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
 
         $dataSets = [];
-        foreach (['anyOf', 'oneOf'] as $keyword) {
+        foreach (array_keys(self::COMPOSITION_KEYWORDS) as $keyword) {
             foreach ($locations as $location => $locationData) {
                 $dataSets["$keyword, $location"] = [$keyword, ...$locationData];
             }
@@ -1078,6 +1175,24 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         );
 
         $this->generateClassFromFileTemplate($schemaFile, [$keyword], escape: false);
+    }
+
+    /**
+     * The conditional counterpart: a property-level if/then/else where the property declares type:string but both then
+     * and else declare types incompatible with string. No value can satisfy the declared type together with whichever
+     * branch its condition selects, so the schema is unsatisfiable. A single dead then or else only rejects the values
+     * selecting it and is reported with a warning (see testDeadBranchUnderTheDeclaredTypeIsReported).
+     */
+    public function testThenAndElseDisjointFromDeclaredTypeThrowSchemaException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'property' is declared with type 'string' which conflicts with the type 'integer' of the"
+                . " then branch and the type 'boolean' of the else branch \\(file .+\\.json\\): every value fails the"
+                . ' branch its condition selects, making this schema unsatisfiable at line \d+, column \d+$/',
+        );
+
+        $this->generateClassFromFile('PropertyLevelIfThenElseConflictingTypes.json');
     }
 
     /**
@@ -1404,7 +1519,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
         }
         // Without null: whether the getter of a property with a `not` is nullable is pinned by
-        // ComposedNotTest::testNotProvidedOptionalTypedPropertyWithNotIsValid.
+        // ComposedNotTest::testNotProvidedOptionalPropertyWithNotIsValid.
         $notGetterTypes = [
             'NotInteger' => ['float'],
             'AnyOfAndNotInteger' => ['float'],

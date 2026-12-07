@@ -4,10 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Exception\RenderException;
-use PHPModelGenerator\Exception\SchemaException;
 use Override;
 use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
@@ -21,11 +18,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[ApplicableDrafts]
 class NumberPropertyTest extends AbstractNumericPropertyTestCase
 {
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     public function testNotProvidedOptionalNumberPropertyIsValid(): void
     {
         $className = $this->generateClassFromFile('NumberProperty.json');
@@ -34,11 +26,6 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
         $this->assertNull($object->getProperty());
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     public function testProvidedOptionalNumberPropertyIsValid(): void
     {
         $className = $this->generateClassFromFile('NumberProperty.json');
@@ -47,13 +34,6 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
         $this->assertNull($object->getProperty());
     }
 
-    /**
-     * @param $input
-     *
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validInputProvider')]
     public function testProvidedNumberPropertyIsValid(int|float|null $input): void
     {
@@ -76,11 +56,6 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidPropertyTypeDataProvider')]
     public function testInvalidPropertyTypeThrowsAnException(mixed $propertyValue): void
     {
@@ -136,6 +111,11 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             // an integral divisor is checked exactly, also beyond 2^53 where every float quotient is integral
             '1e20 is multiple of 4' => [4, 1e20],
             '1e20 is multiple of 4.0' => [4.0, 1e20],
+            // beyond a quotient of 2^53 the rounding error of a fractional divisor exceeds the divisor itself, so
+            // whether the value is a multiple can't be told from the floats and the value is accepted
+            '1e20 is multiple of 0.1' => [0.1, 1e20],
+            // the quotient overflows to INF, which must not be reported as a fractional quotient either
+            '1e308 is multiple of 0.1' => [0.1, 1e308],
             'Null is multiple of 2' => [2, null],
         ];
     }

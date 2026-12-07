@@ -95,8 +95,8 @@ class PropertyMerger
         // Use getType(true) for the stored output type.
         // getType(false) returns a synthesised union type and cannot be decomposed into its parts.
         //
-        // For allOf: a truly-untyped incoming branch (no type keyword, not an explicit null-type
-        // branch) adds no type constraint — all allOf branches apply simultaneously, so the
+        // For allOf: a truly-untyped incoming branch (no type keyword; an explicit null-type branch
+        // is typed 'null') adds no type constraint — all allOf branches apply simultaneously, so the
         // existing type is unaffected. Skip mergeNullableBranch in that case to avoid wrongly
         // wiping the existing type. Defaults still need reconciliation even for untyped branches.
         // reapplyTypeSpecificConstraintsIfNeeded() is still called here (even though $existing's
@@ -107,14 +107,23 @@ class PropertyMerger
         if (
             $isAllOf
             && $incoming->getType(true) === null
-            && !str_contains($incoming->getTypeHint(), 'null')
         ) {
             $this->reconcileAllOfDefaults($existing, $incoming);
             $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
             return false;
         }
 
-        if ($this->mergeNullableBranch($existing, $incoming) || $this->mergeIntoExistingNull($existing, $incoming)) {
+        // allOf: a null-type declaration constrains the other one like any other type, so it takes the
+        // intersection below. Widening the other declaration to nullable (the anyOf semantics of the two
+        // methods) was rejected: a `$ref` to a string with a `{"type": "null"}` sibling accepted every
+        // string, which the null sibling rejects.
+        $nullTypeInAllOf = $isAllOf
+            && (self::isNullType($existing->getType(true)) || self::isNullType($incoming->getType(true)));
+
+        if (
+            !$nullTypeInAllOf
+            && ($this->mergeNullableBranch($existing, $incoming) || $this->mergeIntoExistingNull($existing, $incoming))
+        ) {
             if ($isAllOf) {
                 $this->reconcileAllOfDefaults($existing, $incoming);
                 $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
@@ -266,6 +275,7 @@ class PropertyMerger
 
     /**
      * Handle the case where the incoming branch carries no scalar type (null-type or truly untyped).
+     * Not used for a null-type declaration of an allOf, which is intersected instead (see merge()).
      *
      * - Explicit null-type branch (`{"type":"null"}`): adds nullable=true to the existing type.
      * - Truly untyped branch (`{}`): the combined type is unbounded — remove the type hint entirely.
@@ -278,15 +288,16 @@ class PropertyMerger
     ): bool {
         $incomingOutput = $incoming->getType(true);
 
-        if ($incomingOutput !== null) {
+        if ($incomingOutput !== null && !self::isNullType($incomingOutput)) {
             return false;
         }
 
         $existingOutput = $existing->getType(true);
 
-        if (str_contains($incoming->getTypeHint(), 'null')) {
-            // Explicit null-type branch: treat as nullable=true with no added scalar names.
-            if ($existingOutput) {
+        if ($incomingOutput !== null) {
+            // Explicit null-type branch: treat as nullable=true with no added scalar names. An existing slot typed
+            // null already holds null only and an untyped existing slot holds every value, so both are kept.
+            if ($existingOutput && !self::isNullType($existingOutput)) {
                 $existing->setType(
                     new PropertyType($existingOutput->getNames(), true),
                     new PropertyType($existingOutput->getNames(), true),
@@ -306,10 +317,11 @@ class PropertyMerger
 
     /**
      * Handle the case where the existing slot was claimed first by a null-type or truly-untyped
-     * branch, and a concrete-typed branch arrives second.
+     * branch, and a concrete-typed branch arrives second. Not used for a null-type declaration of
+     * an allOf, which is intersected instead (see merge()).
      *
-     * - If the existing slot carries a 'null' type hint (explicit null-type branch): promote to
-     *   nullable scalar using the incoming type names.
+     * - If the existing slot is typed 'null' (explicit null-type branch): promote to nullable
+     *   scalar using the incoming type names.
      * - If the existing slot is truly untyped: keep as-is (no type hint — it was already widened
      *   to unbounded by the untyped branch).
      *
@@ -321,13 +333,13 @@ class PropertyMerger
     ): bool {
         $existingOutput = $existing->getType(true);
 
-        if ($existingOutput !== null) {
+        if ($existingOutput !== null && !self::isNullType($existingOutput)) {
             return false;
         }
 
         $incomingOutput = $incoming->getType(true);
 
-        if (str_contains($existing->getTypeHint(), 'null')) {
+        if ($existingOutput !== null) {
             $existing->setType(
                 new PropertyType($incomingOutput->getNames(), true),
                 new PropertyType($incomingOutput->getNames(), true),
@@ -340,6 +352,14 @@ class PropertyMerger
         // For a truly untyped existing slot: keep as-is (already unbounded, no type hint).
 
         return true;
+    }
+
+    /**
+     * Whether $type is the type of an explicit null-type declaration (`{"type": "null"}`), which holds null only.
+     */
+    private static function isNullType(?PropertyType $type): bool
+    {
+        return $type?->getNames() === ['null'];
     }
 
     /**
@@ -468,7 +488,12 @@ class PropertyMerger
     ): ?array {
         $implicitNull = $this->generatorConfiguration?->isImplicitNullAllowed() ?? false;
 
-        if (!TypeIntersection::compute($existingType->getNames(), $incomingType->getNames())) {
+        // The declared types conflict when no value satisfies both of them. A type declaring null itself (`null`,
+        // or a type list containing it) contributes null to the check: `["string", "null"]` and `null` hold null
+        // together. Implicit null does not: it widens an optional property for absent values, two declarations
+        // contradicting each other in what they accept (`string` and `integer`, `string` and `null`) are an
+        // authoring error, also when implicit null makes both of them accept null.
+        if (!TypeIntersection::compute(self::declaredTypeSet($existingType), self::declaredTypeSet($incomingType))) {
             throw new SchemaException($conflictMessage, $jsonSchema);
         }
 
@@ -509,19 +534,19 @@ class PropertyMerger
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 
-        if (!$nonNull) {
-            // Only null survives — keep as-is; the null-processor path handles pure-null types.
-            return;
-        }
+        // Only null survives (`["string", "null"]` and `null`): the property is typed `null`, like a `null`
+        // property and like a composition narrowing a property to null only.
+        $narrowedType = $nonNull ? new PropertyType($nonNull, $hasNull ? true : null) : new PropertyType('null');
 
-        $existing->setType(
-            new PropertyType($nonNull, $hasNull ? true : null),
-            new PropertyType($nonNull, $hasNull ? true : null),
-        );
+        $existing->setType($narrowedType, $narrowedType);
         $existing->filterValidators(
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
+
+        if (!$nonNull) {
+            return;
+        }
 
         if (!in_array('float', $existingOutput->getNames(), true) || !in_array('int', $nonNull, true)) {
             return;
@@ -644,6 +669,17 @@ class PropertyMerger
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
+    }
+
+    /**
+     * The names of $type with 'null' when the type declares null itself (nullable=true for a type list containing
+     * null). Undecided nullability (implicit null) is not taken into account, see resolveEffectiveIntersection().
+     *
+     * @return string[]
+     */
+    private static function declaredTypeSet(PropertyType $type): array
+    {
+        return $type->isNullable() === true ? [...$type->getNames(), 'null'] : $type->getNames();
     }
 
     /**
