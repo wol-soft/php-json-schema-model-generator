@@ -127,7 +127,9 @@ class Property extends AbstractProperty
         $input = join(
             '|',
             array_filter(array_map(function (?PropertyType $input) use ($outputType, $skipDec): string {
-                $typeHint = $input ? $input->getNames()[0] : '';
+                // Every type of a union, not only the first one: the decorators refine the members of the union
+                // (e.g. the items of an array), the other members are kept.
+                $typeHint = $input ? implode('|', $input->getNames()) : '';
 
                 $filteredDecorators = array_filter(
                     $this->typeHintDecorators,
@@ -156,6 +158,14 @@ class Property extends AbstractProperty
         $this->renderedTypeHints = [];
 
         return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getTypeHintDecorators(): array
+    {
+        return $this->typeHintDecorators;
     }
 
     /**

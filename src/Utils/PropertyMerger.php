@@ -14,6 +14,7 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ArrayTypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
 /**
@@ -592,6 +593,20 @@ class PropertyMerger
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
+
+        // The incoming declaration contributes the array member of the union: the annotation announces the items
+        // which it declares instead of a plain array ("string|int[]", not "string|array"). Only if the existing
+        // declaration isn't an array itself, otherwise the items of the existing declaration would be replaced.
+        if (
+            in_array('array', $incomingOutput->getNames(), true)
+            && !in_array('array', $existingOutput->getNames(), true)
+        ) {
+            foreach ($incoming->getTypeHintDecorators() as $typeHintDecorator) {
+                if ($typeHintDecorator instanceof ArrayTypeHintDecorator) {
+                    $existing->addTypeHintDecorator($typeHintDecorator);
+                }
+            }
+        }
     }
 
     /**

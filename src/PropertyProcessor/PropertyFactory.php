@@ -36,6 +36,7 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDe
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ClearTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
@@ -1423,7 +1424,12 @@ class PropertyFactory
             );
         }
 
-        $property->addTypeHintDecorator(new TypeHintDecorator($typeHints));
+        // The type hints of the sub-properties describe every member of the union, the items of an array included:
+        // they replace the type names. Adding them to the type names was rejected: the plain array of the type
+        // names was announced next to its items ("array|string[]").
+        $property
+            ->addTypeHintDecorator(new ClearTypeHintDecorator())
+            ->addTypeHintDecorator(new TypeHintDecorator($typeHints));
 
         $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, true);
     }

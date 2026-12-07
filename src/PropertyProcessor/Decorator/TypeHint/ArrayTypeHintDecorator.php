@@ -14,6 +14,10 @@ class ArrayTypeHintDecorator implements TypeHintDecoratorInterface
     {}
 
     /**
+     * The items replace the array member of a union (e.g. "array|string" becomes "int[]|string"), the other members
+     * are kept. An input without an array member is replaced by the items: an array property without a type or a
+     * hint which a preceding decorator already refined (a later item declaration overrides it).
+     *
      * @inheritdoc
      */
     public function decorate(string $input, bool $outputType = false): string
@@ -24,13 +28,24 @@ class ArrayTypeHintDecorator implements TypeHintDecoratorInterface
             return $this->nestedProperty->getTypeHint($outputType, [self::class]);
         }
 
-        $result = implode(
+        $itemTypeHints = implode(
             '|',
             array_map(
                 static fn(string $typeHint): string => "{$typeHint}[]",
                 explode('|', $this->nestedProperty->getTypeHint($outputType)),
             )
         );
+
+        $inputTypeHints = explode('|', $input);
+        $result = in_array('array', $inputTypeHints, true)
+            ? implode(
+                '|',
+                array_map(
+                    static fn(string $typeHint): string => $typeHint === 'array' ? $itemTypeHints : $typeHint,
+                    $inputTypeHints,
+                ),
+            )
+            : $itemTypeHints;
 
         $this->recursiveArrayCheck--;
 
