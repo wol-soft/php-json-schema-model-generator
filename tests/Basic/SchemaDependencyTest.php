@@ -73,30 +73,29 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    /**
+     * Collecting the errors continues after a missing required value and reports its type as well.
+     */
     #[DataProvider('invalidSchemaDependencyDataProvider')]
     public function testInvalidSchemaDependency(
         GeneratorConfiguration $configuration,
         array $propertyValue,
-        string $message,
+        string $directMessage,
+        string $collectedMessage,
     ): void {
         $className = $this->generateClassFromFile('SchemaDependency.json', $configuration);
 
-        try {
-            new $className($propertyValue);
-            $this->fail('Expected exception for invalid schema dependency');
-        } catch (ErrorRegistryException | InvalidSchemaDependencyException $exception) {
-            // collectErrors(true) appends additional collected errors after the expected message,
-            // matching the substring-style assertion the original expectExceptionMessage() used.
-            $this->assertStringContainsString($message, $exception->getMessage());
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
 
-            // collectErrors(true) wraps the dependency exception in an ErrorRegistryException.
-            $innerException = $exception instanceof ErrorRegistryException
-                ? $exception->getErrors()[0]
-                : $exception;
+        // collectErrors(true) wraps the dependency exception in an ErrorRegistryException.
+        $innerException = $exception instanceof ErrorRegistryException ? $exception->getErrors()[0] : $exception;
 
-            $this->assertInstanceOf(InvalidSchemaDependencyException::class, $innerException);
-            $this->assertSame('/dependencies/credit_card', $innerException->getJsonPointer()->pointer);
-        }
+        $this->assertInstanceOf(InvalidSchemaDependencyException::class, $innerException);
+        $this->assertSame('/dependencies/credit_card', $innerException->getJsonPointer()->pointer);
+        $this->assertSame(
+            $configuration->collectErrors() ? $collectedMessage : $directMessage,
+            $exception->getMessage(),
+        );
     }
 
     public static function invalidSchemaDependencyDataProvider(): array
@@ -110,6 +109,11 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'date_of_birth'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'date_of_birth'
+                      - Invalid type for 'date_of_birth': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'required attribute not provided 2' => [
                     ['credit_card' => 12345, 'billing_address' => '555 Debitors Lane'],
@@ -117,9 +121,18 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'date_of_birth'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'date_of_birth'
+                      - Invalid type for 'date_of_birth': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'invalid data type' => [
                     ['credit_card' => 12345, 'date_of_birth' => false],
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Invalid type for 'date_of_birth': requires 'string', got 'boolean'
+                    ERROR,
                     <<<ERROR
                     Invalid schema which is dependant on 'credit_card':
                       - Invalid type for 'date_of_birth': requires 'string', got 'boolean'
@@ -159,13 +172,21 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
     public function testInvalidSchemaDependencyReference(
         GeneratorConfiguration $configuration,
         array $propertyValue,
-        string $message,
+        string $directMessage,
+        string $collectedMessage,
     ): void {
-        $this->expectValidationError($configuration, $message);
-
         $className = $this->generateClassFromFile('ReferenceSchemaDependency.json', $configuration);
 
-        new $className($propertyValue);
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
+
+        $this->assertInstanceOf(
+            $configuration->collectErrors() ? ErrorRegistryException::class : InvalidSchemaDependencyException::class,
+            $exception,
+        );
+        $this->assertSame(
+            $configuration->collectErrors() ? $collectedMessage : $directMessage,
+            $exception->getMessage(),
+        );
     }
 
     public static function invalidSchemaDependencyReferenceDataProvider(): array
@@ -179,6 +200,11 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'name'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'name'
+                      - Invalid type for 'name': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'required attribute not provided 2' => [
                     ['credit_card' => 12345, 'age' => 42],
@@ -186,9 +212,18 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
                     Invalid schema which is dependant on 'credit_card':
                       - Missing required value for 'name'
                     ERROR,
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Missing required value for 'name'
+                      - Invalid type for 'name': requires 'string', got 'NULL'
+                    ERROR,
                 ],
                 'invalid data type' => [
                     ['credit_card' => 12345, 'name' => false],
+                    <<<ERROR
+                    Invalid schema which is dependant on 'credit_card':
+                      - Invalid type for 'name': requires 'string', got 'boolean'
+                    ERROR,
                     <<<ERROR
                     Invalid schema which is dependant on 'credit_card':
                       - Invalid type for 'name': requires 'string', got 'boolean'
@@ -233,10 +268,11 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
             (new GeneratorConfiguration())->setCollectErrors(true),
         );
 
-        // Generation emits three nested classes: the dependency wrapper (named
-        // *_credit_card_Dependency) plus one class per allOf branch. Only the wrapper
-        // appears in the composition-decline error, so filter for it explicitly.
-        $nestedClasses = $this->resolveNestedClassName($className, 3);
+        // Generation emits four nested classes: the dependency wrapper (named
+        // *_credit_card_Dependency), one class per allOf branch and the probe class which converts
+        // the properties of the dependency on the base model. Only the wrapper appears in the
+        // composition-decline error, so filter for it explicitly.
+        $nestedClasses = $this->resolveNestedClassName($className, 4);
         $wrapperMatches = array_values(array_filter(
             $nestedClasses,
             static fn(string $name): bool => str_ends_with($name, '_credit_card_Dependency'),
@@ -244,12 +280,13 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertCount(1, $wrapperMatches, 'expected exactly one dependency wrapper class');
         $dependencyClass = $wrapperMatches[0];
 
-        $this->expectException(ErrorRegistryException::class);
-        $this->expectExceptionMessage(
-            str_replace('{dependencyClass}', $dependencyClass, $messageTemplate),
-        );
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
 
-        new $className($propertyValue);
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame(
+            str_replace('{dependencyClass}', $dependencyClass, $messageTemplate),
+            $exception->getMessage(),
+        );
     }
 
     public static function invalidSchemaDependencyCompositionDataProvider(): array
@@ -343,15 +380,17 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         array $propertyValue,
         string $message,
     ): void {
-        $this->expectException(ErrorRegistryException::class);
-        $this->expectExceptionMessageMatches("/$message/m");
-
         $className = $this->generateClassFromFile(
             'NestedObjectSchemaDependency.json',
             (new GeneratorConfiguration())->setCollectErrors(true),
         );
 
-        new $className($propertyValue);
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
+
+        // The invalid owner is reported by the dependency schema only: the base model converts the transferred
+        // property without validating it, so the error isn't reported a second time.
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame($message, $exception->getMessage());
     }
 
     public static function invalidSchemaDependencyNestedObjectDataProvider(): array
@@ -431,35 +470,86 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         }
 
         // The dependency schema is still enforced.
-        $this->expectException(InvalidSchemaDependencyException::class);
-        $this->expectExceptionMessage(
-            "Invalid schema which is dependant on 'credit_card':\n  - Missing required value for 'billing_address'",
+        $exception = $this->catchException(static fn() => new $className(['credit_card' => 12345]));
+
+        $this->assertInstanceOf(InvalidSchemaDependencyException::class, $exception);
+        $this->assertSame(
+            <<<ERROR
+            Invalid schema which is dependant on 'credit_card':
+              - Missing required value for 'billing_address'
+            ERROR,
+            $exception->getMessage(),
+        );
+    }
+
+    /**
+     * The base model gets the properties of the dependency schema without their validators. A property referencing a
+     * definition shares the referenced property with every other property referencing the definition, so removing the
+     * validators from a plain clone removed them from the main schema's property declared before the dependency, too.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testDefinitionReferencedByADependencySchemaKeepsItsValidatorsForTheMainSchema(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'DependencySchemaSharesDefinitionWithMainProperty.json',
+            $configuration,
         );
 
-        new $className(['credit_card' => 12345]);
+        $exception = $this->catchException(static fn() => new $className(['name' => 'ab']));
+        $this->assertInstanceOf(
+            $configuration->collectErrors() ? ErrorRegistryException::class : MinLengthException::class,
+            $exception,
+        );
+        $this->assertSame("Value for 'name' must not be shorter than 3", $exception->getMessage());
+
+        // The dependency schema still validates the property referencing the definition
+        $exception = $this->catchException(
+            static fn() => new $className(['credit_card' => 12345, 'billing_name' => 'ab']),
+        );
+        $this->assertInstanceOf(
+            $configuration->collectErrors() ? ErrorRegistryException::class : InvalidSchemaDependencyException::class,
+            $exception,
+        );
+        $this->assertSame(
+            <<<ERROR
+            Invalid schema which is dependant on 'credit_card':
+              - Value for 'billing_name' must not be shorter than 3
+            ERROR,
+            $exception->getMessage(),
+        );
+
+        // Without the property the dependency is inactive, the base model doesn't validate the transferred property
+        $object = new $className(['name' => 'abc', 'billing_name' => 'ab']);
+        $this->assertSame(['abc', 'ab'], [$object->getName(), $object->getBillingName()]);
     }
 
     /**
      * A filter of a property inside a dependency schema runs inside the dependency schema (the validators of the
-     * property see the filtered value), the base model keeps the value as provided. Consistent with the condition of
-     * an if/then/else. A property which should be filtered has to be declared in the main schema.
+     * property see the filtered value). The base model holds the filtered value whenever the declaration of the
+     * dependency schema holds, also without the trigger: the value a property of the base model with this declaration
+     * would hold. A value which violates the declaration stays as provided if the dependency is inactive.
      */
-    public function testFilterInDependencySchemaRunsInsideTheDependencySchemaOnly(): void
+    public function testFilterInDependencySchemaConvertsTheValueOfTheBaseModelIfTheDeclarationHolds(): void
     {
         $className = $this->generateClassFromFile(
             'DependencySchemaWithFilter.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        // The dependency is active, the filtered value satisfies the minLength; the base model keeps the raw value.
+        // The dependency is active, the filtered value satisfies the minLength.
         $object = new $className(['credit_card' => 12345, 'note' => '  ab  ']);
-        $this->assertSame('  ab  ', $object->getNote());
+        $this->assertSame('ab', $object->getNote());
 
-        // The dependency is inactive: the dependency schema isn't validated.
+        // The dependency is inactive, the declaration holds: the base model holds the filtered value.
+        $object = new $className(['note' => '  ab  ']);
+        $this->assertSame('ab', $object->getNote());
+
+        // The dependency is inactive, the filtered value ('a') violates the minLength: the value stays as provided.
         $object = new $className(['note' => ' a ']);
         $this->assertSame(' a ', $object->getNote());
 
-        // The filtered value ('a') violates the minLength of the dependency schema.
+        // The dependency is active: the filtered value violates the minLength of the dependency schema.
         try {
             new $className(['credit_card' => 12345, 'note' => ' a ']);
             $this->fail('Expected the minLength violation of the dependency schema');
@@ -540,15 +630,16 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['credit_card' => 12345, 'billing_address' => 'Main Street']);
         $this->assertSame(12345, $object->getCreditCard());
 
-        $this->expectException(InvalidSchemaDependencyException::class);
-        $this->expectExceptionMessage(
+        $exception = $this->catchException(static fn() => new $className(['credit_card' => 12345]));
+
+        $this->assertInstanceOf(InvalidSchemaDependencyException::class, $exception);
+        $this->assertSame(
             <<<ERROR
             Invalid schema which is dependant on 'credit_card':
               - Missing required value for 'billing_address'
             ERROR,
+            $exception->getMessage(),
         );
-
-        new $className(['credit_card' => 12345]);
     }
 
     public static function nonObjectSchemaDependencyDataProvider(): array

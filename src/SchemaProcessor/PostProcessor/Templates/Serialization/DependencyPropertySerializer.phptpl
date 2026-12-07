@@ -1,0 +1,11 @@
+{% if conversion.hasProbeSerializer() %}
+/**
+ * serialize the property {{ property.getAttribute() }} like the property of the dependency schema which converted it
+ */
+protected function _serialize{{ viewHelper.ucfirst(property.getAttribute()) }}()
+{
+    return array_key_exists({{ var_export(property.getName(), true) }}, $this->_rawModelDataInput)
+        ? $this->{{ conversion.getConversionMethod() }}($this->_rawModelDataInput[{{ var_export(property.getName(), true) }}], [], true)
+        : $this->{{ property.getAttribute(true) }};
+}
+{% endif %}

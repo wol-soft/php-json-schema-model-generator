@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use PHPModelGenerator\Exception\ErrorRegistryExceptionInterface;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
@@ -101,7 +103,7 @@ class RenderHelper
     }
 
     /**
-     * Resolve all associated decorators of a property
+     * The statement which applies the decorators of the property to $value, empty if the property has none
      */
     public function resolvePropertyDecorator(
         PropertyInterface $property,
@@ -151,7 +153,8 @@ class RenderHelper
     }
 
     /**
-     * Generate code to handle a validation error
+     * The statement which reports a failed validation: added to the error registry with error collection, thrown
+     * otherwise
      */
     public function validationError(PropertyValidatorInterface $validator): string
     {
@@ -166,6 +169,21 @@ class RenderHelper
         }
 
         return "throw $exceptionConstructor;";
+    }
+
+    /**
+     * The type of the catch blocks of the generated code which evaluate the result of a validation: a validation error,
+     * or the error registry which collects them. Any other exception (a format validator which breaks its contract to
+     * return a bool, a schema hook) is no validation result and leaves the model unchanged.
+     *
+     * Catching \Exception was rejected: wherever the result of a validation is negated or only counted (not, the if
+     * condition, contains, anyOf, oneOf) the exception of a crashing validator turned into a validation verdict, a not
+     * even accepted the value. Converting such an exception into a validation error was rejected as well, it hides a
+     * defect of the validator behind a message which blames the provided value.
+     */
+    public function validationResultExceptions(): string
+    {
+        return '\\' . ValidationException::class . ' | \\' . ErrorRegistryExceptionInterface::class;
     }
 
     /**
@@ -274,6 +292,11 @@ class RenderHelper
         // don't change to a foreach loop as the render process of a method might add additional methods
         for ($methodIndex = 0; $methodIndex < count($schema->getMethods()); $methodIndex++) {
             $code = $schema->getMethods()[array_keys($schema->getMethods())[$methodIndex]]->getCode();
+
+            // A method may only be required depending on other classes, which are known once rendered
+            if (trim($code) === '') {
+                continue;
+            }
 
             $renderedMethods .= '    ' . self::indent($code, 1) . "\n\n";
         }

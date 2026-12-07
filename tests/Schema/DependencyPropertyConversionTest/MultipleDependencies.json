@@ -1,0 +1,61 @@
+{
+  "type": "object",
+  "properties": {
+    "seller": {
+      "type": "integer"
+    },
+    "buyer": {
+      "type": "integer"
+    },
+    "broker": {
+      "type": "integer"
+    }
+  },
+  "dependencies": {
+    "seller": {
+      "properties": {
+        "partner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "signed": {
+          "type": "string",
+          "filter": "dateTime"
+        }
+      }
+    },
+    "buyer": {
+      "properties": {
+        "partner": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "number"
+          ]
+        },
+        "signed": {
+          "type": "string",
+          "filter": "dateTime"
+        }
+      }
+    },
+    "broker": {
+      "properties": {
+        "partner": {
+          "minLength": 1
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "type": "object",
+  "$defs": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "race": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "race"
+      ]
+    }
+  },
+  "properties": {
+    "owner": {
+      "$ref": "#/$defs/item",
+      "properties": {
+        "nickname": {
+          "type": "string"
+        }
+      }
+    },
+    "keeper": {
+      "$ref": "../Shared.json",
+      "properties": {
+        "nickname": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

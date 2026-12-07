@@ -1,0 +1,21 @@
+{
+  "properties": {
+    "item": {
+      "$ref": "#/definitions/item"
+    }
+  },
+  "definitions": {
+    "item": {
+      "title": "Pet",
+      "type": "object",
+      "properties": {
+        "legs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "legs"
+      ]
+    }
+  }
+}

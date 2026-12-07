@@ -17,6 +17,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
+use PHPModelGenerator\Model\Validator\DependencyPropertyConversionValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\UnevaluatedPropertiesValidator;
@@ -157,6 +158,11 @@ class SerializationPostProcessor extends PostProcessor
             }
 
             $this->addArrayItemsTransformingFilterSerializer($schema, $generatorConfiguration, $property);
+
+            $conversion = DependencyPropertyConversionValidator::of($schema, $property->getName());
+            if ($conversion !== null) {
+                $this->addDependencyPropertySerializer($schema, $generatorConfiguration, $property, $conversion);
+            }
         }
 
         foreach ($schema->getBaseValidators() as $validator) {
@@ -191,6 +197,30 @@ class SerializationPostProcessor extends PostProcessor
                 )
             );
         }
+    }
+
+    /**
+     * A property taken over from schema dependencies holds the value as the probe of the declaring dependency
+     * converted it (see DependencyPropertyConversionValidator), which is serialized like the property of the probe.
+     * Only rendered if a probe has a serializer of its own for the property (e.g. of a transforming filter), which is
+     * known once the probes are post processed: every other converted value is serialized like the value of any
+     * property.
+     */
+    private function addDependencyPropertySerializer(
+        Schema $schema,
+        GeneratorConfiguration $generatorConfiguration,
+        PropertyInterface $property,
+        DependencyPropertyConversionValidator $conversion,
+    ): void {
+        $schema->addMethod(
+            "_serialize{$property->getAttribute()}",
+            new RenderedMethod(
+                $schema,
+                $generatorConfiguration,
+                join(DIRECTORY_SEPARATOR, ['Serialization', 'DependencyPropertySerializer.phptpl']),
+                ['property' => $property, 'conversion' => $conversion],
+            ),
+        );
     }
 
     /**

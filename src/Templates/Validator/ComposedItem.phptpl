@@ -95,8 +95,8 @@
                         {#
                             Collect-errors mode stores the error registry of the branch. Direct-exception mode stores
                             true for a valid branch and the exception which rejected the branch otherwise. The stored
-                            exception is thrown again so that the catch block below records it exactly like the
-                            exception of a branch which is evaluated now; a valid branch contributes its entry here as
+                            registry or exception is thrown again so that the catch block below records it exactly like
+                            the result of a branch which is evaluated now; a valid branch contributes its entry here as
                             the body of the branch, which would do so, is skipped.
                         #}
                         if ({% if generatorConfiguration.collectErrors() %}
@@ -105,11 +105,7 @@
                                 $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] !== true
                             {% endif %}
                         ) {
-                            {% if generatorConfiguration.collectErrors() %}
-                                throw new \Exception();
-                            {% else %}
-                                throw $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
-                            {% endif %}
+                            throw $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
                         }
                         {% if not generatorConfiguration.collectErrors() %}
 
@@ -188,7 +184,7 @@
                     {% endif %}
                 }
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $branchException) {
             {% if viewHelper.isMutableBaseValidator(generatorConfiguration, isBaseValidator) and not generatorConfiguration.collectErrors() %}
                 {#
                     Keep the exception, not just the verdict: a later update which answers this branch from the
@@ -196,7 +192,7 @@
                     the message.
                 #}
                 if (isset($validatorIndex)) {
-                    $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $exception;
+                    $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $branchException;
                 }
             {% endif %}
 
@@ -206,16 +202,13 @@
 
             {% if not generatorConfiguration.collectErrors() %}
                 {#
-                    Record the failing branch's own exception (rendered as "Failed" with its
-                    message) so the composition exception surfaces the underlying reason in
-                    direct-exception mode. Control-flow exceptions used purely for counting are not
-                    ValidationExceptions and contribute no message.
+                    Record the failing branch's own exception (rendered as "Failed" with its message) so the
+                    composition exception surfaces the underlying reason in direct-exception mode. The collect-errors
+                    mode recorded the registry of the branch already, the branch body throws it to count the branch.
                 #}
-                $branchErrorRegistry = new \PHPModelGenerator\Exception\ErrorRegistryException();
-                if ($exception instanceof \PHPModelGenerator\Exception\ValidationException) {
-                    $branchErrorRegistry->addError($exception);
-                }
-                $compositionErrorCollection[] = $branchErrorRegistry;
+                $compositionErrorCollection[] = $branchException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
+                    ? $branchException
+                    : (new \PHPModelGenerator\Exception\ErrorRegistryException())->addError($branchException);
             {% endif %}
 
             $succeededCompositionElements--;
