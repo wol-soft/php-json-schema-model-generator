@@ -1,0 +1,109 @@
+{
+  "type": "object",
+  "definitions": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "race": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "race"
+      ]
+    },
+    "label": {
+      "$id": "#label",
+      "type": "object",
+      "properties": {
+        "species": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "species"
+      ]
+    }
+  },
+  "properties": {
+    "entry": {
+      "type": "object",
+      "properties": {
+        "item": {
+          "$ref": "#/definitions/item"
+        }
+      }
+    },
+    "tagged": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "$ref": "#label"
+        }
+      }
+    },
+    "parent": {
+      "type": "object",
+      "properties": {
+        "root": {
+          "$ref": "#"
+        }
+      }
+    },
+    "part": {
+      "type": "object",
+      "properties": {
+        "detail": {
+          "$ref": "Detail.json"
+        }
+      }
+    },
+    "shared": {
+      "type": "object",
+      "properties": {
+        "unit": {
+          "$ref": "../Shared.json"
+        }
+      }
+    },
+    "choice": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "item": {
+              "$ref": "#/definitions/item"
+            }
+          },
+          "required": [
+            "item"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "note": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "note"
+          ]
+        }
+      ]
+    },
+    "described": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "definitions": {
+            "unused": {
+              "$ref": "Missing.json"
+            }
+          }
+        }
+      }
+    }
+  }
+}
