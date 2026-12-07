@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "allOf": [
+    {
+      "properties": {
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Person",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Contact",
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "verified": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "email"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

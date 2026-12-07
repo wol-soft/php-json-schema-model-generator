@@ -1,0 +1,69 @@
+{
+  "type": "object",
+  "properties": {
+    "a": {
+      "type": "integer"
+    },
+    "b": {
+      "type": "integer"
+    },
+    "c": {
+      "type": "integer"
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Person",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        }
+      },
+      "required": [
+        "a"
+      ]
+    },
+    {
+      "properties": {
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Contact",
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string"
+              },
+              "verified": {
+                "type": "boolean",
+                "default": false
+              }
+            },
+            "required": [
+              "email"
+            ]
+          }
+        }
+      },
+      "required": [
+        "b"
+      ]
+    },
+    {
+      "required": [
+        "c"
+      ]
+    }
+  ]
+}
