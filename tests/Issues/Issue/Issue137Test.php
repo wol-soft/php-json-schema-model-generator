@@ -82,7 +82,7 @@ class Issue137Test extends AbstractIssueTestCase
         );
 
         // -- Getter return (native) — same union as the setter parameter, since
-        // transferPropertyType produces a single PropertyType applied to both sides.
+        // CompositionTypeTransfer produces a single PropertyType applied to both sides.
         $returnTypeNames = $this->getReturnTypeNames($className, 'getStatusFilter');
         $this->assertEqualsCanonicalizing(
             [$enumClassName, 'string', 'array', 'null'],

@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "properties": {
+    "constOfAnotherType": {
+      "type": "integer",
+      "const": "a"
+    },
+    "defaultOfAnotherType": {
+      "type": "integer",
+      "default": "a"
+    },
+    "defaultTooShort": {
+      "type": "string",
+      "minLength": 3,
+      "default": "ab"
+    },
+    "enumWithUnacceptableValue": {
+      "type": "string",
+      "minLength": 2,
+      "enum": [
+        "a",
+        "bc"
+      ]
+    },
+    "anyOfWithoutSatisfiableBranch": {
+      "type": "string",
+      "anyOf": [
+        {
+          "const": 1
+        },
+        {
+          "const": 2
+        }
+      ]
+    },
+    "countedFormat": {
+      "type": "string",
+      "format": "counted",
+      "enum": [
+        "valid",
+        "invalid"
+      ]
+    }
+  }
+}

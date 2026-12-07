@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use Error;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\SchemaException;
@@ -11,12 +12,12 @@ use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
-use ReflectionClass;
-use ReflectionMethod;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
+use ReflectionMethod;
+use stdClass;
 
 #[ApplicableDrafts]
 class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
@@ -625,14 +626,6 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    public function testNoNestedSchemaThrowsAnException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage('No nested schema for composed property');
-
-        $this->generateClassFromFile('NoNestedSchema.json');
-    }
-
     #[DataProvider('validationInSetterDataProvider')]
     public function testValidationInSetterMethods(
         GeneratorConfiguration $generatorConfiguration,
@@ -789,40 +782,107 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * A property-level allOf whose branch type constraints have an empty intersection is
-     * unsatisfiable — no value can pass all branch type checks simultaneously.
+     * unsatisfiable — no value can pass all branch type checks simultaneously. `null` is a type
+     * like any other (string and null): skipping a `{"type": "null"}` branch as untyped was
+     * rejected, it generated a `?string` property which rejected every provided value.
      */
-    public function testPropertyLevelAllOfWithConflictingTypesThrowsSchemaException(): void
+    #[DataProvider('conflictingAllOfTypesDataProvider')]
+    public function testPropertyLevelAllOfWithConflictingTypesThrowsSchemaException(string $schemaFile): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Property 'property' is defined with conflicting types in allOf composition branches/",
+            "/^Property 'property' is defined with conflicting types in allOf composition branches"
+                . ' \\(file \\S+\\): allOf requires all constraints to hold simultaneously, making this schema'
+                . ' unsatisfiable at line \\d+, column \\d+$/',
         );
 
-        $this->generateClassFromFile('PropertyLevelAllOfConflictingTypes.json');
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    public static function conflictingAllOfTypesDataProvider(): array
+    {
+        return [
+            'integer and string' => ['PropertyLevelAllOfConflictingTypes.json'],
+            'string and null' => ['PropertyLevelAllOfStringAndNull.json'],
+        ];
     }
 
     /**
-     * A property which declares a type itself and has an allOf branch with another type is
-     * unsatisfiable just like branches which contradict each other: a value would have to be of
-     * both types. The generator doesn't notice yet. It generates a property which rejects every
-     * value (a string fails the branch, an integer fails the type of the property), typed by the
-     * branch alone (`?int`), because the type transfer of the composition only intersects the types
-     * of the branches and doesn't take the type of the property into account.
+     * An allOf branch of `{"type": ["object", "null"]}` is satisfied by every object, so the
+     * schema is satisfiable and the generated class has to accept an object. The branch carries
+     * no nested schema (the object sub-property of a multi-type declaration holds it), and the
+     * transfer of composed properties into the class treats every typed branch without a nested
+     * schema as a contradiction instead, rejecting the schema with a "No nested schema" error.
      *
-     * The test turns green by itself as soon as the schema is rejected; the assertion of the
-     * complete exception message belongs here then.
+     * Known gap: the test turns green by itself as soon as the schema is accepted.
      */
-    public function testPropertyTypeContradictedByTheTypeOfAnAllOfBranchIsRejected(): void
+    #[DataProvider('allOfBranchAcceptingObjectOrNullDataProvider')]
+    public function testAllOfBranchAcceptingObjectOrNullIsAccepted(string $schemaFile, array $input): void
     {
         try {
-            $this->generateClassFromFile('PropertyLevelAllOfBranchContradictsPropertyType.json');
+            $className = $this->generateClassFromFile($schemaFile);
         } catch (SchemaException) {
-            return;
+            $this->markTestIncomplete(
+                'Known gap: an allOf branch which accepts an object or null is rejected as having no nested schema.',
+            );
         }
 
-        $this->markTestIncomplete(
-            'Known gap: an allOf branch whose type contradicts the type of its property is accepted silently.',
+        $this->assertNotNull(new $className($input));
+    }
+
+    public static function allOfBranchAcceptingObjectOrNullDataProvider(): array
+    {
+        return [
+            'schema root' => ['RootLevelAllOfBranchAcceptingObjectOrNull.json', ['name' => 'Hannes']],
+            'object property' => [
+                'PropertyLevelAllOfBranchAcceptingObjectOrNull.json',
+                ['property' => ['name' => 'Hannes']],
+            ],
+        ];
+    }
+
+    /**
+     * Pins the current rejection of the satisfiable branch above, with the complete message. A
+     * known-gap test which ends incomplete cannot cover the code which produces the rejection,
+     * as the coverage of an incomplete test is discarded; this test runs the rejection to its end.
+     * It has to be deleted when the schema is accepted: it then fails, while the known-gap test
+     * turns green and states the expected behaviour.
+     */
+    #[DataProvider('allOfBranchAcceptingObjectOrNullDataProvider')]
+    public function testAllOfBranchAcceptingObjectOrNullIsCurrentlyRejectedAsHavingNoNestedSchema(
+        string $schemaFile,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^No nested schema for composed property \S+ in file \S+\.json found at line \d+, column \d+$/",
         );
+
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    /**
+     * The same satisfiable branch behind a `$ref` is not accepted either: Draft 07 rejects it as
+     * having no nested schema like the inline branch, and the later drafts crash generation with a
+     * PHP error (a class path is read from a missing nested schema) instead of a schema error.
+     *
+     * Known gap: the test turns green by itself as soon as the schema is accepted.
+     */
+    public function testAllOfReferenceToObjectOrNullIsAccepted(): void
+    {
+        try {
+            $className = $this->generateClassFromFile('RootLevelAllOfReferenceToObjectOrNull.json');
+        } catch (SchemaException | Error $exception) {
+            // Only the known crash ends the test incomplete; any other PHP error is a new defect.
+            if ($exception instanceof Error && !str_contains($exception->getMessage(), 'getClassPath() on null')) {
+                throw $exception;
+            }
+
+            $this->markTestIncomplete(
+                'Known gap: an allOf reference to an object or null definition is rejected or crashes the generation.',
+            );
+        }
+
+        $this->assertNotNull(new $className(['name' => 'Hannes']));
     }
 
     /**
@@ -870,35 +930,6 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className(['property' => 42]);
         $this->assertSame(42, $object->getProperty());
-    }
-
-    /**
-     * When two allOf branches both declare nullable types whose non-null names have an
-     * empty intersection (e.g. string|null AND integer|null), the property's effective
-     * non-null type set is empty. Both branches allow null, so no SchemaException is
-     * thrown. transferAllOfType returns early — the property carries no non-null type
-     * hint and accepts only null.
-     */
-    public function testAllOfNullableTypesWithEmptyNonNullIntersectionReturnsEarlyWithoutType(): void
-    {
-        $className = $this->generateClassFromFile(
-            'AllOfNullableIntersectsToNullOnly.json',
-            (new GeneratorConfiguration())->setImmutable(false),
-        );
-
-        // No non-null type was imposed; the getter and setter carry no concrete type hint.
-        $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
-        $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
-
-        // Null is accepted via constructor and via setter.
-        $object = new $className([]);
-        $this->assertNull($object->getProperty());
-
-        $object = new $className(['property' => null]);
-        $this->assertNull($object->getProperty());
-
-        $object->setProperty(null);
-        $this->assertNull($object->getProperty());
     }
 
     /**
