@@ -13,6 +13,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\ {
     AdditionalPropertiesPostProcessor,
     CompositionRequiredPromotionPostProcessor,
     CompositionValidationPostProcessor,
+    DependencyPropertyConversionPostProcessor,
     ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor,
     PatternPropertiesPostProcessor,
     SerializationPostProcessor,
@@ -41,7 +42,8 @@ class ModelGenerator
             ->addPostProcessor(new PatternPropertiesPostProcessor())
             ->addPostProcessor(new ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor())
             ->addPostProcessor(new CompositionRequiredPromotionPostProcessor())
-            ->addPostProcessor(new TransformingFilterOutputTypePostProcessor());
+            ->addPostProcessor(new TransformingFilterOutputTypePostProcessor())
+            ->addPostProcessor(new DependencyPropertyConversionPostProcessor());
     }
 
     public function addPostProcessor(PostProcessor $postProcessor): self

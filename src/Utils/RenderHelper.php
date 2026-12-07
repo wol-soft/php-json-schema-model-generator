@@ -249,6 +249,11 @@ class RenderHelper
         for ($methodIndex = 0; $methodIndex < count($schema->getMethods()); $methodIndex++) {
             $code = $schema->getMethods()[array_keys($schema->getMethods())[$methodIndex]]->getCode();
 
+            // A method may only be required depending on other classes, which are known once rendered
+            if (trim($code) === '') {
+                continue;
+            }
+
             $renderedMethods .= '    ' . self::indent($code, 1) . "\n\n";
         }
 

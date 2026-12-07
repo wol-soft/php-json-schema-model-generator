@@ -1,0 +1,65 @@
+/**
+ * Convert the value of the property {{ viewHelper.escapeDocBlockText(property.getName()) }} like the dependency schemas which declare it: the probe of
+ * a declaration converts the value if the declaration holds, otherwise the value stays as provided. With $serialize
+ * the converted value is serialized like the property of the dependency schema.
+ */
+private function {{ conversionMethod }}($value, array $modelData, bool $serialize = false)
+{
+    {% if single %}
+        // A single dependency declares the property: it converts the value also if its trigger isn't present
+        $declarations = {{ declarations }};
+    {% else %}
+        $modelData = array_replace($this->_rawModelDataInput, $modelData);
+
+        // The dependencies whose trigger is present apply
+        $declarations = array_filter(
+            {{ declarations }},
+            static fn($trigger): bool => array_key_exists($trigger, $modelData),
+            ARRAY_FILTER_USE_KEY,
+        );
+    {% endif %}
+
+    // [probe class, getter, declaration group, declares an object, component index]
+    if (count(array_unique(array_column($declarations, 2))) === 1) {
+        [$probeClass, $getter] = reset($declarations);
+
+        if ($probeClass === null) {
+            return $value;
+        }
+
+        try {
+            $probe = new $probeClass([{{ key }} => $value]);
+        } catch (\PHPModelGenerator\Exception\ValidationException | \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface $probeException) {
+            return $value;
+        }
+
+        return $serialize ? $probe->toArray()[{{ key }}] : $probe->$getter();
+    }
+
+    {% if mergedClass %}
+        // Several dependencies which declare different objects apply: the value is an instance of the class merging
+        // the objects
+        if (count($declarations) > 1 && !in_array(false, array_column($declarations, 3), true)) {
+            $mergedValues = $value;
+
+            try {
+                foreach ($declarations as [$probeClass, $getter, , , $componentIndex]) {
+                    $mergedValues = array_replace(
+                        $mergedValues,
+                        $this->{{ mergedValuesMethod }}(
+                            $value,
+                            (new $probeClass([{{ key }} => $value]))->$getter(),
+                            $componentIndex,
+                        ),
+                    );
+                }
+
+                return new {{ mergedClass }}($mergedValues);
+            } catch (\PHPModelGenerator\Exception\ValidationException | \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface $probeException) {
+                return $value;
+            }
+        }
+    {% endif %}
+
+    return $value;
+}
