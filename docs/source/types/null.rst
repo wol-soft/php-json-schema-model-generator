@@ -15,12 +15,12 @@ Used for properties which only accept `null`.
         }
     }
 
-Generated interface (as null is no explicit type no typehints are generated):
+Generated interface:
 
 .. code-block:: php
 
-    public function setExample($example): static;
-    public function getExample();
+    public function setExample(null $example): static;
+    public function getExample(): null;
 
 Possible exceptions:
 

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "definitions": {
+    "idScoped": {
+      "$id": "%s",
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "../ReferencePropertyTest_external/idScopeCollisionTarget.json"
+        }
+      }
+    }
+  },
+  "properties": {
+    "documentScoped": {
+      "$ref": "../ReferencePropertyTest_external/idScopeCollisionTarget.json"
+    },
+    "idScoped": {
+      "$ref": "#/definitions/idScoped"
+    }
+  }
+}

@@ -253,6 +253,8 @@ By default optional properties which contain an `array <complexTypes/array.html>
 
     This setting affects only optional properties.
 
+The empty array stands for a value which isn't provided. Consequently it is neither validated nor filtered: an optional array with a `minItems` of 2 holds an empty array if no value (or null, also via the setter) is provided, while an explicitly provided empty array is still rejected. As null is never validated, a ``null`` in the ``enum`` or as the ``const`` of such an array is accepted, and the getter stays typed ``array``. If the array has a `filter <nonStandardExtensions/filter.html>`__ which transforms the array, the property holds the empty array instead of the output of the filter for a value which isn't provided. A `default` defined in the schema replaces the empty array for a value which isn't provided and is processed like a provided value.
+
 .. code-block:: php
 
     setDefaultArraysToEmptyArray(bool $defaultArraysToEmptyArray);
@@ -459,6 +461,11 @@ The ``$except`` parameter must also contain **schema names** (not PHP property n
 
 If a generated model contains nested objects that also have serialization enabled, the ``$depth`` budget is shared across all nesting levels. A ``$depth`` of 1 serializes only the top-level properties; nested objects are replaced with ``null`` when the budget is exhausted.
 
+Not provided properties
+"""""""""""""""""""""""
+
+With the `implicit null <#implicit-null>`_ setting disabled, an optional property which isn't provided is left out of the serialized output, as it holds no value of its type. An optional property with a ``default`` is always serialized: when it isn't provided, its default is serialized. This includes a falsy default like ``0``, ``false`` or ``""`` and an explicit ``"default": null``, which is serialized as ``null``. With implicit null enabled every property is serialized, a not provided one without a default as ``null``.
+
 .. warning::
 
     If you provide `additional properties <complexTypes/object.html#additional-properties>`__ you may want to use the `AdditionalPropertiesAccessorPostProcessor <generator/builtin/additionalPropertiesAccessorPostProcessor.html>`__ as the additional properties by default aren't included into the serialization result.
@@ -531,6 +538,22 @@ The following example would keep the *SCHEMA_NAME* and *JSON_SCHEMA* attributes 
         ->setEnabledAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::SCHEMA_NAME)
         ->enableAttributes(PhpAttribute::SOURCE | PhpAttribute::JSON_SCHEMA)
         ->disableAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::SOURCE);
+
+Generation-time value validation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: php
+
+    setGenerationTimeValueValidation(bool $generationTimeValueValidation);
+
+By default the values a schema lists itself (``enum``, ``const`` and ``default``) are `validated at generation time <complexTypes/enum.html#values-checked-at-generation-time>`__: the validators the generated class runs for a property are executed with these values, so a value which can never be accepted is reported with a warning or fails the generation with a *SchemaException*. This executes the validator code during the generation, including custom `format <types/string.html>`__ validators, content validators and the validators of a custom draft.
+
+If these validators must not run during the generation (e.g. a custom format validator which depends on a service only available at runtime, or which has side effects), disable the validation. No validator code is executed during the generation then, and the values of the schema are not checked: a value which can never be accepted is only rejected by the generated class at runtime (an invalid ``default`` when the model is instantiated without the property). Conflicts which are detected without executing validator code, like a composition branch whose type conflicts with the declared type of the property, still fail the generation.
+
+.. code-block:: php
+
+    (new GeneratorConfiguration())
+        ->setGenerationTimeValueValidation(false);
 
 Logging the generation process
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

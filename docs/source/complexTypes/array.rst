@@ -197,17 +197,19 @@ If invalid tuples are provided a detailed exception will be thrown containing al
 .. code-block:: none
 
     Invalid tuple item in array 'example':
-      - invalid tuple #1
+      - invalid tuple #0
         * Invalid type for 'tuple item #0 of array example': requires 'string', got 'integer'
-      - invalid tuple #2
+      - invalid tuple #1
         * Invalid type for 'name': requires 'string', got 'boolean'
+
+The tuple items are numbered by their index in the array, starting at 0 like the items of an array.
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Arrays\\InvalidTupleException* which provides the following methods to get further error details:
 
 .. code-block:: php
 
-    // returns a two-dimensional array which contains all validation exceptions grouped by item index
-    public function getInvalidTuples()
+    // returns a two-dimensional array which contains all validation exceptions grouped by the index of the tuple item
+    public function getInvalidTuples(): array
     // get the name of the property which failed
     public function getPropertyName(): string
     // get the value provided to the property

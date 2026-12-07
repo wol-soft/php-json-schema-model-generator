@@ -5,22 +5,17 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Utils\ResolvableTrait;
 
-/**
- * Class AbstractPropertyValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 abstract class AbstractPropertyValidator implements PropertyValidatorInterface
 {
     use ResolvableTrait;
 
-    /**
-     * AbstractPropertyValidator constructor.
-     */
     protected string $jsonPointer = '';
+
+    private ?JsonSchema $keywordSchema = null;
 
     public function __construct(
         protected PropertyInterface $property,
@@ -69,6 +64,21 @@ abstract class AbstractPropertyValidator implements PropertyValidatorInterface
     public function getJsonPointer(): string
     {
         return $this->jsonPointer;
+    }
+
+    /**
+     * The schema whose keyword the validator was built from. A validator transferred to another property or rebuilt for
+     * a merged type keeps it (e.g. the definition of a `$ref` with sibling keywords), while the schema of the property
+     * holding the validator may not contain the keyword.
+     */
+    public function getKeywordSchema(): ?JsonSchema
+    {
+        return $this->keywordSchema;
+    }
+
+    public function setKeywordSchema(JsonSchema $keywordSchema): void
+    {
+        $this->keywordSchema = $keywordSchema;
     }
 
     /**
