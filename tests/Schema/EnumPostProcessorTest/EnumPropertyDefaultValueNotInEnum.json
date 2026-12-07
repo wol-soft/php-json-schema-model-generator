@@ -1,0 +1,12 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "enum": [
+        "first_value",
+        "2_value"
+      ],
+      "default": "third_value"
+    }
+  }
+}
