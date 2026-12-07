@@ -388,7 +388,8 @@ Branch validation of properties
 
 A property declared by a branch of a composition of the schema is validated by the branch only. The validators of the
 branch which convert the value — the items of an array, a tuple, a filter, a composition, condition or ``not`` on the
-property — run while the branch is evaluated, the schema takes over the value the branch produced. Therefore:
+property — run while the branch is evaluated, the schema takes over the value the branch produced. The same holds
+for the constraints of an array like ``uniqueItems`` and ``contains``. Therefore:
 
 * a value which another branch accepts isn't rejected by the declaration of a branch which doesn't apply (for
   example the items of an array which one ``oneOf`` branch declares as strings and another one as integers),

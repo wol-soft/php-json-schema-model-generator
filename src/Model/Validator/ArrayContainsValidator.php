@@ -42,6 +42,13 @@ class ArrayContainsValidator extends PropertyTemplateValidator
             ],
             ContainsException::class,
         );
+
+        // Resolved with the property validating the items (which may reference a definition resolved later). An
+        // unresolved validator keeps the property and its schema unresolved: the properties of a composition branch
+        // were never transferred, a merged class received no property.
+        $nestedProperty->onResolve(function (): void {
+            $this->resolve();
+        });
     }
 
     /**
