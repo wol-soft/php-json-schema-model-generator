@@ -38,7 +38,7 @@
             if (!isset($this->_patternPropertiesMap[$propertyKey])) {
                 $this->_patternProperties['{{ patternHash }}'][$propertyKey] = $value;
             }
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid pattern properties
             isset($invalidProperties[$propertyKey])
                 ? $invalidProperties[$propertyKey][] = $exception

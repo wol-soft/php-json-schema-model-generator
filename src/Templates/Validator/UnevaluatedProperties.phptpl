@@ -42,7 +42,7 @@
             {% if collectUnevaluatedProperties %}
                 $this->_unevaluatedProperties[$propertyKey] = $value;
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             isset($invalidProperties[$propertyKey])
                 ? $invalidProperties[$propertyKey][] = $exception
                 : $invalidProperties[$propertyKey] = [$exception];

@@ -48,7 +48,7 @@
         {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and ifProperty.getNestedSchema() %}
             $capturedIfInstance = is_object($value) ? $value : null;
         {% endif %}
-    } catch (\Exception $exception) {
+    } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
         $ifException = $exception;
     }
 
@@ -128,7 +128,7 @@
                 {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and thenProperty.getNestedSchema() %}
                     $capturedThenInstance = is_object($value) ? $value : null;
                 {% endif %}
-            } catch (\Exception $exception) {
+            } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
                 $thenException = $exception;
             }
 
@@ -209,7 +209,7 @@
                 {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and elseProperty.getNestedSchema() %}
                     $capturedElseInstance = is_object($value) ? $value : null;
                 {% endif %}
-            } catch (\Exception $exception) {
+            } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
                 $elseException = $exception;
             }
 

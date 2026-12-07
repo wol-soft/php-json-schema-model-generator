@@ -42,7 +42,7 @@ is_array($value) && (function (&$items){% if countMatches or trackBranchMatches 
                 // one matched item is enough; no need to keep iterating
                 return false;
             {% endif %}
-        } catch (\Exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }}) {
             continue;
         }
     }
