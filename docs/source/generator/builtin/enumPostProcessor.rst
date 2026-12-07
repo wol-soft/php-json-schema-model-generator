@@ -8,6 +8,7 @@ EnumPostProcessor
 
 The **EnumPostProcessor** generates a `PHP enum <https://www.php.net/manual/en/language.enumerations.basics.php>`_ for each `enum <../../complexTypes/enum.html>`__ found in the processed schemas.
 Enums which contain only integer values or only string values will be rendered into a `backed enum <https://www.php.net/manual/en/language.enumerations.backed.php>`_.
+Numbers are compared by their value, so an integral float like ``1.0`` in the enum (and the **enum-map**) of an ``integer`` property is the integer case ``1``. A default is the case of the enum value it equals, so the default ``2`` of a ``number`` enum containing ``2.0`` is the case of ``2.0``. An untyped enum listing the same number as an int and as a float (``[1, 1.0]``, reported with a warning) gets a case for each of them; a provided ``1.0`` is the case of the int ``1``.
 Other enums will provide the following interface similar to the capabilities of a backed enum:
 
 .. code-block:: php
