@@ -695,10 +695,17 @@ class SchemaProcessor
             $property->getNestedSchema()->onAllPropertiesResolved(
                 function () use ($property, $schema, $mergedPropertySchema): void {
                     foreach ($property->getNestedSchema()->getProperties() as $nestedProperty) {
+                        // Don't validate fields in merged properties. All fields were validated before corresponding
+                        // to the defined constraints of the composition property.
+                        // A property referencing a definition delegates to the property shared by every reference to
+                        // the definition: it is detached, removing the validators of a clone would remove them from
+                        // every property referencing the definition.
+                        $mergedProperty = $nestedProperty instanceof PropertyProxy
+                            ? $nestedProperty->detach()
+                            : clone $nestedProperty;
+
                         $mergedPropertySchema->addProperty(
-                        // don't validate fields in merged properties. All fields were validated before
-                        // corresponding to the defined constraints of the composition property.
-                            (clone $nestedProperty)->filterValidators(static fn(): bool => false),
+                            $mergedProperty->filterValidators(static fn(): bool => false),
                         );
                     }
                 },
