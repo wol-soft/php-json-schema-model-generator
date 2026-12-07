@@ -519,7 +519,7 @@ class PropertyFactory
         // same property in several composition branches) is reused as it is: transferring the
         // ref's properties into it again would merge every property with itself.
         $mergedSchema = $hasObjectStructuralSiblings
-            ? $schemaProcessor->getProcessedObjectRefSiblingMergedSchema($propertySchema)
+            ? $schemaProcessor->getProcessedObjectRefSiblingMergedSchema($schema, $propertySchema)
             : null;
         $mergedSchemaIsReused = $mergedSchema !== null;
 
