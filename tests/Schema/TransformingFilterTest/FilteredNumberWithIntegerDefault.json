@@ -1,0 +1,10 @@
+{
+  "type": "object",
+  "properties": {
+    "rounded": {
+      "type": "number",
+      "filter": "roundToInt",
+      "default": 5
+    }
+  }
+}
