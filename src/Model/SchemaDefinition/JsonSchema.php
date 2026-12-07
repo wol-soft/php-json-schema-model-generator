@@ -83,6 +83,13 @@ class JsonSchema
     private bool $objectAssertedByContext = false;
 
     /**
+     * Whether the schema was reached through a `$ref`: a definition which can never be valid is rejected wherever it is
+     * referenced, so it is reported with its own pointer instead of the property referencing it. A value below the
+     * schema isn't reached through the reference itself, navigate() resets the marker.
+     */
+    private bool $referenced = false;
+
+    /**
      * The nearest enclosing $id, normalized to always start with '#' (matching
      * SchemaDefinitionDictionary's dictionary key format). Defaults to the document root ('#')
      * and is updated by navigate() whenever it descends into a node carrying its own $id. Used to
@@ -232,6 +239,19 @@ class JsonSchema
         return $jsonSchema;
     }
 
+    public function isReferenced(): bool
+    {
+        return $this->referenced;
+    }
+
+    public function withReferenced(): JsonSchema
+    {
+        $jsonSchema = clone $this;
+        $jsonSchema->referenced = true;
+
+        return $jsonSchema;
+    }
+
     /**
      * Whether every value this schema is applied to is known to be an object: the schema declares the object type
      * itself (a list holding only "object" is the same declaration), or an enclosing schema asserts it.
@@ -352,6 +372,7 @@ class JsonSchema
 
         $jsonSchema = clone $this;
         $jsonSchema->objectAssertedByContext = false;
+        $jsonSchema->referenced = false;
 
         foreach ($pathSegments as $pathSegment) {
             $jsonSchema->pointer .= "/$pathSegment";

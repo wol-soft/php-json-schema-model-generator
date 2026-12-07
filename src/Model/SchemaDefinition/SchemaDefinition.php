@@ -66,7 +66,7 @@ class SchemaDefinition
         bool $isArrayItem = false,
         bool $objectAsserted = false,
     ): PropertyInterface {
-        $jsonSchema = $this->source->navigate($path)->withObjectAssertedByContext($objectAsserted);
+        $jsonSchema = $this->source->navigate($path)->withObjectAssertedByContext($objectAsserted)->withReferenced();
 
         // if the properties point to the same definition and share identical metadata the generated property can be
         // recycled. Otherwise, a new property must be generated as diverging metadata lead to different validators.
