@@ -458,6 +458,97 @@ class IdenticalNestedSchemaTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A reference resolves against the file it is written in, so the same text in another file can point to another
+     * schema. Two nested objects whose references point to different schemas are different classes although their
+     * text is identical: a shared class resolved every reference against the file of the first object, rejected the
+     * valid values of the second one and imported the root class of the first file into the second. Every kind of
+     * reference is covered: a JSON pointer, an $id, the document root, a relative file path and the references in the
+     * branches of a merged class. References which point to the same schema keep sharing one class, also if they are
+     * written as different relative paths.
+     */
+    public function testNestedSchemasWhoseReferencesPointToDifferentSchemasAreDifferentClasses(): void
+    {
+        $this->generateDirectory(
+            'ReferencesToDifferentSchemas',
+            (new GeneratorConfiguration())->setNamespacePrefix('ReferencesToDifferentSchemas')->setCollectErrors(false),
+        );
+
+        $namespacePrefix = $this->lastGeneratedNamespacePrefix;
+        $animal = new ("\\{$namespacePrefix}\\Animal\\Catalog")([
+            'entry' => ['item' => ['race' => 'cat']],
+            'parent' => ['root' => []],
+            'shared' => ['unit' => ['code' => 'A1']],
+            'choice' => ['item' => ['race' => 'cat']],
+        ]);
+        $vehicle = new ("\\{$namespacePrefix}\\Vehicle\\Catalog")([
+            'entry' => ['item' => ['wheels' => 4]],
+            'tagged' => ['label' => ['brand' => 'ACME']],
+            'parent' => ['root' => []],
+            'part' => ['detail' => ['seats' => 2]],
+            'shared' => ['unit' => ['code' => 'V1']],
+            'choice' => ['item' => ['wheels' => 6]],
+            'described' => ['name' => 'Bus'],
+        ]);
+
+        // A JSON pointer
+        $this->assertSame("{$namespacePrefix}\\Vehicle\\Catalog_Entry", $vehicle->getEntry()::class);
+        $this->assertSame(4, $vehicle->getEntry()->getItem()->getWheels());
+        // An $id
+        $this->assertSame('ACME', $vehicle->getTagged()->getLabel()->getBrand());
+        // The document root
+        $this->assertSame("{$namespacePrefix}\\Animal\\Catalog", $animal->getParent()->getRoot()::class);
+        $this->assertSame("{$namespacePrefix}\\Vehicle\\Catalog", $vehicle->getParent()->getRoot()::class);
+        // A relative file path
+        $this->assertSame("{$namespacePrefix}\\Vehicle\\Detail", $vehicle->getPart()->getDetail()::class);
+        $this->assertSame(2, $vehicle->getPart()->getDetail()->getSeats());
+        // The merged class of a composition
+        $this->assertNotSame($animal->getChoice()::class, $vehicle->getChoice()::class);
+        $this->assertSame(6, $vehicle->getChoice()->getItem()->getWheels());
+
+        // The same file through the same and through another relative path
+        $fleet = new ("\\{$namespacePrefix}\\Fleet")(['shared' => ['unit' => ['code' => 'F1']]]);
+        $this->assertSame($animal->getShared()::class, $vehicle->getShared()::class);
+        $this->assertSame($animal->getShared()::class, $fleet->getShared()::class);
+        $this->assertSame("{$namespacePrefix}\\Shared", $fleet->getShared()->getUnit()::class);
+
+        // A reference which can't be resolved but is never followed (an unused definition) doesn't fail the
+        // generation: the schema it is written in is compared by the text of the reference.
+        $this->assertSame('Bus', $vehicle->getDescribed()->getName());
+    }
+
+    /**
+     * The merged class of a $ref with object keywords beside it follows the same rule: it is shared by identical
+     * merges whose references point to the same schema, whichever file they are written in, and separated otherwise.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testMergedClassesOfReferencesWithSiblingsAreSharedIfTheReferencesPointToTheSameSchema(): void
+    {
+        $this->generateDirectory(
+            'ReferenceSiblingsToDifferentSchemas',
+            (new GeneratorConfiguration())
+                ->setNamespacePrefix('ReferenceSiblingsToDifferentSchemas')
+                ->setCollectErrors(false),
+        );
+
+        $namespacePrefix = $this->lastGeneratedNamespacePrefix;
+        $animal = new ("\\{$namespacePrefix}\\Animal\\Catalog")([
+            'owner' => ['race' => 'cat', 'nickname' => 'Tom'],
+            'keeper' => ['code' => 'A1', 'nickname' => 'Ann'],
+        ]);
+        $vehicle = new ("\\{$namespacePrefix}\\Vehicle\\Catalog")([
+            'owner' => ['wheels' => 4, 'nickname' => 'Bus'],
+            'keeper' => ['code' => 'V1', 'nickname' => 'Bob'],
+        ]);
+
+        $this->assertNotSame($animal->getOwner()::class, $vehicle->getOwner()::class);
+        $this->assertSame(4, $vehicle->getOwner()->getWheels());
+        $this->assertSame('Bus', $vehicle->getOwner()->getNickname());
+
+        $this->assertSame($animal->getKeeper()::class, $vehicle->getKeeper()::class);
+        $this->assertSame('V1', $vehicle->getKeeper()->getCode());
+    }
+
+    /**
      * @param array<string, string> $context Narrows the check to the redirect of one class. Needed where the compared
      *                                       schemas legitimately share identical inner classes, which are redirected
      *                                       to one class as intended.

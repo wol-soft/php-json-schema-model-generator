@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "seats": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "seats"
+  ]
+}

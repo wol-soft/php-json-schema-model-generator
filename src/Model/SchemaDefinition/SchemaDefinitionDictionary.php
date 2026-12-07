@@ -19,6 +19,9 @@ class SchemaDefinitionDictionary extends ArrayObject
     /** @var string[] maps raw ref string → canonical file path */
     private array $rawRefToCanonical = [];
 
+    /** @var JsonSchema[] the referenced files as the provider read them, keyed by the base $id and the reference */
+    private array $referencedFiles = [];
+
     public function __construct(private readonly JsonSchema $schema)
     {
         parent::__construct();
@@ -103,13 +106,7 @@ class SchemaDefinitionDictionary extends ArrayObject
         array &$path = [],
         string $baseId = '#',
     ): ?SchemaDefinition {
-        // An empty $ref is a URI-Reference with an empty path, which RFC 3986 §5.2.2 resolves
-        // against the current base URI to the base URI's own path. $baseId carries that base:
-        // the document root ('#') by default, or the nearest enclosing $id when the $ref is
-        // written inside a $id-scoped subschema (JsonSchema::getBaseId()).
-        if ($key === '') {
-            $key = $baseId;
-        }
+        $key = $this->applyBaseId($key, $baseId);
 
         if (str_starts_with($key, '#') && strpos($key, '/')) {
             $path = explode('/', $key);
@@ -118,12 +115,7 @@ class SchemaDefinitionDictionary extends ArrayObject
         }
 
         if (!isset($this[$key])) {
-            if (strstr((string) $key, '#', true)) {
-                [$jsonSchemaFile, $externalKey] = explode('#', (string) $key);
-            } else {
-                $jsonSchemaFile = $key;
-                $externalKey = '';
-            }
+            [$jsonSchemaFile, $externalKey] = $this->splitFileReference((string) $key);
 
             if (isset($this->rawRefToCanonical[$jsonSchemaFile])) {
                 $canonicalKey = $this->rawRefToCanonical[$jsonSchemaFile];
@@ -140,6 +132,91 @@ class SchemaDefinitionDictionary extends ArrayObject
         }
 
         return $this[$key] ?? null;
+    }
+
+    /**
+     * The location of the schema a reference points to: the file the target lives in and the fragment inside that
+     * file. Two references written in different files or below different $ids may point to different schemas although
+     * their text is identical, and two texts may point to the same schema; the location tells them apart (see
+     * SchemaProcessor::getDeduplicationKey()).
+     *
+     * Nothing is processed. A reference into this document is located by its fragment: the definitions and $ids of a
+     * document are looked up document-wide (getDefinition()), so one fragment points to one schema of the document,
+     * whichever node it is written in. Locating it through the registered definitions was rejected: they are registered
+     * while the schema which is compared is created, so a reference of a schema file itself couldn't be located yet. A
+     * reference to another file is located by the canonical path the provider reads the file from, which is the path
+     * getDefinition() resolves it against (several relative paths from different directories lead to one file).
+     *
+     * A file which can't be read leaves the reference located by its text in this document and below its base $id,
+     * which points to one schema as well. It is no error here: the reference may be never followed (an unused
+     * definition), and a followed one fails with the precise error of its resolution.
+     */
+    public function getReferenceLocation(string $reference, SchemaProcessor $schemaProcessor, string $baseId): string
+    {
+        $file = $schemaProcessor->getPortableFileLocation($this->schema->getFile());
+        $reference = $this->applyBaseId($reference, $baseId);
+
+        if (str_starts_with($reference, '#')) {
+            return $file . $reference;
+        }
+
+        [$jsonSchemaFile, $externalKey] = $this->splitFileReference($reference);
+
+        try {
+            $referencedFile = $this->readReferencedFile($jsonSchemaFile, $schemaProcessor, $baseId)->getFile();
+        } catch (SchemaException) {
+            return join("\n", [$file, $baseId, $reference]);
+        }
+
+        return $schemaProcessor->getPortableFileLocation($referencedFile) . "#$externalKey";
+    }
+
+    /**
+     * An empty $ref is a URI-Reference with an empty path, which RFC 3986 §5.2.2 resolves against the current base URI
+     * to the base URI's own path. $baseId carries that base: the document root ('#') by default, or the nearest
+     * enclosing $id when the $ref is written inside a $id-scoped subschema (JsonSchema::getBaseId()).
+     */
+    private function applyBaseId(string $reference, string $baseId): string
+    {
+        return $reference === '' ? $baseId : $reference;
+    }
+
+    /**
+     * @return string[] the file a reference to another document points to and the fragment inside that file
+     */
+    private function splitFileReference(string $reference): array
+    {
+        if (strstr($reference, '#', true)) {
+            [$jsonSchemaFile, $externalKey] = explode('#', $reference);
+
+            return [$jsonSchemaFile, $externalKey];
+        }
+
+        return [$reference, ''];
+    }
+
+    /**
+     * Read a referenced file once per base $id: locating a reference (getReferenceLocation()) and resolving it
+     * (parseExternalFile()) read the same file, which may be a network URL.
+     *
+     * @throws SchemaException
+     */
+    private function readReferencedFile(
+        string $jsonSchemaFile,
+        SchemaProcessor $schemaProcessor,
+        string $baseId,
+    ): JsonSchema {
+        // $baseId (the nearest enclosing $id, see JsonSchema::getBaseId()) rather than always
+        // this file's own top-level $id: a relative $ref written inside a $id-scoped subschema
+        // resolves against that scope's own $id, not the document's. Strip the '#' normalization
+        // prefix back off - getRef() only builds a network URL from it when it's itself a full
+        // URL, so a plain internal id (e.g. '#person') falls through to local-path resolution
+        // exactly as no $id at all would.
+        return $this->referencedFiles["$baseId\n$jsonSchemaFile"] ??= $schemaProcessor->getSchemaProvider()->getRef(
+            $this->schema->getFile(),
+            $baseId === '#' ? null : substr($baseId, 1),
+            $jsonSchemaFile,
+        );
     }
 
     /**
@@ -193,18 +270,7 @@ class SchemaDefinitionDictionary extends ArrayObject
         // Using $jsonSchema->getFile() as the key (not the raw $jsonSchemaFile argument) ensures
         // that relative refs from different directories pointing to the same file share one entry,
         // and that network URLs resolved via $id are handled correctly.
-        //
-        // $baseId (the nearest enclosing $id, see JsonSchema::getBaseId()) rather than always
-        // this file's own top-level $id: a relative $ref written inside a $id-scoped subschema
-        // resolves against that scope's own $id, not the document's. Strip the '#' normalization
-        // prefix back off - getRef() only builds a network URL from it when it's itself a full
-        // URL, so a plain internal id (e.g. '#person') falls through to local-path resolution
-        // exactly as no $id at all would.
-        $jsonSchema = $schemaProcessor->getSchemaProvider()->getRef(
-            $this->schema->getFile(),
-            $baseId === '#' ? null : substr($baseId, 1),
-            $jsonSchemaFile,
-        );
+        $jsonSchema = $this->readReferencedFile($jsonSchemaFile, $schemaProcessor, $baseId);
 
         $canonicalKey = $jsonSchema->getFile();
 

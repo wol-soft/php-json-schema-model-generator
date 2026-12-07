@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\SchemaDefinition;
 
+use Closure;
 use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Utils\ArrayHash;
@@ -14,9 +15,10 @@ class JsonSchema
 {
     /**
      * The top-level keywords of a schema node which make the class generated for it differ. Two nodes whose
-     * fields in this list are identical are mapped to one class (SchemaProcessor::generateModel() and
-     * createMergedProperty()), so a keyword missing here is a keyword the deduplication is free to ignore: the second
-     * of two nodes differing only in it silently receives the class of the first, losing or gaining the keyword.
+     * fields in this list are identical, and whose references point to the same schemas, are mapped to one class (see
+     * SchemaProcessor::getDeduplicationKey()), so a keyword missing here is a keyword the deduplication is free to
+     * ignore: the second of two nodes differing only in it silently receives the class of the first, losing or gaining
+     * the keyword.
      *
      * A keyword belongs here when a validator factory, a modifier or a post processor reads it from the node's own
      * JSON and thereby changes the code of the class. Every other keyword was checked by generating the nested class
@@ -281,14 +283,23 @@ class JsonSchema
     }
 
     /**
-     * create the signature from all fields which are directly relevant for the created object. Additional fields
-     * can be ignored as the resulting code will be identical
+     * The signature of all fields which change the generated class (see SCHEMA_SIGNATURE_RELEVANT_FIELDS). A reference
+     * enters the signature by the location of the schema it points to, which $locateReference determines from the
+     * reference and the base $id it is resolved against. Comparing the text of a reference was rejected: the same text
+     * points to another schema in another file, so the identical nested objects of two files were mapped to one class,
+     * which resolved every reference against the file of the first one.
+     *
+     * @param Closure(string, string): string $locateReference
      */
-    public function getSignature(): string
+    public function getSignature(Closure $locateReference): string
     {
         return ArrayHash::hash(
-            SchemaSignatureNormalizer::normalize($this->json),
-            self::SCHEMA_SIGNATURE_RELEVANT_FIELDS,
+            SchemaSignatureNormalizer::normalize(
+                array_intersect_key($this->json, array_flip(self::SCHEMA_SIGNATURE_RELEVANT_FIELDS)),
+                $locateReference,
+                $this->baseId,
+            ),
+            [],
             false,
         );
     }
