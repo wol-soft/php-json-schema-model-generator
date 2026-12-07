@@ -1,0 +1,22 @@
+{
+  "$defs": {
+    "base": {
+      "type": "object",
+      "properties": {
+        "rounded": {
+          "type": "number",
+          "filter": "roundToInt",
+          "default": 5
+        }
+      }
+    }
+  },
+  "$ref": "#/$defs/base",
+  "type": "object",
+  "properties": {
+    "rounded": {
+      "type": "number",
+      "default": 5
+    }
+  }
+}

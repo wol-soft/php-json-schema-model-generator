@@ -43,19 +43,38 @@ class PropertyProxy extends AbstractProperty
      * the composition, or merged with a branch declaration) must not change the definition. A plain clone would keep
      * delegating every change to the shared property.
      *
-     * Only a resolved proxy can be detached, an unresolved one is returned as a plain clone.
+     * Only a resolved proxy can be detached, an unresolved one is returned as a plain clone. A proxy referencing
+     * another proxy (a reference to a reference) is detached down to the property at the end of the chain: a plain
+     * clone of the inner proxy would keep delegating every change to the shared property as well.
      */
     public function detach(): static
     {
         $copy = clone $this;
 
         if ($this->isResolved()) {
+            $property = $this->getProperty();
+
             $copy->definitionsCollection = new ResolvedDefinitionsCollection(
-                [$this->key => clone $this->getProperty()],
+                [$this->key => $property instanceof self ? $property->detach() : clone $property],
             );
         }
 
         return $copy;
+    }
+
+    /**
+     * The property at the end of the proxy chain, which every proxy of the chain delegates to: two proxies sharing it
+     * share its validators. An unresolved proxy delegates to nothing yet and is returned itself.
+     */
+    public function getProxiedProperty(): PropertyInterface
+    {
+        if (!$this->definitionsCollection->offsetExists($this->key)) {
+            return $this;
+        }
+
+        $property = $this->getProperty();
+
+        return $property instanceof self ? $property->getProxiedProperty() : $property;
     }
 
     /**
@@ -295,9 +314,9 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->getProperty()->setDefaultValue($defaultValue, $raw);
+        $this->getProperty()->setDefaultValue($defaultValue);
 
         return $this;
     }
@@ -305,7 +324,7 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->getProperty()->getDefaultValue();
     }
