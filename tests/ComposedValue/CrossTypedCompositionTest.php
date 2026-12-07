@@ -286,6 +286,49 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * An untyped allOf declaration adds no type constraint, so a `{"type": "null"}` declaration next to it leaves the
+     * property untyped, whichever branch comes first, like a declaration of any other type next to an untyped one. The
+     * null branch still rejects every other value. Intersecting the null declaration with the untyped one was rejected:
+     * an untyped declaration has no type set to intersect with.
+     */
+    public function testAllOfUntypedAndNullDeclarationsAreAccepted(): void
+    {
+        $className = $this->generateClassFromFile(
+            'AgeAllOfUntypedAndNull.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $object = new $className(['age' => null, 'name' => null]);
+        $this->assertNull($object->getAge());
+        $this->assertNull($object->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['age' => 5],
+            AllOfException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Valid
+              - Composition element #2: Failed
+                * Invalid type for 'age': requires 'null', got 'integer'
+            ERROR,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['name' => 'text'],
+            AllOfException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Failed
+                * Invalid type for 'name': requires 'null', got 'string'
+              - Composition element #2: Valid
+            ERROR,
+        );
+    }
+
     // --- implicit null: required in one branch, optional in another ---
 
     public function testPropertyRequiredInOneBranchIsNullableWithImplicitNull(): void

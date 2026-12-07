@@ -189,7 +189,9 @@ Numbers listed in the schema are compared by their value: an ``enum``, ``const``
 ``integer`` property is accepted and compared as ``1`` (a provided ``1.0`` is still rejected at runtime, see
 `Number <../types/number.html>`__). Implicit null is
 applied like at runtime, so ``null`` in the enum, or as the ``default``, of an optional property is acceptable with
-implicit null enabled. Without implicit null, the ``"default": null`` of an optional property which rejects null is
+implicit null enabled, and for an optional array with
+`setDefaultArraysToEmptyArray <../gettingStarted.html#default-arrays-to-empty-arrays>`__ (the null is stored as the empty
+array without being validated). Without implicit null, the ``"default": null`` of an optional property which rejects null is
 reported with a warning only (``Null default of optional property 'example' in file ... violates 'type' 'string': it is
 ignored, the property is null whenever it is not provided``): the generated class doesn't assign a null default, so it
 behaves like the schema without it. The null default of a required property fails the generation like any other

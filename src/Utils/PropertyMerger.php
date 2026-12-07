@@ -116,8 +116,11 @@ class PropertyMerger
         // allOf: a null-type declaration constrains the other one like any other type, so it takes the
         // intersection below. Widening the other declaration to nullable (the anyOf semantics of the two
         // methods) was rejected: a `$ref` to a string with a `{"type": "null"}` sibling accepted every
-        // string, which the null sibling rejects.
+        // string, which the null sibling rejects. An untyped existing declaration has no type set to intersect
+        // with: it keeps the property untyped (mergeNullableBranch()), like a declaration of any other type
+        // next to it, while the null declaration still rejects every other value through its own branch.
         $nullTypeInAllOf = $isAllOf
+            && $existing->getType(true) !== null
             && (self::isNullType($existing->getType(true)) || self::isNullType($incoming->getType(true)));
 
         if (

@@ -253,7 +253,7 @@ By default optional properties which contain an `array <complexTypes/array.html>
 
     This setting affects only optional properties.
 
-The empty array stands for a value which isn't provided. Consequently it is neither validated nor filtered: an optional array with a `minItems` of 2 holds an empty array if no value (or null, also via the setter) is provided, while an explicitly provided empty array is still rejected. If the array has a `filter <nonStandardExtensions/filter.html>`__ which transforms the array, the property holds the empty array instead of the output of the filter for a value which isn't provided. A `default` defined in the schema replaces the empty array for a value which isn't provided and is processed like a provided value.
+The empty array stands for a value which isn't provided. Consequently it is neither validated nor filtered: an optional array with a `minItems` of 2 holds an empty array if no value (or null, also via the setter) is provided, while an explicitly provided empty array is still rejected. As null is never validated, a ``null`` in the ``enum`` or as the ``const`` of such an array is accepted, and the getter stays typed ``array``. If the array has a `filter <nonStandardExtensions/filter.html>`__ which transforms the array, the property holds the empty array instead of the output of the filter for a value which isn't provided. A `default` defined in the schema replaces the empty array for a value which isn't provided and is processed like a provided value.
 
 .. code-block:: php
 

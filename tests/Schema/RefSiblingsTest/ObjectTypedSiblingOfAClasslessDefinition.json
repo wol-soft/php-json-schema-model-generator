@@ -1,0 +1,19 @@
+{
+  "definitions": {
+    "anything": true,
+    "bare": {
+      "minLength": 1
+    }
+  },
+  "type": "object",
+  "properties": {
+    "anything": {
+      "$ref": "#/definitions/anything",
+      "type": "object"
+    },
+    "bare": {
+      "$ref": "#/definitions/bare",
+      "type": "object"
+    }
+  }
+}

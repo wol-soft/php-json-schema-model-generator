@@ -153,8 +153,9 @@ class EnumPostProcessor extends PostProcessor
 
         // Resolved before the enum is rendered, so a default without a case fails the generation before the enum file
         // is written.
-        $enumValueOfDefault = DefaultValue::assignedTo($property) !== null
-            ? [$this->getEnumValueOfDefault($property, $json, $values)]
+        $assignedDefault = DefaultValue::assignedTo($property);
+        $enumValueOfDefault = $assignedDefault !== null
+            ? [$this->getEnumValueOfDefault($property, $assignedDefault, $json, $values)]
             : [];
 
         $enumSignature = ArrayHash::hash($json, ['enum', 'enum-map', 'title', '$id', 'type']);
@@ -490,11 +491,19 @@ class EnumPostProcessor extends PostProcessor
      * case of an equal number of another PHP type. An identical value is preferred, as an enum may hold e.g. both 2
      * and 2.0.
      *
+     * The default is the one the property holds, not the `default` of its schema: a matching pattern property may apply
+     * a default to a property whose schema declares none. Reading the schema of the property was rejected for that
+     * reason: such a default was reported as violating the enum.
+     *
      * @throws SchemaException if the default is no value of the enum
      */
-    private function getEnumValueOfDefault(PropertyInterface $property, array $json, array $values): mixed
-    {
-        $default = $json['default'];
+    private function getEnumValueOfDefault(
+        PropertyInterface $property,
+        DefaultValue $assignedDefault,
+        array $json,
+        array $values,
+    ): mixed {
+        $default = $assignedDefault->getDeclaredValue();
 
         foreach ($values as $value) {
             if (JsonValue::equals($value, $default)) {

@@ -44,6 +44,18 @@
         "oneFloat": 1.0,
         "two": 2
       }
+    },
+    "stringWithPatternPropertyDefault": {
+      "type": "string",
+      "enum": [
+        "first",
+        "second"
+      ]
+    }
+  },
+  "patternProperties": {
+    "^stringWithPatternPropertyDefault$": {
+      "default": "second"
     }
   }
 }

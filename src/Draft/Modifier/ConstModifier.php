@@ -9,6 +9,7 @@ use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\ConstValidator;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\TypeConverter;
@@ -34,9 +35,15 @@ class ConstModifier implements ModifierInterface
         NumericLiteral::registerNormalization($property, [$json['const']]);
         [$comparedConst] = NumericLiteral::comparedLiterals($property, [$json['const']]);
 
-        $property->setType(
-            new PropertyType(TypeConverter::gettypeToInternal(gettype($comparedConst))),
-        );
+        // An array defaulting to the empty array holds an array whatever its const is: the generated class stores the
+        // empty array for null and for a not provided value, and every other value has passed the array type check.
+        // Typing it by the const was rejected: the getter of `{"type": "array", "const": null}` was typed null and
+        // failed on the empty array it returned.
+        if (!DefaultArrayToEmptyArrayDecorator::isAppliedTo($property)) {
+            $property->setType(
+                new PropertyType(TypeConverter::gettypeToInternal(gettype($comparedConst))),
+            );
+        }
 
         $property->addValidator(
             (new ConstValidator(

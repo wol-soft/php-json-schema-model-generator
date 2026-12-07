@@ -303,6 +303,9 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
      *   the generation crashed.
      * - An enum listing an int and a float of the same value (equalNumbers) keeps both as cases and is reported with a
      *   warning, as JSON Schema counts them as one value.
+     * - A default applied by a matching pattern property is mapped to its case like a default of the property itself
+     *   (stringWithPatternPropertyDefault). Looking the default up in the schema of the property was rejected: the
+     *   property declares none, so the default was reported as violating the enum.
      */
     public function testEnumNumbersAndDefaultsAreMappedToTheCasesByTheirValue(): void
     {
@@ -338,6 +341,11 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
             'second',
             (new $className(['stringWithNullDefault' => 'second']))->getStringWithNullDefault()->value,
         );
+
+        // stringWithPatternPropertyDefault
+        $this->assertSame('Second', $defaultObject->getStringWithPatternPropertyDefault()->name);
+        $patternPropertyObject = new $className(['stringWithPatternPropertyDefault' => 'first']);
+        $this->assertSame('First', $patternPropertyObject->getStringWithPatternPropertyDefault()->name);
 
         // equalNumbers: a provided 1.0 is normalized to the int 1 of the enum and is the case backed by the int
         $this->assertSame('One', (new $className(['equalNumbers' => 1]))->getEqualNumbers()->name);

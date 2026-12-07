@@ -15,6 +15,14 @@
       "minItems": 2,
       "maxItems": 3,
       "default": [1, 2]
+    },
+    "nullConst": {
+      "type": "array",
+      "const": null
+    },
+    "nullEnum": {
+      "type": "array",
+      "enum": [null, [1]]
     }
   }
 }

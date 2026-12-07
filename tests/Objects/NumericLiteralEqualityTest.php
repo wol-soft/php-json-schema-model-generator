@@ -108,6 +108,7 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'untypedMixedEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
             'multiTypeEnum' => [[1, 1.0], [1.0, 1.0], ['a', 'a']],
             'untypedBeyondFloatPrecisionEnum' => [[9007199254740993, 9007199254740993]],
+            'untypedIntMaxConst' => [[PHP_INT_MAX, PHP_INT_MAX]],
             // number narrowed to int by the allOf (by an allOf branch of the object: see NumberNarrowedByMergeTest)
             'narrowedEnum' => [[1, 1]],
         ];
@@ -151,6 +152,12 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 9007199254740992.0,
                 "Value for 'untypedBeyondFloatPrecisionEnum' must be one of [9007199254740993,\"a\"], got"
                     . ' 9007199254740992.0',
+            ],
+            // The float 2^63 compares loosely equal to PHP_INT_MAX, but is beyond the int range: it is rejected without
+            // being cast to int, which isn't representable (a warning from PHP 8.5 on).
+            'untypedIntMaxConst' => [
+                9.2233720368547758E18,
+                "Value for 'untypedIntMaxConst' must be 9223372036854775807, got 9.223372036854776e+18",
             ],
             'numberConstInt' => [6, "Value for 'numberConstInt' must be 5, got 6.0"],
             'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6.0"],

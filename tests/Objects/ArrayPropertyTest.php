@@ -10,11 +10,14 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
+use PHPModelGenerator\Exception\Generic\EnumException;
+use PHPModelGenerator\Exception\Generic\InvalidConstException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
@@ -114,28 +117,56 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
      * - A stated default replaces the empty array for a missing value and is validated like any provided value, while a
      *   provided null still becomes the empty array the generator assigns, which isn't validated
      *   (itemAmountWithDefault).
+     * - As a null is never validated, a null const or enum value is accepted at generation time with and without
+     *   implicit null (nullConst, nullEnum). Evaluating null as the empty array it becomes was rejected: it reported a
+     *   null const as violating the const null, although the generated class accepts null. The getter of the null
+     *   const stays typed `array`, as it returns the empty array; typing it by the const was rejected, the getter typed
+     *   null failed on the empty array.
      */
     #[DataProvider('implicitNullDataProvider')]
     public function testStatedDefaultsAndItemAmountsWithDefaultArraysToEmptyArrayEnabled(bool $implicitNull): void
     {
+        $recordingLogger = new RecordingLogger();
+
         $className = $this->generateClassFromFile(
             'DefaultArraysToEmptyArrayDefaults.json',
             (new GeneratorConfiguration())
                 ->setCollectErrors(false)
                 ->setImmutable(false)
-                ->setDefaultArraysToEmptyArray(true),
+                ->setDefaultArraysToEmptyArray(true)
+                ->setLogger($recordingLogger),
             false,
             $implicitNull,
+        );
+
+        $this->assertSame(
+            [],
+            array_filter(
+                $recordingLogger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning',
+            ),
         );
 
         $notProvided = new $className();
         $this->assertSame([], $notProvided->getNullDefault());
         $this->assertSame([], $notProvided->getItemAmount());
         $this->assertSame([1, 2], $notProvided->getItemAmountWithDefault());
+        $this->assertSame([], $notProvided->getNullConst());
+        $this->assertSame([], $notProvided->getNullEnum());
 
-        $providedNull = new $className(['itemAmount' => null, 'itemAmountWithDefault' => null]);
+        $providedNull = new $className([
+            'itemAmount' => null,
+            'itemAmountWithDefault' => null,
+            'nullConst' => null,
+            'nullEnum' => null,
+        ]);
         $this->assertSame([], $providedNull->getItemAmount());
         $this->assertSame([], $providedNull->getItemAmountWithDefault());
+        $this->assertSame([], $providedNull->getNullConst());
+        $this->assertSame([], $providedNull->getNullEnum());
+
+        $this->assertSame([1], (new $className(['nullEnum' => [1]]))->getNullEnum());
+        $this->assertSame(['array'], $this->getReturnTypeNames($className, 'getNullConst'));
 
         $object = new $className(['itemAmount' => [1, 2], 'itemAmountWithDefault' => [1, 2, 3]]);
         $this->assertSame([1, 2], $object->getItemAmount());
@@ -155,6 +186,38 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             ['itemAmount' => []],
             MinItemsException::class,
             "Array 'itemAmount' must not contain less than 2 items",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nullConst' => []],
+            InvalidConstException::class,
+            "Value for 'nullConst' must be null, got []",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nullEnum' => [2]],
+            EnumException::class,
+            "Value for 'nullEnum' must be one of [null,[1]], got [2]",
+        );
+    }
+
+    /**
+     * Known gap: a multi-type property holding an array converts a provided null to the empty array like a single-type
+     * array, but unlike the single-type array it still validates the empty array, so its null const rejects the
+     * converted null at runtime. The generation-time check reports exactly that. Pinned until the multi-type property
+     * skips the validation of the converted null like the single-type array does.
+     */
+    public function testMultiTypeArrayWithNullConstRejectsTheNullConvertedToTheEmptyArray(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'property' in file .*\\.json can never be valid: its const null violates 'const' null"
+                . ' at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile(
+            'MultiTypeNullConstDefaultArraysToEmptyArray.json',
+            (new GeneratorConfiguration())->setDefaultArraysToEmptyArray(true),
         );
     }
 

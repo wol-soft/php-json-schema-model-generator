@@ -20,6 +20,7 @@ use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 use PHPModelGenerator\Utils\TypeNameFormatter;
 use Throwable;
@@ -55,6 +56,13 @@ class PropertyValueEvaluator
             && (!array_is_list($value) || $value === [])
         ) {
             return ValueEvaluation::undecided();
+        }
+
+        // The generated class stores a null of an array defaulting to the empty array as the empty array without
+        // validating it (RenderHelper::getEmptyArrayFallbackCondition()), so null is accepted. Evaluating null as the
+        // empty array the decorator turns it into was rejected: it reported a const null as violating the const null.
+        if ($value === null && DefaultArrayToEmptyArrayDecorator::isAppliedTo($property)) {
+            return ValueEvaluation::valid();
         }
 
         $decoratedValue = $property->resolveDecorator('$value', true);

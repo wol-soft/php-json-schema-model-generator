@@ -6,7 +6,11 @@ namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Attributes\JsonSchema as JsonSchemaAttribute;
 use PHPModelGenerator\Exception\ErrorRegistryException;
+use PHPModelGenerator\Exception\Generic\EnumException;
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Number\MinimumException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\String\MinLengthException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -741,22 +745,114 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     // -------------------------------------------------------------------------
 
     /**
-     * Draft 2019-09+: when a $ref definition carries no 'type' keyword and the property also
-     * has scalar sibling keywords (minLength), the effective type cannot be determined from the
-     * ref. The scalar merge path transfers the ref's own validators (none, since an untyped ref
-     * does not produce type-specific validators) and returns without applying the sibling's
-     * type-specific constraints. Generation must succeed without error.
+     * Draft 2019-09+: a definition without a 'type' keyword adds no type, so the keywords next to
+     * the $ref build the property like a schema without the reference, and the constraints of the
+     * definition apply on top:
+     * - a type-less sibling keyword (minLength) applies to the strings only, like the minLength of
+     *   an untyped schema (name);
+     * - a sibling type is enforced with its keywords (count, label), also a list of types
+     *   (nullableLabel);
+     * - the default of the definition is applied to the declared type (amount), and the numbers of
+     *   its enum are compared in the declared type (number).
+     * Transferring only the validators of the definition was rejected: every sibling keyword was
+     * dropped, so the property accepted "abc" for a sibling 'type' 'integer'.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testUntypedRefWithScalarSiblingGeneratesSuccessfully(): void
+    public function testUntypedRefAppliesTheKeywordsNextToTheReference(): void
     {
         $className = $this->generateClassFromFile(
             'UntypedRefWithScalarSibling.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        $object = new $className(['name' => 'hello']);
-        $this->assertSame('hello', $object->getName());
+        $defaultObject = new $className([]);
+        $this->assertSame('abc', $defaultObject->getLabel());
+        $this->assertSame(5, $defaultObject->getAmount());
+
+        // name: the minLength of the sibling and the one of the definition apply to strings only
+        $this->assertSame('hello', (new $className(['name' => 'hello']))->getName());
+        $this->assertSame(5, (new $className(['name' => 5]))->getName());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['name' => 'ab'],
+            MinLengthException::class,
+            "Value for 'name' must not be shorter than 3",
+        );
+
+        // count: the sibling type and its minimum are enforced
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getCount'));
+        $this->assertSame(5, (new $className(['count' => 5]))->getCount());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['count' => 'abc'],
+            InvalidTypeException::class,
+            "Invalid type for 'count': requires 'int', got 'string'",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['count' => 1],
+            MinimumException::class,
+            "Value for 'count' must not be smaller than 2",
+        );
+
+        // label: the sibling type, the minLength of the definition applies to the string
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getLabel'));
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['label' => ''],
+            MinLengthException::class,
+            "Value for 'label' must not be shorter than 1",
+        );
+
+        // nullableLabel: a list of types next to the reference
+        $this->assertNull((new $className(['nullableLabel' => null]))->getNullableLabel());
+        $this->assertSame('a', (new $className(['nullableLabel' => 'a']))->getNullableLabel());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nullableLabel' => 5],
+            InvalidTypeException::class,
+            "Invalid type for 'nullableLabel': requires ['string', 'null'], got 'integer'",
+        );
+
+        // amount: the default of the definition, typed by the sibling
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getAmount'));
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['amount' => 'abc'],
+            InvalidTypeException::class,
+            "Invalid type for 'amount': requires 'int', got 'string'",
+        );
+
+        // number: the enum of the definition compares the float the number property holds; the message matches the one
+        // of a number with the enum, including the implicit null
+        $this->assertSame(1.0, (new $className(['number' => 1]))->getNumber());
+        $this->assertSame(2.5, (new $className(['number' => 2.5]))->getNumber());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['number' => 3],
+            EnumException::class,
+            "Value for 'number' must be one of [1,2.5,null], got 3.0",
+        );
+    }
+
+    /**
+     * Known gap, Draft 2019-09+: a sibling 'object' next to a reference to a definition which
+     * generates no class (`true`, or a definition without object keywords) is not enforced, as there
+     * is no nested class to wire the object type to, so the property accepts a string. Enforcing it
+     * needs a nested class for the sibling, which would also change the root composition branches
+     * referencing such a definition (they carry the asserted object type as well). Pinned until the
+     * object type is enforced there.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testObjectTypedSiblingOfADefinitionWithoutClassIsNotEnforced(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectTypedSiblingOfAClasslessDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame('abc', (new $className(['anything' => 'abc']))->getAnything());
+        $this->assertSame('abc', (new $className(['bare' => 'abc']))->getBare());
     }
 
     // -------------------------------------------------------------------------
