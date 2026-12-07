@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "nullProperty": {
+      "type": "string",
+      "const": null
+    }
+  }
+}

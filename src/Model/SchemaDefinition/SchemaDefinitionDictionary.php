@@ -16,7 +16,14 @@ class SchemaDefinitionDictionary extends ArrayObject
     /** @var Schema[] keyed by canonical file path */
     private array $parsedExternalFileSchemas = [];
 
-    /** @var string[] maps raw ref string → canonical file path */
+    /**
+     * Maps the base a reference is resolved against (the nearest enclosing $id, see JsonSchema::getBaseId()) and the
+     * raw file part of the reference to the canonical file path. A relative reference names a different file in every
+     * scope with another $id, so keying by the raw reference alone was rejected: the scope resolved first decided the
+     * file for every scope of the document.
+     *
+     * @var array<string, array<string, string>>
+     */
     private array $rawRefToCanonical = [];
 
     /** @var JsonSchema[] the referenced files as the provider read them, keyed by the base $id and the reference */
@@ -117,8 +124,8 @@ class SchemaDefinitionDictionary extends ArrayObject
         if (!isset($this[$key])) {
             [$jsonSchemaFile, $externalKey] = $this->splitFileReference((string) $key);
 
-            if (isset($this->rawRefToCanonical[$jsonSchemaFile])) {
-                $canonicalKey = $this->rawRefToCanonical[$jsonSchemaFile];
+            if (isset($this->rawRefToCanonical[$baseId][$jsonSchemaFile])) {
+                $canonicalKey = $this->rawRefToCanonical[$baseId][$jsonSchemaFile];
                 return $this->parsedExternalFileSchemas[$canonicalKey]->getSchemaDictionary()->getDefinition(
                     "#$externalKey",
                     $schemaProcessor,
@@ -234,18 +241,31 @@ class SchemaDefinitionDictionary extends ArrayObject
         SchemaProcessor $schemaProcessor,
         string $baseId = '#',
     ): array | bool | null {
+        $target = $this->peekReferenceSchema($reference, $schemaProcessor, $baseId);
+
+        if ($target === null) {
+            return null;
+        }
+
+        return $target->isBooleanSchema() ? $target->getBooleanValue() : $target->getJson();
+    }
+
+    /**
+     * The same peek as peekReference(), returning the target as a JsonSchema: besides the JSON it carries the file
+     * and the base (the nearest enclosing $id) of the target, which a caller following a chain of references needs to
+     * resolve the next reference of the chain against.
+     */
+    public function peekReferenceSchema(
+        string $reference,
+        SchemaProcessor $schemaProcessor,
+        string $baseId = '#',
+    ): ?JsonSchema {
         $path = [];
 
         try {
-            $target = $this->getDefinition($reference, $schemaProcessor, $path, $baseId)
+            return $this->getDefinition($reference, $schemaProcessor, $path, $baseId)
                 ?->getSource()
                 ->navigate($path);
-
-            if ($target === null) {
-                return null;
-            }
-
-            return $target->isBooleanSchema() ? $target->getBooleanValue() : $target->getJson();
         } catch (Throwable) {
             // An unresolvable, malformed, or cyclic reference leaves the target genuinely
             // undetermined - it might turn out to be anything; returning null makes the caller
@@ -278,7 +298,7 @@ class SchemaDefinitionDictionary extends ArrayObject
             // The file was already processed (either as a top-level initial class, or by an
             // earlier $ref from another schema). Reuse the existing schema — no duplicate class.
             $this->parsedExternalFileSchemas[$canonicalKey] = $existingSchema;
-            $this->rawRefToCanonical[$jsonSchemaFile] = $canonicalKey;
+            $this->rawRefToCanonical[$baseId][$jsonSchemaFile] = $canonicalKey;
 
             return $existingSchema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
         }
@@ -328,7 +348,7 @@ class SchemaDefinitionDictionary extends ArrayObject
         }
 
         $this->parsedExternalFileSchemas[$canonicalKey] = $schema;
-        $this->rawRefToCanonical[$jsonSchemaFile] = $canonicalKey;
+        $this->rawRefToCanonical[$baseId][$jsonSchemaFile] = $canonicalKey;
 
         return $schema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
     }

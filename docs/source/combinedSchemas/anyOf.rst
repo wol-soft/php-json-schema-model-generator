@@ -70,7 +70,9 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Any
     - ``false`` branch — can never be satisfied; always-failing branches participate in the
       composition but never succeed. If all branches are ``false``, any provided value raises an
       ``AnyOfException`` at runtime, and the generator emits a warning at generation time.
-      Absent optional properties are still allowed. A ``false`` branch of a composition of the
+      Absent optional properties are still allowed. A ``false`` branch counts as a branch which can never be
+      satisfied: when every other branch can't be satisfied through its values or its type either, the schema is
+      rejected with a ``SchemaException``. A ``false`` branch of a composition of the
       object itself never matches, the object is always present.
 
 .. note::
@@ -78,7 +80,10 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Any
     A branch which declares no ``type`` inherits the ``type`` of its schema (a schema root always has
     ``"type": "object"`` applied to it). An ``enum`` or ``const`` of the branch which lists no value of the
     inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied. Another branch
-    can still match, so the generation proceeds and the generator emits a warning for the dead branch.
+    can still match, so the generation proceeds and the generator emits a warning for the dead branch. When every
+    branch is dead - through its values or its type - no value can be valid and the schema is rejected with a
+    ``SchemaException``.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. hint::
 
@@ -100,6 +105,14 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Any
     widens the property to a union type. See
     `Cross-typed compositions <crossTypedComposition.html>`__ for the full explanation including
     nullability rules and the ``allOf`` contrast.
+
+.. note::
+
+    The ``type`` declared on the property itself is not replaced by the branch types: the type of the
+    property is narrowed to the types of the ``anyOf`` branches which overlap the declared type. A
+    branch whose type does not overlap the declared type can never match and is reported with a
+    generation-time warning; if no branch overlaps, the schema is rejected with a ``SchemaException``.
+    See `Declared type and branch types <crossTypedComposition.html#declared-type-and-branch-types>`__.
 
 .. note::
 

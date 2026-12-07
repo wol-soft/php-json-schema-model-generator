@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -100,7 +101,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Collect all pattern properties provided to the schema grouped by hashed pattern',
             ))
-                ->setDefaultValue(array_fill_keys($patternHashes, []))
+                ->setDefaultValue(DefaultValue::fromValue(array_fill_keys($patternHashes, [])))
                 ->setInternal(true),
         );
     }
@@ -127,7 +128,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Maps all pattern properties which are also defined properties of the object to their attribute',
             ))
-                ->setDefaultValue($properties)
+                ->setDefaultValue(DefaultValue::fromValue($properties))
                 ->setInternal(true),
         );
     }
