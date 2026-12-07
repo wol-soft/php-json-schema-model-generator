@@ -2,17 +2,16 @@
   "type": "object",
   "properties": {
     "property": {
+      "type": [
+        "string",
+        "boolean"
+      ],
       "allOf": [
-        {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
+        true,
         {
           "type": [
             "integer",
-            "null"
+            "number"
           ]
         }
       ]
