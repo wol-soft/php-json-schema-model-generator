@@ -80,9 +80,9 @@ class SchemaProcessor
     /**
      * The target files of all classes created in this run. A class claims its file when it is created, not when it is
      * rendered, as the nested classes of a class are completed before the class itself. Each file maps to the schema
-     * the class was named after.
+     * the class was named after and whether the class is an initial class.
      *
-     * @var array<string, JsonSchema>
+     * @var array<string, array{schema: JsonSchema, initialClass: bool}>
      */
     private array $claimedClassFiles = [];
     /**
@@ -507,11 +507,16 @@ class SchemaProcessor
      * of its parent class, which the author did not choose, so the collision is not the author's choice either.
      * Naming a definition class after its own file rather than after the referencing class was rejected because it
      * renames existing classes. Only two schemas which declare the same identifier are rejected, see
-     * rejectDuplicateIdentifier(). The name of an initial class is never changed: it is the public name of a schema
-     * file. Making ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable,
-     * so a custom generator would keep producing the colliding names. Appending the hash to every name derived inside
-     * a composition branch or a schema dependency was rejected as well: it would rename every such class, including
-     * all which never collide.
+     * rejectDuplicateIdentifier(). Making ClassNameGenerator produce unique names was rejected: the generator is
+     * stateless and replaceable, so a custom generator would keep producing the colliding names. Appending the hash to
+     * every name derived inside a composition branch or a schema dependency was rejected as well: it would rename every
+     * such class, including all which never collide.
+     *
+     * The name of an initial class is never changed: it is the public name of a schema file. Two initial classes with
+     * the same name (e.g. two files of one directory with the same title) are rejected. Appending the hash to the
+     * initial class processed later was rejected: the public name of a file would depend on the order the provider
+     * yields the files in. An initial class whose name a nested class of another file claimed before still fails when
+     * the classes are rendered: the nested class is in use already and can't yield its name any more.
      *
      * @throws SchemaException
      */
@@ -522,17 +527,44 @@ class SchemaProcessor
         string $hash,
         bool $initialClass = false,
     ): string {
-        $claimingSchema = $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] ?? null;
+        $claim = $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] ?? null;
 
-        if (!$initialClass && $claimingSchema !== null) {
-            $this->rejectDuplicateIdentifier($claimingSchema, $namingSchema);
+        if ($claim !== null && !$initialClass) {
+            $this->rejectDuplicateIdentifier($claim['schema'], $namingSchema);
 
             $className .= $hash;
         }
 
-        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = $namingSchema;
+        if ($claim !== null && $initialClass && $claim['initialClass']) {
+            throw new SchemaException(
+                sprintf(
+                    "Class name '%s' of %s is already used by the class of %s: set a different 'title' on one of the"
+                        . ' schemas or configure a custom class name generator',
+                    $className,
+                    $this->describeInitialSchema($namingSchema),
+                    $this->describeInitialSchema($claim['schema']),
+                ),
+                $namingSchema,
+            );
+        }
+
+        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = [
+            'schema' => $namingSchema,
+            'initialClass' => $initialClass,
+        ];
 
         return $className;
+    }
+
+    /**
+     * A schema file usually holds one initial class, so the file names it. A provider may yield several schemas of
+     * one file (e.g. the schemas of an Open API spec), which the pointer tells apart.
+     */
+    private function describeInitialSchema(JsonSchema $jsonSchema): string
+    {
+        return $jsonSchema->getPointer() === ''
+            ? "file {$jsonSchema->getFile()}"
+            : "the schema at '{$jsonSchema->getPointer()}' in file {$jsonSchema->getFile()}";
     }
 
     /**
