@@ -264,4 +264,24 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(['email' => 'ab'], $object->getContact());
         $this->assertSame(['email' => 'ab'], $object->getBilling());
     }
+
+    /**
+     * Declarations which are written alike but reference different schemas (the same reference text resolved against
+     * different files) are different declarations: each dependency converts the value by its own definition, and
+     * with both triggers the value is an instance of the class merging both objects.
+     */
+    public function testDeclarationsWhoseReferencesPointToDifferentSchemasAreDifferentDeclarations(): void
+    {
+        $this->generateDirectory(
+            'ReferencesToDifferentDefinitions',
+            (new GeneratorConfiguration())->setNamespacePrefix('DependencyPropertyConversionReferences'),
+        );
+        $className = "\\{$this->lastGeneratedNamespacePrefix}\\Root";
+
+        $this->assertSame(4, (new $className(['pet' => 'cat', 'item' => ['legs' => 4]]))->getItem()->getLegs());
+        $this->assertSame(4, (new $className(['car' => 'van', 'item' => ['wheels' => 4]]))->getItem()->getWheels());
+
+        $item = (new $className(['pet' => 'cat', 'car' => 'van', 'item' => ['legs' => 4, 'wheels' => 4]]))->getItem();
+        $this->assertSame([4, 4], [$item->getLegs(), $item->getWheels()]);
+    }
 }

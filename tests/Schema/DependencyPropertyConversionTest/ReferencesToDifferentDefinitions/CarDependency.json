@@ -1,0 +1,21 @@
+{
+  "properties": {
+    "item": {
+      "$ref": "#/definitions/item"
+    }
+  },
+  "definitions": {
+    "item": {
+      "title": "Car",
+      "type": "object",
+      "properties": {
+        "wheels": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wheels"
+      ]
+    }
+  }
+}
