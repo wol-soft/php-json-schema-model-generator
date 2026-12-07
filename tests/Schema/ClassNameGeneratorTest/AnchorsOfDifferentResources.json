@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "oneOf": [
+    {
+      "$id": "PrivateOwnership",
+      "properties": {
+        "owner": {
+          "$anchor": "Owner",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    {
+      "$id": "CompanyOwnership",
+      "properties": {
+        "owner": {
+          "$anchor": "Owner",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "definitions": {
+    "item": {
+      "type": "object",
+      "properties": {
+        "wheels": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wheels"
+      ]
+    }
+  }
+}

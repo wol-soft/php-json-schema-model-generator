@@ -6,7 +6,6 @@ namespace PHPModelGenerator\Tests\Basic;
 
 use Exception;
 use JsonSerializable;
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Interfaces\JSONModelInterface;
 use PHPModelGenerator\Interfaces\SerializationInterface;
@@ -513,11 +512,32 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
         $this->generateClassFromFile('JSONSchemaWithInvalidPropertyTypeDefinition.json');
     }
 
-    public function testDuplicateIdThrowsAnException(): void
+    /**
+     * Two schemas of one file which declare the same $id, or the same $anchor within one $id scope, identify the same
+     * URI, which JSON Schema treats as an error. Their class names collide as well, but the schema is rejected rather
+     * than disambiguated like other colliding names: which of the schemas a reference to the identifier means is
+     * undefined.
+     */
+    #[DataProvider('duplicateIdentifierDataProvider')]
+    public function testDuplicateIdentifierThrowsAnException(string $file, string $keyword): void
     {
-        $this->expectException(FileSystemException::class);
-        $this->expectExceptionMessageMatches('/File (.*) already exists. Make sure object IDs are unique./');
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            sprintf(
+                "/^Duplicate '%s' value 'Person' in file .+\.json: declared by the schemas at '\/properties\/property'"
+                    . " and '\/properties\/property2' at line 13, column 18$/",
+                preg_quote($keyword, '/'),
+            ),
+        );
 
-        $this->generateClassFromFile('DuplicateId.json', null, true);
+        $this->generateClassFromFile($file, null, true);
+    }
+
+    public static function duplicateIdentifierDataProvider(): array
+    {
+        return [
+            '$id' => ['DuplicateId.json', '$id'],
+            '$anchor' => ['DuplicateAnchor.json', '$anchor'],
+        ];
     }
 }
