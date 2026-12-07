@@ -1,0 +1,218 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    },
+    "holder": {
+      "title": "Pet",
+      "type": "object",
+      "properties": {
+        "race": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "race"
+      ]
+    },
+    "a": {
+      "type": "integer"
+    },
+    "b": {
+      "type": "integer"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "person"
+        },
+        "owner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "label"
+            ]
+          }
+        },
+        "contact": {
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ]
+        },
+        "vehicle": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/car"
+            },
+            {
+              "$ref": "#/definitions/bike"
+            }
+          ]
+        },
+        "pet": {
+          "type": "object",
+          "properties": {
+            "wheels": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "wheels"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "company"
+        },
+        "owner": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "contact": {
+          "type": "object",
+          "properties": {
+            "email": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "email"
+          ]
+        },
+        "vehicle": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/car"
+            },
+            {
+              "$ref": "#/definitions/boat"
+            }
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ],
+  "dependencies": {
+    "a": {
+      "properties": {
+        "partner": {
+          "type": "object",
+          "properties": {
+            "nickname": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "nickname"
+          ]
+        }
+      }
+    },
+    "b": {
+      "properties": {
+        "partner": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "number"
+          ]
+        }
+      }
+    }
+  },
+  "definitions": {
+    "car": {
+      "type": "object",
+      "properties": {
+        "brand": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "brand"
+      ]
+    },
+    "bike": {
+      "type": "object",
+      "properties": {
+        "gears": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "gears"
+      ]
+    },
+    "boat": {
+      "type": "object",
+      "properties": {
+        "sails": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "sails"
+      ]
+    }
+  }
+}

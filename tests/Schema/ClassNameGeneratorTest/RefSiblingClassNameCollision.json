@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "type": "object",
+  "$defs": {
+    "base": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "person"
+        },
+        "owner": {
+          "$ref": "#/$defs/base",
+          "properties": {
+            "age": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "age"
+          ]
+        },
+        "partner": {
+          "$ref": "#/$defs/base",
+          "properties": {
+            "since": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "company"
+        },
+        "owner": {
+          "$ref": "#/$defs/base",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "partner": {
+          "$ref": "#/$defs/base",
+          "properties": {
+            "since": {
+              "type": "integer"
+            }
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ]
+}
