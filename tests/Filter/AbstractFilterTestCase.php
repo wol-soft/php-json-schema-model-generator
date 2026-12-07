@@ -135,6 +135,18 @@ abstract class AbstractFilterTestCase extends AbstractPHPModelGeneratorTestCase
         return (float) $value;
     }
 
+    /** Rounds a number to an int. Used by the tests of a filtered number merged with another declaration. */
+    public static function roundFloatToInt(float $value): int
+    {
+        return (int) round($value);
+    }
+
+    /** Turns an int back into a number. Serializer of roundFloatToInt(). */
+    public static function serializeIntToFloat(int $value): float
+    {
+        return (float) $value;
+    }
+
     /** Casts a float to string. Used by composition-static tests for float-return-type filter coverage. */
     public static function serializeFloatToString(float $value): string
     {

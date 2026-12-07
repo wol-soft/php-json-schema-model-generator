@@ -15,6 +15,7 @@ use PHPModelGenerator\Attributes\WriteOnlyProperty;
 use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Draft\Modifier\ModifierInterface;
 use PHPModelGenerator\Draft\Modifier\ObjectType\ObjectModifier;
+use PHPModelGenerator\Draft\Modifier\TypeCheckModifier;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
 use PHPModelGenerator\Draft\Producer\PropertyProducerInterface;
 use PHPModelGenerator\Exception\Generic\DeniedPropertyException;
@@ -26,12 +27,12 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\Draft\Modifier\TypeCheckModifier;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
@@ -41,9 +42,11 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
 use PHPModelGenerator\Utils\TypeIntersection;
+use PHPModelGenerator\Utils\TypeNameFormatter;
 
 class PropertyFactory
 {
@@ -663,9 +666,14 @@ class PropertyFactory
         $producedType = $refProperty->getType(true);
 
         if ($producedType === null) {
-            // Truly untyped ref property: transfer validators directly; skip type-conversion
-            // decorators for the same reason as the typed path.
-            $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
+            $this->applyScalarSiblingMergeOfUntypedReference(
+                $targetProperty,
+                $refProperty,
+                $siblingSchema,
+                $schemaProcessor,
+                $schema,
+                $propertyName,
+            );
 
             return;
         }
@@ -741,6 +749,64 @@ class PropertyFactory
         // the narrowed effective type. Transferring them would corrupt the value before the
         // effective-type TypeCheck can inspect it.
         $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: true);
+
+        // The transferred enum / const validators compare the numbers of the referenced definition in the type it
+        // held (e.g. the float of a number), which the effective type may have narrowed (to int).
+        NumericLiteral::rebuildLiteralValidators($targetProperty);
+    }
+
+    /**
+     * The scalar sibling merge for a referenced definition without a type: the definition adds no
+     * type, so the keywords next to the reference build the property like a schema without the
+     * reference (a type, a list of types, or no type with self-gating keywords), and the constraints
+     * of the definition apply on top. Transferring only the validators of the definition was
+     * rejected: every sibling keyword was dropped, so `{"$ref": ..., "type": "integer"}` accepted
+     * "abc". Intersecting with the type of the definition, like the typed path does, has nothing to
+     * intersect with.
+     *
+     * @throws SchemaException
+     */
+    private function applyScalarSiblingMergeOfUntypedReference(
+        PropertyInterface $targetProperty,
+        PropertyInterface $refProperty,
+        JsonSchema $siblingSchema,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        string $propertyName,
+    ): void {
+        $siblingType = $siblingSchema->getJson()['type'] ?? 'any';
+
+        if (is_array($siblingType)) {
+            $this->populateMultiTypeProperty(
+                $schemaProcessor,
+                $schema,
+                $targetProperty,
+                $propertyName,
+                $siblingSchema,
+                $siblingType,
+            );
+        } elseif ($siblingType === 'any' || $siblingType === 'object') {
+            // A sibling 'object' gets here only for a definition which generates no class although an object is
+            // asserted for it (e.g. a reference to `true`), so there is no nested class to wire the object type to
+            // (see createObjectProperty()); its other keywords still apply.
+            $this->populateUntypedProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema, $propertyName);
+        } else {
+            $this->checkType($siblingType, $schema);
+            $targetProperty->setType(new PropertyType(TypeConverter::jsonSchemaToPHP($siblingType)));
+            $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema);
+        }
+
+        // Reconciles the default of the definition with the one of the siblings, like in the typed path. The
+        // validators of the definition need no rebuild for the type of the siblings: built without a type, they gate
+        // themselves on the type of the value, so they are transferred as they are.
+        (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge($targetProperty, $refProperty, true);
+
+        // Decorators are not transferred, for the same reason as in the typed path.
+        $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
+
+        // The transferred enum / const validators compare the numbers of the definition in no type, the siblings may
+        // have typed them (a number holds floats).
+        NumericLiteral::rebuildLiteralValidators($targetProperty);
     }
 
     /**
@@ -771,12 +837,12 @@ class PropertyFactory
 
         if (empty(TypeIntersection::compute([$siblingPhpTypeName], $producedPhpTypeNames))) {
             throw new SchemaException(sprintf(
-                "Property '%s' in file %s: \$ref resolves to type '%s' but sibling 'type' "
-                    . "declares '%s'; the types are incompatible",
+                "Property '%s' in file %s: \$ref resolves to type %s but sibling 'type' "
+                    . 'declares %s; the types are incompatible',
                 $propertyName,
                 $siblingSchema->getFile(),
-                implode(' | ', $producedPhpTypeNames),
-                $siblingJson['type'],
+                TypeNameFormatter::fromPhpTypes($producedPhpTypeNames),
+                TypeNameFormatter::fromJsonTypes($siblingJson['type']),
             ));
         }
     }
@@ -792,6 +858,11 @@ class PropertyFactory
      * Decorators are deliberately excluded here: type-conversion decorators on the ref
      * property (e.g. IntToFloatCastDecorator on a number $ref) target the produced type and
      * must not be applied after the type has been narrowed to a different effective type.
+     *
+     * The validators are bound to $targetProperty, like a PropertyProxy binds the validators of
+     * the definition to itself. Transferring them as they are was rejected: the property of a
+     * definition is shared by every reference to it, so a violation named the first property
+     * referencing the definition instead of the validated one.
      */
     private function transferProducedValidators(
         PropertyInterface $targetProperty,
@@ -806,7 +877,7 @@ class PropertyFactory
             }
 
             $targetProperty->addValidator(
-                $validator,
+                $validator->withProperty($targetProperty),
                 $validatorWrapper->getPriority(),
                 $validatorWrapper->getSourceKey(),
             );
@@ -827,6 +898,7 @@ class PropertyFactory
         bool $required,
         bool $isArrayItem = false,
         bool $guarded = false,
+        bool $applyUniversalModifiers = true,
     ): PropertyInterface {
         $json     = $propertySchema->getJson();
         $property = $this->buildProperty(
@@ -876,7 +948,9 @@ class PropertyFactory
         }
 
         // Universal modifiers (filter, enum, default, const) run on the outer property.
-        $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
+        if ($applyUniversalModifiers) {
+            $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
+        }
 
         return $property;
     }
@@ -960,8 +1034,7 @@ class PropertyFactory
         bool $required,
         bool $isArrayItem = false,
     ): PropertyInterface {
-        $builtDraft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($propertySchema);
-        $property   = $this->buildProperty(
+        $property = $this->buildProperty(
             $schemaProcessor,
             $propertyName,
             null,
@@ -969,6 +1042,26 @@ class PropertyFactory
             $required,
             $isArrayItem,
         );
+
+        $this->populateUntypedProperty($schemaProcessor, $schema, $property, $propertySchema, $propertyName);
+
+        return $property;
+    }
+
+    /**
+     * Wire the keywords of an untyped schema onto $property, a property built without a type (see
+     * createUntypedProperty()).
+     *
+     * @throws SchemaException
+     */
+    private function populateUntypedProperty(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        JsonSchema $propertySchema,
+        string $propertyName,
+    ): void {
+        $builtDraft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($propertySchema);
 
         // Object applicators first so the instantiation decorator is registered before any filter
         // decorators the universal modifiers add — mirrors the createObjectProperty ordering.
@@ -981,8 +1074,6 @@ class PropertyFactory
 
         // Scalar/array applicators (self-guarding on keyword presence, self-gating on runtime type).
         $this->applyUntypedScalarModifiers($schemaProcessor, $schema, $property, $propertySchema, $builtDraft);
-
-        return $property;
     }
 
     /**
@@ -1226,7 +1317,6 @@ class PropertyFactory
         bool $required,
         bool $isArrayItem = false,
     ): PropertyInterface {
-        $json     = $propertySchema->getJson();
         $property = $this->buildProperty(
             $schemaProcessor,
             $propertyName,
@@ -1236,6 +1326,30 @@ class PropertyFactory
             $isArrayItem,
         );
 
+        $this->populateMultiTypeProperty($schemaProcessor, $schema, $property, $propertyName, $propertySchema, $types);
+
+        return $property;
+    }
+
+    /**
+     * Wire the variants of a list of types onto $property, a property built without a type (see
+     * createMultiTypeProperty()).
+     *
+     * @param string[] $types
+     *
+     * @throws SchemaException
+     */
+    private function populateMultiTypeProperty(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        string $propertyName,
+        JsonSchema $propertySchema,
+        array $types,
+    ): void {
+        $json             = $propertySchema->getJson();
+        $required         = $property->isRequired();
+        $isArrayItem      = $property->isArrayItem();
         $collectedTypes   = [];
         $typeHints        = [];
         $resolvedSubCount = 0;
@@ -1258,13 +1372,18 @@ class PropertyFactory
             || isset($json['allOf'])
             || isset($json['if']);
 
+        $holdsIntOrFloat = in_array('integer', $types, true) && in_array('number', $types, true);
+
         foreach ($types as $type) {
             $this->checkType($type, $schema);
 
             $subJson['type'] = $type;
             $subSchema       = $propertySchema->withJson($subJson);
 
-            // For type=object, delegate to the same object path (processSchema + wireObjectProperty).
+            // For type=object, delegate to the same object path (processSchema + wireObjectProperty). The universal
+            // modifiers run once on the multi-type property (finalizeMultiTypeProperty()), like for the other
+            // variants: applying them to the object variant too was rejected, its validators are taken over by the
+            // multi-type property, so an enum or const violation was reported twice.
             $subProperty = $type === 'object'
                 ? $this->createObjectProperty(
                     $schemaProcessor,
@@ -1273,6 +1392,7 @@ class PropertyFactory
                     $subSchema,
                     $required,
                     $isArrayItem,
+                    applyUniversalModifiers: false,
                 )
                 : $this->createSubTypeProperty(
                     $schemaProcessor,
@@ -1293,6 +1413,7 @@ class PropertyFactory
                 $totalSubCount,
                 $type,
                 $hasSchemaLevelComposition,
+                $holdsIntOrFloat,
                 &$collectedTypes,
                 &$typeHints,
                 &$resolvedSubCount,
@@ -1322,6 +1443,17 @@ class PropertyFactory
                     );
                 }
 
+                if ($type === 'number' && $holdsIntOrFloat) {
+                    // Next to `integer` the property holds int | float, so an int stays an int, like a `number`
+                    // retyped to int | float by its compositions. Keeping the cast of the number variant was rejected:
+                    // it stored 1.0 for the input 1 behind an int | float type hint. The range keywords of both
+                    // variants are guarded by their type, so each applies to its own kind of number.
+                    $subProperty->filterDecorators(
+                        static fn(PropertyDecoratorInterface $decorator): bool =>
+                            !($decorator instanceof IntToFloatCastDecorator),
+                    );
+                }
+
                 if ($subProperty->getDecorators()) {
                     $property->addDecorator(new PropertyTransferDecorator($subProperty));
                 }
@@ -1343,8 +1475,6 @@ class PropertyFactory
                 );
             });
         }
-
-        return $property;
     }
 
     /**
@@ -1458,6 +1588,23 @@ class PropertyFactory
     }
 
     /**
+     * Run only the type-specific Draft modifiers of the type $propertySchema declares (not the
+     * 'any' entry), tagging the validators they add with their keyword like every other modifier
+     * run. Used to rebuild the type-dependent validators of a property whose type was narrowed
+     * after it had been processed.
+     *
+     * @throws SchemaException
+     */
+    public function applyTypeModifiers(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        JsonSchema $propertySchema,
+    ): void {
+        $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, typeOnly: true);
+    }
+
+    /**
      * Run Draft modifiers for the given property.
      *
      * By default all covered types (type-specific + 'any') run. Pass $anyOnly=true to run
@@ -1524,7 +1671,7 @@ class PropertyFactory
 
         if ($modifier instanceof AbstractValidatorFactory && ($modifierKey = $modifier->getKey()) !== null) {
             foreach (array_slice($property->getValidators(), $countBefore) as $validatorWrapper) {
-                $validatorWrapper->setSourceKey($modifierKey);
+                $validatorWrapper->setSource($modifierKey, $propertySchema);
             }
         }
     }

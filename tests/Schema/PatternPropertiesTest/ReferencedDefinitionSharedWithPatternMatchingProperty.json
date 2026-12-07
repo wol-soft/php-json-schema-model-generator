@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "definitions": {
+    "number": {
+      "type": "number",
+      "minimum": 1
+    },
+    "text": {
+      "type": "string"
+    }
+  },
+  "properties": {
+    "p_number": {
+      "$ref": "#/definitions/number"
+    },
+    "number": {
+      "$ref": "#/definitions/number"
+    },
+    "text": {
+      "$ref": "#/definitions/text"
+    },
+    "p_text": {
+      "$ref": "#/definitions/text"
+    }
+  },
+  "patternProperties": {
+    "^p_number": {
+      "type": "integer",
+      "default": 5
+    },
+    "^p_text": {
+      "filter": "trim",
+      "default": "pattern"
+    }
+  }
+}

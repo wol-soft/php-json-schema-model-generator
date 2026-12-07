@@ -144,12 +144,15 @@ interface PropertyInterface extends ResolvableInterface
     public function setInternal(bool $isPropertyInternal): PropertyInterface;
 
     /**
-     * @param bool $raw By default, the provided value will be added to the generated code via var_export. If the raw
-     * option is enabled the value provided in $defaultValue will not be changed.
+     * @param DefaultValue|null $defaultValue null removes the default (a null default is DefaultValue::fromValue(null))
      */
-    public function setDefaultValue(mixed $defaultValue, bool $raw = false): PropertyInterface;
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface;
 
-    public function getDefaultValue(): ?string;
+    /**
+     * The default of the property, null if it has none. A null default (see DefaultValue::isNull()) isn't assigned by
+     * the generated class, so a consumer asking whether the class assigns a default has to treat it like no default.
+     */
+    public function getDefaultValue(): ?DefaultValue;
 
     public function isRequired(): bool;
 
@@ -180,7 +183,7 @@ interface PropertyInterface extends ResolvableInterface
      * object-ness, while an asserting branch (an explicit `type: object` schema, or a
      * composition that asserts object-ness) carries both a nested schema and a non-null,
      * object-only type. Consumers that need the "definitively an object" guarantee - e.g.
-     * assertNoObjectScalarTypeConflict() in AbstractCompositionValidatorFactory - must check
+     * assertNoObjectScalarTypeConflict() in BranchTypeConflictChecker - must check
      * both signals together, not `getNestedSchema() !== null` alone.
      *
      * @return PropertyInterface

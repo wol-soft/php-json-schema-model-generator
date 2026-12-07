@@ -6,16 +6,17 @@ namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
+use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use PHPModelGenerator\Exception\ValidationException;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
 #[ApplicableDrafts]
 class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -390,7 +391,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
                     * Invalid type for 'property': requires 'object', got 'array'
                   - Composition element #2: Failed
                     * Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array property': requires 'string', got 'integer'
                 ERROR,
             ],
@@ -455,5 +456,90 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         );
 
         new $className(['property' => 'ab']);
+    }
+
+    /**
+     * A property declaring both `integer` and `number` accepts an int and a float and stores each as provided, like a
+     * `number` typed int | float by an integer and a number anyOf branch. Casting an int to float (as a plain
+     * `number` does) was rejected: the getter is typed int | float, and the same input was stored as 1.0 here but as 1
+     * for the equivalent composition. The range keywords of both types keep applying: minimum rejects the int 1 and
+     * the float 1.5.
+     */
+    public function testIntegerAndNumberTypesStoreTheProvidedNumericType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'IntegerOrNumberProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
+        );
+
+        $this->assertSame(3, (new $className(['value' => 3]))->getValue());
+        $this->assertSame(2.5, (new $className(['value' => 2.5]))->getValue());
+        $this->assertSame(3.0, (new $className(['value' => 3.0]))->getValue());
+        $this->assertSame(1, (new $className(['nullableValue' => 1]))->getNullableValue());
+        $this->assertNull((new $className(['nullableValue' => null]))->getNullableValue());
+        $this->assertSame(4, (new $className([]))->setValue(4)->getValue());
+
+        foreach ([1, 1.5] as $tooSmallValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['value' => $tooSmallValue],
+                ValidationException::class,
+                "Value for 'value' must not be smaller than 2",
+            );
+        }
+    }
+
+    /**
+     * The enum and const of a multi-type property with an object type are checked once. Applying the universal
+     * modifiers (enum, const, filter, default) to the object variant as well was rejected: the multi-type property
+     * applies them itself and took over the validators of the object variant, so every violation was reported twice.
+     *
+     * The value normalization of a numeric enum literal (objectOrNumberEnum, see NumericLiteralEqualityTest) is
+     * applied to the value the property holds, here the instance of the nested object built from an array input. The
+     * input is evaluated once: repeating it in every arm of the normalization was rejected, the nested object was built
+     * once per arm, and an invalid one was reported once per arm.
+     */
+    public function testEnumAndConstOfAMultiTypePropertyWithAnObjectTypeAreCheckedOnce(): void
+    {
+        $className = $this->generateClassFromFile(
+            'MultiTypeObjectPropertyWithLiterals.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $this->assertSame('x', (new $className(['enumProperty' => 'x', 'constProperty' => 'x']))->getEnumProperty());
+
+        try {
+            new $className(['enumProperty' => 'y', 'constProperty' => 'y']);
+            $this->fail('Expected an ErrorRegistryException');
+        } catch (ErrorRegistryException $exception) {
+            $this->assertSame(
+                <<<'MSG'
+                Value for 'enumProperty' must be one of ["x",{"name":"a"},null], got "y"
+                Value for 'constProperty' must be "x", got "y"
+                MSG,
+                $exception->getMessage(),
+            );
+        }
+
+        $this->assertSame(1, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
+
+        try {
+            new $className(['objectOrNumberEnum' => ['name' => 5]]);
+            $this->fail('Expected an ErrorRegistryException for the invalid nested object');
+        } catch (ErrorRegistryException $exception) {
+            // The enum is checked against the exception the failed instantiation leaves as the value, which is a
+            // separate defect of every nested object property with an enum: its message renders the exception.
+            $this->assertMatchesRegularExpression(
+                '/^' . preg_quote(
+                    <<<'MSG'
+                    Invalid nested object for property 'objectOrNumberEnum':
+                      - Invalid type for 'name': requires 'string', got 'integer'
+                    Value for 'objectOrNumberEnum' must be one of [1,{"name":"a"},null], got {"errors":
+                    MSG,
+                    '/',
+                ) . '.*}$/',
+                $exception->getMessage(),
+            );
+        }
     }
 }

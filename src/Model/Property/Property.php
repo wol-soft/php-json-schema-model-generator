@@ -13,7 +13,6 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
-use PHPModelGenerator\Utils\RenderHelper;
 
 class Property extends AbstractProperty
 {
@@ -33,8 +32,7 @@ class Property extends AbstractProperty
     protected $comment = null;
     /** @var array */
     protected $examples = [];
-    /** @var mixed */
-    protected $defaultValue;
+    protected ?DefaultValue $defaultValue = null;
 
     /** @var Validator[] */
     protected $validators = [];
@@ -356,11 +354,9 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->defaultValue = $defaultValue !== null && !$raw
-            ? RenderHelper::varExportArray($defaultValue)
-            : $defaultValue;
+        $this->defaultValue = $defaultValue;
 
         return $this;
     }
@@ -368,7 +364,7 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->defaultValue;
     }
