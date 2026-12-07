@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
+use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -179,7 +181,8 @@ class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
     /**
      * The class of a schema file is never renamed. Here the reference processes the file
      * Shop_Owner.json before the inline object of the property owner claims the same name, so the
-     * inline object yields.
+     * inline object yields. The file Branch/Shop_Owner.json gets the same class name in another
+     * namespace, which is no collision.
      */
     public function testInitialClassNameIsNotChangedByACollidingDerivedName(): void
     {
@@ -198,6 +201,50 @@ class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
             $shop->getOwner()::class,
         );
         $this->assertSame('Ann', $shop->getOwner()->getName());
+
+        $branchOwnerFqcn = 'InitialClassNameCollision\Branch\Shop_Owner';
+        $this->assertSame('B1', (new $branchOwnerFqcn(['branchCode' => 'B1']))->getBranchCode());
+    }
+
+    /**
+     * The class of a schema file is never renamed, as it is the public name of the file. Two schema files of one
+     * directory whose classes get the same name (here the same title) are therefore rejected.
+     */
+    public function testInitialClassesWithTheSameNameThrowAnException(): void
+    {
+        $schemaDirectory = dirname(__DIR__) . '/Schema/ClassNameGeneratorTest/InitialClassesWithTheSameName';
+
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessage(
+            "Class name 'Item' of file $schemaDirectory/B.json is already used by the class of file"
+                . " $schemaDirectory/A.json: set a different 'title' on one of the schemas or configure a custom class"
+                . ' name generator at line 1, column 1',
+        );
+
+        $this->generateDirectory(
+            'InitialClassesWithTheSameName',
+            (new GeneratorConfiguration())->setNamespacePrefix('InitialClassesWithTheSameName'),
+        );
+    }
+
+    /**
+     * Current behaviour, not the intended one: the class of a schema file is never renamed, and the nested class of
+     * another file which claimed the name before can't be renamed any more, so the generation fails when the classes
+     * are rendered. The provider processes Root.json before Root_Item.json, so the inline object of the property item
+     * claims the name Root_Item first. The generation should succeed, with the nested class getting the content hash
+     * appended like in testInitialClassNameIsNotChangedByACollidingDerivedName.
+     */
+    public function testInitialClassNameTakenByAnEarlierNestedClassFailsWhenRendered(): void
+    {
+        $this->expectException(FileSystemException::class);
+        $this->expectExceptionMessage(
+            'File ' . MODEL_TEMP_PATH . '/Root_Item.php already exists. Make sure object IDs are unique.',
+        );
+
+        $this->generateDirectory(
+            'InitialClassAfterNestedClass',
+            (new GeneratorConfiguration())->setNamespacePrefix('InitialClassAfterNestedClass'),
+        );
     }
 
     /**

@@ -143,6 +143,10 @@ If the given main object in a JSON-Schema file contains a `title`, the title wil
 Otherwise, if an `$id` is present, the basename of the ``$id`` is used. Otherwise, if an ``$anchor`` is
 present (Draft 2019-09 and later), its value is used. As a last fallback the name of the file will be used.
 
+The class is generated into the namespace of the directory of the file, so two files in different directories may
+result in classes with the same name. Two files in one directory whose classes get the same name (e.g. the same
+``title``) are rejected with a ``SchemaException``, see `Colliding class names`_.
+
 Naming of nested classes
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -253,7 +257,17 @@ a ``SchemaException``:
 
 The same ``$id`` in different files is no duplicate, as each file is a scope of its own.
 
-The name of the class of a schema file is never changed. A nested class which collides with it fails the generation with
+The name of the class of a schema file is never changed, as it is the public name of the file. Two schema files whose
+classes get the same name in one namespace fail the generation with a ``SchemaException``:
+
+.. code-block:: none
+
+    Class name 'Item' of file /schemas/Pet.json is already used by the class of file /schemas/Car.json: set a different 'title' on one of the schemas or configure a custom class name generator at line 1, column 1
+
+The schemas of an Open API spec share the spec file, so the message names them by their pointer
+(``the schema at '/components/schemas/Pet' in file /schemas/spec.json``).
+
+A nested class which collides with the class of a schema file fails the generation with
 ``File ... already exists. Make sure object IDs are unique.`` unless the class of the schema file was processed first.
 
 Property Name Normalization

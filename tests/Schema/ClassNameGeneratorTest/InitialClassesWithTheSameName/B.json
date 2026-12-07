@@ -1,0 +1,9 @@
+{
+  "title": "Item",
+  "type": "object",
+  "properties": {
+    "wheels": {
+      "type": "integer"
+    }
+  }
+}
