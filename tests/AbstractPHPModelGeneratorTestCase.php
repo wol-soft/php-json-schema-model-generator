@@ -13,6 +13,7 @@ use PHPModelGenerator\Logger\EchoLogger;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\SchemaProvider\OpenAPIv3Provider;
 use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
+use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Tests\CodeQuality\GeneratedCodeAuditor;
 use PHPModelGenerator\Utils\ClassNameGenerator;
 use PHPModelGenerator\Exception\ErrorRegistryException;
@@ -377,12 +378,19 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
     /**
      * Generate objects for all JSON-Schema files in the given directory
      *
+     * @param Closure(string): SchemaProviderInterface|null $createSchemaProvider Creates the provider for the path of
+     *                                                                             the directory instead of a
+     *                                                                             RecursiveDirectoryProvider
+     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
-    protected function generateDirectory(string $directory, GeneratorConfiguration $configuration): array
-    {
+    protected function generateDirectory(
+        string $directory,
+        GeneratorConfiguration $configuration,
+        ?Closure $createSchemaProvider = null,
+    ): array {
         $configuration = clone $configuration;
 
         $draft = DraftRunContext::getDraftForDataName(static::class, $this->name(), (string) $this->dataName());
@@ -404,8 +412,11 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
             ($this->modifyModelGenerator)($generator);
         }
 
+        $directoryPath = __DIR__ . '/Schema/' . $this->getStaticClassName() . '/' . $directory;
         $generatedClasses = $generator->generateModels(
-            new RecursiveDirectoryProvider(__DIR__ . '/Schema/' . $this->getStaticClassName() . '/' . $directory),
+            $createSchemaProvider !== null
+                ? $createSchemaProvider($directoryPath)
+                : new RecursiveDirectoryProvider($directoryPath),
             MODEL_TEMP_PATH,
         );
 
@@ -733,7 +744,7 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         }
 
         if ($type instanceof ReflectionUnionType) {
-            return array_map(fn(ReflectionNamedType $t): string => $t->getName(), $type->getTypes());
+            return array_map(fn(ReflectionNamedType $memberType): string => $memberType->getName(), $type->getTypes());
         }
 
         /** @var ReflectionNamedType $type */

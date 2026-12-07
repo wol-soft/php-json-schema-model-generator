@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "race": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "race"
+  ]
+}

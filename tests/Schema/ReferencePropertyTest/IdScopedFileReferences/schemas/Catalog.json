@@ -1,0 +1,19 @@
+{
+  "$id": "https://example.com/animal/catalog.json",
+  "title": "Catalog",
+  "type": "object",
+  "properties": {
+    "first": {
+      "$ref": "item.json"
+    },
+    "scoped": {
+      "$id": "https://example.com/vehicle/scoped.json",
+      "type": "object",
+      "properties": {
+        "second": {
+          "$ref": "item.json"
+        }
+      }
+    }
+  }
+}

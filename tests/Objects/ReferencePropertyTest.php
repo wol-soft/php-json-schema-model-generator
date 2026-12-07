@@ -14,7 +14,9 @@ use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\UrlMappingDirectoryProvider;
 use ReflectionClass;
 use ReflectionProperty;
 use stdClass;
@@ -846,6 +848,33 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('Hannes', $object->getPerson()->getColleague()->getName());
         $this->assertSame(42, $object->getPerson()->getColleague()->getAge());
+    }
+
+    /**
+     * A relative reference resolves against the $id it is written below, so two references written alike below
+     * different $ids of one file point to two different files. The referenced file was looked up by the text of the
+     * reference, which resolved the second reference to the file of the first one. The provider serves the URLs from
+     * the working copy, the files don't exist online.
+     */
+    public function testReferencesWrittenAlikeBelowDifferentIdsResolveAgainstTheirOwnId(): void
+    {
+        $this->generateDirectory(
+            'IdScopedFileReferences',
+            (new GeneratorConfiguration())->setNamespacePrefix('IdScopedFileReferences')->setCollectErrors(false),
+            static fn(string $directory): SchemaProviderInterface => new UrlMappingDirectoryProvider(
+                "$directory/schemas",
+                'https://example.com/',
+                "$directory/remote",
+            ),
+        );
+
+        $catalog = new ("\\{$this->lastGeneratedNamespacePrefix}\\Catalog")([
+            'first' => ['race' => 'cat'],
+            'scoped' => ['second' => ['wheels' => 4]],
+        ]);
+
+        $this->assertSame('cat', $catalog->getFirst()->getRace());
+        $this->assertSame(4, $catalog->getScoped()->getSecond()->getWheels());
     }
 
     public function testInvalidBaseReferenceThrowsAnException(): void
