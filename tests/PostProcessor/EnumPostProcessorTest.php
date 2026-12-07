@@ -581,6 +581,44 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('_2Value', $object->getProperty()->name);
     }
 
+    /**
+     * A default which is no value of the enum has no case to be rendered with. It is rejected by the generation-time
+     * value validation, and by the post processor itself with the value validation disabled, with the same message.
+     * Resolving the case after the enum is rendered was rejected: the failed generation left the enum file behind.
+     */
+    #[DataProvider('generationTimeValueValidationDataProvider')]
+    public function testDefaultValueWhichIsNoValueOfTheEnumThrowsAnException(bool $generationTimeValueValidation): void
+    {
+        $this->addPostProcessor();
+
+        try {
+            $this->generateClassFromFile(
+                'EnumPropertyDefaultValueNotInEnum.json',
+                (new GeneratorConfiguration())->setGenerationTimeValueValidation($generationTimeValueValidation),
+            );
+            $this->fail('The default which is no value of the enum was not rejected');
+        } catch (SchemaException $exception) {
+            $this->assertMatchesRegularExpression(
+                '/^' . preg_quote('Invalid default value "third_value" for property \'property\' in file ', '/')
+                    . '\S+\.json'
+                    . preg_quote(': it violates \'enum\' ["first_value","2_value"]', '/')
+                    . ' at line \d+, column \d+$/',
+                $exception->getMessage(),
+            );
+        }
+
+        // The default is resolved before the enum is rendered, so no enum file is left behind.
+        $this->assertGeneratedEnums(0);
+    }
+
+    public static function generationTimeValueValidationDataProvider(): array
+    {
+        return [
+            'value validation enabled' => [true],
+            'value validation disabled' => [false],
+        ];
+    }
+
     public function testNotProvidedRequiredEnumThrowsAnException(): void
     {
         $this->addPostProcessor();

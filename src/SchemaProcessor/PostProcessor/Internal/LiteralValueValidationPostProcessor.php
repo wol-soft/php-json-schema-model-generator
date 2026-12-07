@@ -105,7 +105,12 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      */
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
     {
-        if ($this->validatedSchemas->offsetExists($schema)) {
+        // Checked here instead of leaving the post processor out in the ModelGenerator constructor: the configuration
+        // may still be changed after the ModelGenerator is constructed.
+        if (
+            !$generatorConfiguration->isGenerationTimeValueValidationEnabled()
+            || $this->validatedSchemas->offsetExists($schema)
+        ) {
             return;
         }
 

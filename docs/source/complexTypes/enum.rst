@@ -203,7 +203,9 @@ invalid default.
 
 The validators of the property are executed during the generation, including the validators of custom
 `formats <../types/string.html>`__: a format validator is called with the values of the schema at generation time
-as well as with the input at runtime.
+as well as with the input at runtime. The check can be disabled with the
+`generation-time value validation <../gettingStarted.html#generation-time-value-validation>`__ option, then no
+validator code runs during the generation and the values are only rejected by the generated class at runtime.
 
 Only a value which is certain to be rejected is reported. A rule which can't be evaluated at generation time leaves the
 value unchecked: the rules applied after a `filter <../nonStandardExtensions/filter.html>`__ (the filter isn't executed

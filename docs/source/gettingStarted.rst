@@ -515,6 +515,22 @@ The following example would keep the *SCHEMA_NAME* and *JSON_SCHEMA* attributes 
         ->enableAttributes(PhpAttribute::SOURCE | PhpAttribute::JSON_SCHEMA)
         ->disableAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::SOURCE);
 
+Generation-time value validation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: php
+
+    setGenerationTimeValueValidation(bool $generationTimeValueValidation);
+
+By default the values a schema lists itself (``enum``, ``const`` and ``default``) are `validated at generation time <complexTypes/enum.html#values-checked-at-generation-time>`__: the validators the generated class runs for a property are executed with these values, so a value which can never be accepted is reported with a warning or fails the generation with a *SchemaException*. This executes the validator code during the generation, including custom `format <types/string.html>`__ validators, content validators and the validators of a custom draft.
+
+If these validators must not run during the generation (e.g. a custom format validator which depends on a service only available at runtime, or which has side effects), disable the validation. No validator code is executed during the generation then, and the values of the schema are not checked: a value which can never be accepted is only rejected by the generated class at runtime (an invalid ``default`` when the model is instantiated without the property). Conflicts which are detected without executing validator code, like a composition branch whose type conflicts with the declared type of the property, still fail the generation.
+
+.. code-block:: php
+
+    (new GeneratorConfiguration())
+        ->setGenerationTimeValueValidation(false);
+
 Logging the generation process
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

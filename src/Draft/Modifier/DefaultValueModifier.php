@@ -109,7 +109,8 @@ class DefaultValueModifier implements ModifierInterface
         }
 
         // A default of none of the declared types is kept as stated: the generated class rejects it like any other
-        // value, which LiteralValueValidationPostProcessor reports once every validator of the property is known.
+        // value, which LiteralValueValidationPostProcessor reports once every validator of the property is known
+        // (unless the generation-time value validation is disabled).
         // Rejecting it here was rejected: a check by the declared type alone missed every other validator (e.g. a
         // default shorter than the minLength) and duplicated the check of the type.
         $property->setDefaultValue(DefaultValue::fromValue($default));

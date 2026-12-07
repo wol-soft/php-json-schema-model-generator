@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
 use Exception;
-use LogicException;
 use PHPMicroTemplate\Render;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
@@ -98,7 +97,8 @@ class EnumPostProcessor extends PostProcessor
         // already; skip re-conversion but still recurse so deeper sub-schemas are reached.
         if (isset($json['enum']) && !$this->hasEnumFilterAlreadyApplied($property)) {
             // Filter incompatible values before validation so that e.g. a string-typed enum
-            // with a stray integer value is still valid (LiteralValueValidationPostProcessor reports the integer).
+            // with a stray integer value is still valid (LiteralValueValidationPostProcessor reports the integer,
+            // unless the generation-time value validation is disabled).
             $json = $this->convertIntegralFloatsOfIntegerEnum($json);
             $values = $this->filterValuesByDeclaredType($json);
 
@@ -151,6 +151,12 @@ class EnumPostProcessor extends PostProcessor
     ): void {
         $this->checkForExistingTransformingFilter($property);
 
+        // Resolved before the enum is rendered, so a default without a case fails the generation before the enum file
+        // is written.
+        $enumValueOfDefault = DefaultValue::assignedTo($property) !== null
+            ? [$this->getEnumValueOfDefault($property, $json, $values)]
+            : [];
+
         $enumSignature = ArrayHash::hash($json, ['enum', 'enum-map', 'title', '$id', 'type']);
         $enumName = $json['title']
             ?? basename($json['$id'] ?? $schema->getClassName() . ucfirst($property->getName()));
@@ -195,12 +201,8 @@ class EnumPostProcessor extends PostProcessor
         $schema->addUsedClass($fqcn);
         $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
 
-        if (DefaultValue::assignedTo($property) !== null) {
-            $caseName = $this->getCaseName(
-                $json['enum-map'] ?? null,
-                $this->getEnumValueOfDefault($values, $json['default']),
-                $property->getJsonSchema(),
-            );
+        foreach ($enumValueOfDefault as $enumValue) {
+            $caseName = $this->getCaseName($json['enum-map'] ?? null, $enumValue, $property->getJsonSchema());
             $property->setDefaultValue(DefaultValue::fromCode("$name::$caseName"));
         }
 
@@ -404,7 +406,8 @@ class EnumPostProcessor extends PostProcessor
         }
 
         // The values which can't have a declared type are left out of the enum. They are not reported here:
-        // LiteralValueValidationPostProcessor already reported every enum value the property can never accept.
+        // LiteralValueValidationPostProcessor already reported every enum value the property can never accept (with
+        // the generation-time value validation disabled they are left out silently, the generated class rejects them).
         $compatibleValues = array_values(array_filter(
             $values,
             static fn(mixed $value): bool => in_array(gettype($value), $allowedPhpTypes, true),
@@ -486,9 +489,13 @@ class EnumPostProcessor extends PostProcessor
      * the case after the default as written in the schema was rejected: the strict lookup in the enum map missed the
      * case of an equal number of another PHP type. An identical value is preferred, as an enum may hold e.g. both 2
      * and 2.0.
+     *
+     * @throws SchemaException if the default is no value of the enum
      */
-    private function getEnumValueOfDefault(array $values, mixed $default): mixed
+    private function getEnumValueOfDefault(PropertyInterface $property, array $json, array $values): mixed
     {
+        $default = $json['default'];
+
         foreach ($values as $value) {
             if (JsonValue::equals($value, $default)) {
                 return $value;
@@ -501,10 +508,19 @@ class EnumPostProcessor extends PostProcessor
             }
         }
 
-        // @codeCoverageIgnoreStart
-        // LiteralValueValidationPostProcessor rejects a default which isn't a value of the enum
-        throw new LogicException('The default ' . MessageFormatter::format($default) . ' is no value of the enum');
-        // @codeCoverageIgnoreEnd
+        // LiteralValueValidationPostProcessor rejects such a default with the same message already, unless the
+        // generation-time value validation is disabled. Treating it as unreachable was rejected for that reason: the
+        // default has no case to be rendered with.
+        throw new SchemaException(
+            sprintf(
+                "Invalid default value %s for property '%s' in file %s: it violates 'enum' %s",
+                MessageFormatter::format($default),
+                $property->getName(),
+                $property->getJsonSchema()->getFile(),
+                MessageFormatter::format($json['enum']),
+            ),
+            $property->getJsonSchema(),
+        );
     }
 
     private function getCaseName(?array $map, mixed $value, JsonSchema $jsonSchema): string

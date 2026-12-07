@@ -167,7 +167,8 @@ Post processors modify the `Schema` model after initial processing. They are spl
 - **Internal (always applied):** `ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor` (runs first: applies
   a matching pattern property to a declared property, so the property is final),
   `LiteralValueValidationPostProcessor` (validates `enum`/`const`/`default` values against their property with
-  `PropertyValueEvaluator`, which executes the property's own generated checks),
+  `PropertyValueEvaluator`, which executes the property's own generated checks; skipped when
+  `GeneratorConfiguration::setGenerationTimeValueValidation(false)` is set),
   `CompositionValidationPostProcessor`, `UnevaluatedPropertiesPostProcessor`, `AdditionalPropertiesPostProcessor`,
   `PatternPropertiesPostProcessor`, `CompositionRequiredPromotionPostProcessor`, `TransformingFilterOutputTypePostProcessor` (`SerializationPostProcessor`
   is added when serialization is enabled)

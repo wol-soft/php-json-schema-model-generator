@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
+use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\CountingFormatValidator;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
@@ -666,6 +668,103 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('text', $object->getObjectInAnyOf());
         $this->assertSame(5, $object->getDeadAnyOfInAnyOfBranch());
         $this->assertSame(7, $object->getDeadObjectAnyOfInAnyOfBranch());
+    }
+
+    /**
+     * The validators of the property run at generation time, so a custom format validator is called with the values of
+     * the schema and an enum value it rejects is reported. The validation is enabled by default.
+     */
+    public function testCustomFormatValidatorIsCalledWithTheValuesOfTheSchemaAtGenerationTime(): void
+    {
+        $this->assertTrue((new GeneratorConfiguration())->isGenerationTimeValueValidationEnabled());
+
+        CountingFormatValidator::reset();
+        $recordingLogger = new RecordingLogger();
+
+        $this->generateClassFromFile(
+            'CustomFormatEnum.json',
+            (new GeneratorConfiguration())
+                ->setLogger($recordingLogger)
+                ->addFormat('counted', new CountingFormatValidator()),
+        );
+
+        $this->assertEqualsCanonicalizing(['valid', 'invalid'], CountingFormatValidator::getValidatedValues());
+        $this->assertSame(
+            [['"invalid"', 'countedFormat', "'format' \"counted\""]],
+            $this->collectWarnings($recordingLogger, self::ENUM_VALUE_WARNING, ['value', 'property', 'violation']),
+        );
+    }
+
+    /**
+     * With the generation-time value validation disabled no validator code runs during the generation: values which can
+     * never be accepted are neither reported with a warning nor rejected with a SchemaException, and a custom format
+     * validator isn't called. The generated class still rejects the values at runtime.
+     */
+    public function testValuesAreNotValidatedWithTheGenerationTimeValueValidationDisabled(): void
+    {
+        CountingFormatValidator::reset();
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'ValuesNotValidatedAtGenerationTime.json',
+            (new GeneratorConfiguration())
+                ->setLogger($recordingLogger)
+                ->addFormat('counted', new CountingFormatValidator())
+                ->setGenerationTimeValueValidation(false),
+        );
+
+        $this->assertSame(
+            [],
+            array_filter(
+                $recordingLogger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning',
+            ),
+        );
+        $this->assertSame([], CountingFormatValidator::getValidatedValues());
+
+        $object = new $className(['defaultOfAnotherType' => 1, 'defaultTooShort' => 'abc']);
+        $this->assertSame(1, $object->getDefaultOfAnotherType());
+        $this->assertSame('abc', $object->getDefaultTooShort());
+        $this->assertSame([], CountingFormatValidator::getValidatedValues());
+
+        // Not provided, the invalid defaults are validated like provided values and rejected.
+        try {
+            new $className([]);
+            $this->fail('The invalid defaults were not rejected');
+        } catch (ErrorRegistryException $exception) {
+            $this->assertSame(
+                <<<'MSG'
+                Invalid type for 'defaultOfAnotherType': requires 'int', got 'string'
+                Value for 'defaultTooShort' must not be shorter than 3
+                MSG,
+                $exception->getMessage(),
+            );
+        }
+
+        $this->expectException(ErrorRegistryException::class);
+        $this->expectExceptionMessage("Value for 'countedFormat' must match the format 'counted'");
+
+        new $className(['defaultOfAnotherType' => 1, 'defaultTooShort' => 'abc', 'countedFormat' => 'invalid']);
+    }
+
+    /**
+     * Only the values of the schema are left unchecked: the type conflicts of a composition are detected from the
+     * declared types without running validator code, so they are rejected with the value validation disabled as well.
+     */
+    public function testDeclaredTypeConflictIsRejectedWithTheGenerationTimeValueValidationDisabled(): void
+    {
+        $this->expectSchemaException(
+            "Property 'property' is declared with type 'string' which conflicts with the type 'integer' of allOf branch"
+                . ' #1 (file {file}): allOf requires all constraints to hold simultaneously, making this schema'
+                . ' unsatisfiable',
+        );
+
+        $this->generateClassFromFileTemplate(
+            'PropertyTemplate.json',
+            ['{"type": "string", "allOf": [{"type": "integer"}]}'],
+            (new GeneratorConfiguration())->setGenerationTimeValueValidation(false),
+            escape: false,
+        );
     }
 
     /**
