@@ -110,6 +110,14 @@ For ``allOf`` compositions, all branches apply simultaneously. When multiple bra
 default for the same property, the defaults must agree; a generation-time ``SchemaException`` is
 thrown if they differ.
 
+**Compositions on a property**
+
+A composition on a property which combines several objects is represented by a
+`merged class <../combinedSchemas/mergedProperty.html>`__ holding the properties of every branch. The
+merged object receives the default of a branch only if the branch succeeds for the value: a value
+matching only another ``anyOf`` branch leaves the property at ``null``, while every ``allOf`` branch
+applies and contributes its defaults.
+
 **Conflict detection**
 
 The generator detects conflicting defaults at schema-processing time and throws a
