@@ -16,10 +16,13 @@ class SchemaDefinitionDictionary extends ArrayObject
     /** @var Schema[] keyed by canonical file path */
     private array $parsedExternalFileSchemas = [];
 
-    /** @var string[] maps raw ref string → canonical file path */
+    /**
+     * @var string[] maps a reference to a file → canonical file path, keyed by getFileReferenceKey(): the same
+     *               reference below another base $id may point to another file
+     */
     private array $rawRefToCanonical = [];
 
-    /** @var JsonSchema[] the referenced files as the provider read them, keyed by the base $id and the reference */
+    /** @var JsonSchema[] the referenced files as the provider read them, keyed by getFileReferenceKey() */
     private array $referencedFiles = [];
 
     public function __construct(private readonly JsonSchema $schema)
@@ -117,8 +120,10 @@ class SchemaDefinitionDictionary extends ArrayObject
         if (!isset($this[$key])) {
             [$jsonSchemaFile, $externalKey] = $this->splitFileReference((string) $key);
 
-            if (isset($this->rawRefToCanonical[$jsonSchemaFile])) {
-                $canonicalKey = $this->rawRefToCanonical[$jsonSchemaFile];
+            $fileReferenceKey = $this->getFileReferenceKey($jsonSchemaFile, $baseId);
+
+            if (isset($this->rawRefToCanonical[$fileReferenceKey])) {
+                $canonicalKey = $this->rawRefToCanonical[$fileReferenceKey];
                 return $this->parsedExternalFileSchemas[$canonicalKey]->getSchemaDictionary()->getDefinition(
                     "#$externalKey",
                     $schemaProcessor,
@@ -212,11 +217,23 @@ class SchemaDefinitionDictionary extends ArrayObject
         // prefix back off - getRef() only builds a network URL from it when it's itself a full
         // URL, so a plain internal id (e.g. '#person') falls through to local-path resolution
         // exactly as no $id at all would.
-        return $this->referencedFiles["$baseId\n$jsonSchemaFile"] ??= $schemaProcessor->getSchemaProvider()->getRef(
-            $this->schema->getFile(),
-            $baseId === '#' ? null : substr($baseId, 1),
-            $jsonSchemaFile,
-        );
+        return $this->referencedFiles[$this->getFileReferenceKey($jsonSchemaFile, $baseId)] ??= $schemaProcessor
+            ->getSchemaProvider()
+            ->getRef(
+                $this->schema->getFile(),
+                $baseId === '#' ? null : substr($baseId, 1),
+                $jsonSchemaFile,
+            );
+    }
+
+    /**
+     * A reference to a file is resolved against the base $id it is written below, so the same reference below another
+     * $id may point to another file. Caching the file by the reference alone was rejected: the second of two
+     * references written alike below different $ids was resolved to the file of the first one.
+     */
+    private function getFileReferenceKey(string $jsonSchemaFile, string $baseId): string
+    {
+        return "$baseId\n$jsonSchemaFile";
     }
 
     /**
@@ -278,7 +295,7 @@ class SchemaDefinitionDictionary extends ArrayObject
             // The file was already processed (either as a top-level initial class, or by an
             // earlier $ref from another schema). Reuse the existing schema — no duplicate class.
             $this->parsedExternalFileSchemas[$canonicalKey] = $existingSchema;
-            $this->rawRefToCanonical[$jsonSchemaFile] = $canonicalKey;
+            $this->rawRefToCanonical[$this->getFileReferenceKey($jsonSchemaFile, $baseId)] = $canonicalKey;
 
             return $existingSchema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
         }
@@ -328,7 +345,7 @@ class SchemaDefinitionDictionary extends ArrayObject
         }
 
         $this->parsedExternalFileSchemas[$canonicalKey] = $schema;
-        $this->rawRefToCanonical[$jsonSchemaFile] = $canonicalKey;
+        $this->rawRefToCanonical[$this->getFileReferenceKey($jsonSchemaFile, $baseId)] = $canonicalKey;
 
         return $schema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
     }
