@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "minimum": 2
+    },
+    "nullableValue": {
+      "type": [
+        "number",
+        "integer",
+        "null"
+      ]
+    }
+  }
+}

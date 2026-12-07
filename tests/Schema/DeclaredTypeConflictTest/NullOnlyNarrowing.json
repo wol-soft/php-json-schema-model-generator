@@ -1,0 +1,92 @@
+{
+  "type": "object",
+  "properties": {
+    "requiredAllOf": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "allOf": [
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "requiredAnyOf": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "requiredOneOf": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "oneOf": [
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "requiredUntypedAllOf": {
+      "allOf": [
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "optionalAllOf": {
+      "type": "string",
+      "allOf": [
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "optionalUntypedAllOf": {
+      "allOf": [
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "optionalDisjointNullableAllOf": {
+      "allOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      ]
+    },
+    "optionalUntypedAnyOf": {
+      "anyOf": [
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "requiredAllOf",
+    "requiredAnyOf",
+    "requiredOneOf",
+    "requiredUntypedAllOf"
+  ]
+}

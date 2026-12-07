@@ -2,9 +2,12 @@
   "type": "object",
   "properties": {
     "property": {
-      "anyOf": [
+      "enum": [
         {
-          "type": "null"
+          "a": 1
+        },
+        {
+          "b": 2
         }
       ]
     }

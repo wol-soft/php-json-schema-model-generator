@@ -8,6 +8,7 @@ use JsonSerializable;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Interfaces\SerializationInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -778,8 +779,12 @@ class SerializationPostProcessor extends PostProcessor
             static fn(PropertyInterface $property): string => $property->getName(),
             array_filter(
                 $schema->getProperties(),
+                // Every stated default is serialized, the null default as well: the schema states the value of a
+                // property which isn't provided. Skipping the null default like a missing one (it isn't assigned by
+                // the class, see DefaultValue::assignedTo()) was rejected: its property was left out of the output
+                // while the property of every other default is serialized.
                 static fn(PropertyInterface $property): bool =>
-                    !$property->isRequired() && !$property->getDefaultValue(),
+                    !$property->isRequired() && $property->getDefaultValue() === null,
             )
         );
 
@@ -790,7 +795,7 @@ class SerializationPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Values which might be skipped for serialization if not provided',
             ))
-                ->setDefaultValue($skipNotProvidedValues)
+                ->setDefaultValue(DefaultValue::fromValue($skipNotProvidedValues))
                 ->setInternal(true),
         );
     }
