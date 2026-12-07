@@ -377,6 +377,12 @@ The exception of a nested object (*NestedObjectException*) contains the exceptio
 object's properties (*getNestedException*). Their instance pointers continue the pointer of the
 nested object (e.g. ``/address/city``).
 
+The same applies to objects inside a collection (the items of an array or a tuple, the values of
+additional, pattern or unevaluated properties): the instance pointer of an error of such an object
+contains the position of the object (the index or the key) followed by the object's property, e.g.
+``/members/1/age`` for the *age* of the second item of the array *members*. An error of the item
+itself (e.g. an item of the wrong type) points to the position (``/members/1``).
+
 .. code-block:: php
 
     (new GeneratorConfiguration())

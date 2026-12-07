@@ -5,16 +5,27 @@
         {% if nestedProperty %}
             {{ viewHelper.validationError(nestedValidator) }}
         {% else %}
-            {% if generatorConfiguration.collectErrors() %}
-                {# A schema hook of the nested object may throw a single validation error instead of the registry #}
-                $nestedValidationErrors = $instantiationException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
-                    ? $instantiationException->getErrors()
-                    : [$instantiationException];
+            {#
+                Without a NestedObjectException the errors of the object reach a collection's exception (array or tuple
+                item, additional/pattern/unevaluated property) directly. Marked, the position the collection assigns
+                is inserted in front of their own segment (/members/1/age) instead of replacing it (/members/1).
+                Wrappers which assign no position (compositions, schema dependencies) ignore the mark. Wrapping the
+                errors in a NestedObjectException instead was rejected: it adds a level to the collection's message.
+            #}
+            {# A schema hook of the nested object may throw a single validation error instead of the registry #}
+            $nestedValidationErrors = $instantiationException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
+                ? $instantiationException->getErrors()
+                : [$instantiationException];
 
-                foreach ($nestedValidationErrors as $nestedValidationError) {
-                    $this->_errorRegistry->addError($nestedValidationError);
-                }
-            {% else %}
+            foreach ($nestedValidationErrors as $nestedValidationError) {
+                {% if generatorConfiguration.collectErrors() %}
+                    $this->_errorRegistry->addError($nestedValidationError->withinNestedObject());
+                {% else %}
+                    $nestedValidationError->withinNestedObject();
+                {% endif %}
+            }
+
+            {% if not generatorConfiguration.collectErrors() %}
                 throw $instantiationException;
             {% endif %}
         {% endif %}
