@@ -179,7 +179,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
         // caller) can never carry its own nested composed/conditional validator while also
         // lacking a nested schema: the class-root property is always forced to "type": "object"
         // (PropertyFactory::createBaseProperty()), so AbstractCompositionValidatorFactory::
-        // inheritPropertyType() injects that "object" type into every untyped branch, routing it
+        // BranchTypeInheritance injects that "object" type into every untyped branch, routing it
         // through PropertyFactory::createObjectProperty() into its own generated class - where a
         // branch with a nested schema is never given a composed validator of its own in the first
         // place (its composition is processed entirely inside that nested class instead). A branch

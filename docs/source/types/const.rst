@@ -22,6 +22,16 @@ Generated interface (the typehint is auto-detected from the given constant value
     public function setExample(int $example): static;
     public function getExample(): ?int;
 
+A number is compared by its value, like JSON Schema compares numbers: ``42.0`` matches the const ``42`` and is stored as
+the ``int`` the typehint requires (the raw model data keeps the provided ``42.0``). A const of a ``number`` property is
+compared as the float the property holds, so ``{"type": "number", "const": 42}`` accepts ``42`` and generates a
+``float`` typehint; a const of an ``integer`` property is compared as an int.
+
+A const which the other keywords of the property can never accept (``{"type": "string", "const": "ab", "minLength": 3}``,
+``{"type": "integer", "const": "a"}``) is rejected at generation time with a ``SchemaException``, e.g. ``Property 'example'
+in file ... can never be valid: its const "ab" violates 'minLength' 3``. See
+`values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
+
 Possible exceptions:
 
 * Value for 'example' must be 42, got 41

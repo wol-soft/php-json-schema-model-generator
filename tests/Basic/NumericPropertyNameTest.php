@@ -473,7 +473,7 @@ class NumericPropertyNameTest extends AbstractPHPModelGeneratorTestCase
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
             "/^Conflicting default values for property '10' from multiple patternProperties patterns in file .+:"
-                . " '1'='\\\\'first\\\\'', '0'='\\\\'second\\\\''\\. at line \\d+, column \\d+$/",
+                . " '1'=\"first\", '0'=\"second\" at line \\d+, column \\d+$/",
         );
 
         $this->generateClassFromFile('PatternDefaultConflict.json');

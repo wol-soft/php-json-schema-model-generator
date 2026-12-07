@@ -58,6 +58,7 @@ class GeneratorConfiguration
     protected $errorRegistryClass = ErrorRegistryException::class;
     /** @var bool */
     protected $serialization = false;
+    protected bool $generationTimeValueValidation = true;
     /** @var int */
     protected $enabledAttributes = PhpAttribute::JSON_POINTER
         | PhpAttribute::SCHEMA_NAME
@@ -314,6 +315,24 @@ class GeneratorConfiguration
     public function setSerialization(bool $serialization): self
     {
         $this->serialization = $serialization;
+
+        return $this;
+    }
+
+    public function isGenerationTimeValueValidationEnabled(): bool
+    {
+        return $this->generationTimeValueValidation;
+    }
+
+    /**
+     * Validates the values a schema lists itself (enum, const, default) at generation time by executing the generated
+     * validators of their property, custom format and content validators and the validators of custom drafts included.
+     * Disabled, no validator code runs during the generation and a value which can never be accepted is only rejected
+     * by the generated class at runtime.
+     */
+    public function setGenerationTimeValueValidation(bool $generationTimeValueValidation): self
+    {
+        $this->generationTimeValueValidation = $generationTimeValueValidation;
 
         return $this;
     }
