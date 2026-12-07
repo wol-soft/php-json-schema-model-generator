@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "definitions": {
+    "text": {
+      "type": "string"
+    }
+  },
+  "properties": {
+    "p_text": {
+      "$ref": "#/definitions/text"
+    },
+    "text": {
+      "$ref": "#/definitions/text"
+    }
+  },
+  "patternProperties": {
+    "^p_": {
+      "filter": "trim"
+    },
+    "^p_t": {
+      "filter": "trim"
+    }
+  }
+}

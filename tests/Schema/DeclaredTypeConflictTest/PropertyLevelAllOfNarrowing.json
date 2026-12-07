@@ -1,0 +1,228 @@
+{
+  "type": "object",
+  "definitions": {
+    "number": {
+      "type": "number",
+      "minimum": 1
+    },
+    "nullableNumber": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 1
+    },
+    "numberAlias": {
+      "$ref": "#/definitions/number"
+    },
+    "positiveNumber": {
+      "type": "number",
+      "minimum": 1
+    }
+  },
+  "properties": {
+    "narrowedToInteger": {
+      "type": "number",
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "keptInteger": {
+      "type": "integer",
+      "allOf": [
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "keptString": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "allOf": [
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "untypedBranch": {
+      "type": "string",
+      "allOf": [
+        {
+          "minLength": 2
+        },
+        true
+      ]
+    },
+    "requiredProperty": {
+      "type": "string",
+      "allOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ]
+    },
+    "optionalProperty": {
+      "type": "string",
+      "allOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      ]
+    },
+    "narrowedProperty": {
+      "type": "number",
+      "minimum": 10,
+      "maximum": 20,
+      "multipleOf": 2,
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "narrowedBranch": {
+      "type": "integer",
+      "allOf": [
+        {
+          "type": "number",
+          "minimum": 10,
+          "exclusiveMaximum": 20
+        }
+      ]
+    },
+    "nullableNumber": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 10,
+      "allOf": [
+        {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      ]
+    },
+    "numberOrString": {
+      "type": [
+        "number",
+        "string"
+      ],
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "fractionalMultipleOfProperty": {
+      "type": "number",
+      "multipleOf": 1.5,
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "fractionalMultipleOfBranch": {
+      "type": "integer",
+      "allOf": [
+        {
+          "type": "number",
+          "multipleOf": 1.5
+        }
+      ]
+    },
+    "multiTypeBranch": {
+      "type": "integer",
+      "allOf": [
+        {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 10
+        }
+      ]
+    },
+    "narrowedWithDefault": {
+      "type": "number",
+      "default": 5,
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "narrowed": {
+      "type": "integer",
+      "allOf": [
+        {
+          "$ref": "#/definitions/number"
+        }
+      ]
+    },
+    "narrowedMultiType": {
+      "type": "integer",
+      "allOf": [
+        {
+          "$ref": "#/definitions/nullableNumber"
+        }
+      ]
+    },
+    "plain": {
+      "$ref": "#/definitions/number"
+    },
+    "plainMultiType": {
+      "$ref": "#/definitions/nullableNumber"
+    },
+    "otherComposition": {
+      "type": "number",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/number"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "plainAlias": {
+      "$ref": "#/definitions/numberAlias"
+    },
+    "narrowedAlias": {
+      "type": "integer",
+      "allOf": [
+        {
+          "$ref": "#/definitions/numberAlias"
+        }
+      ]
+    },
+    "property": {
+      "type": "number",
+      "allOf": [
+        {
+          "$ref": "#/definitions/positiveNumber"
+        }
+      ]
+    },
+    "referenceWithType": {
+      "$ref": "#/definitions/positiveNumber",
+      "type": "number"
+    }
+  },
+  "required": [
+    "requiredProperty"
+  ]
+}

@@ -1,0 +1,56 @@
+{
+  "type": "object",
+  "$defs": {
+    "number": {
+      "type": "number",
+      "minimum": 5,
+      "multipleOf": 2
+    },
+    "numberWithDefault": {
+      "type": "number",
+      "default": 5
+    },
+    "numberWithFloatDefault": {
+      "type": "number",
+      "default": 7.0
+    },
+    "numberEnum": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "numberConst": {
+      "type": "number",
+      "const": 5
+    }
+  },
+  "properties": {
+    "ranged": {
+      "$ref": "#/$defs/number",
+      "type": "integer"
+    },
+    "defaulted": {
+      "$ref": "#/$defs/numberWithDefault",
+      "type": "integer",
+      "default": 5
+    },
+    "definitionDefaulted": {
+      "$ref": "#/$defs/numberWithDefault",
+      "type": "integer"
+    },
+    "definitionFloatDefaulted": {
+      "$ref": "#/$defs/numberWithFloatDefault",
+      "type": "integer"
+    },
+    "enumerated": {
+      "$ref": "#/$defs/numberEnum",
+      "type": "integer"
+    },
+    "constant": {
+      "$ref": "#/$defs/numberConst",
+      "type": "integer"
+    }
+  }
+}

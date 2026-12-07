@@ -7,21 +7,21 @@ namespace PHPModelGenerator\Tests\Objects;
 use PHPModelGenerator\Attributes\SchemaName;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
+use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 use ReflectionClass;
 use ReflectionProperty;
 use stdClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
-use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 
 #[ApplicableDrafts]
 class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -846,6 +846,33 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('Hannes', $object->getPerson()->getColleague()->getName());
         $this->assertSame(42, $object->getPerson()->getColleague()->getAge());
+    }
+
+    /**
+     * The same relative external $ref written in two different $id scopes of one document names two
+     * different files: the documentScoped property resolves it against the document (a string
+     * target), the target property of the idScoped definition against the $id of its definition (an
+     * integer target). Caching the resolved file by the raw $ref string alone was rejected: the
+     * reference resolved first decided the file for both, so the idScoped target rejected an int.
+     * The $id is a file://localhost URL, which resolves like a network $id without leaving the
+     * machine; its directory is chosen so the relative $ref leads to the nested copy of the target.
+     */
+    public function testSameRelativeReferenceInDifferentIdScopesResolvesAgainstEachScope(): void
+    {
+        $idScopeDirectory = dirname(TEST_BASE_DIR) . '/ReferencePropertyTest_external/idScope/scope';
+
+        $className = $this->generateClassFromFileTemplate(
+            'SameRelativeReferenceInDifferentIdScopes.json',
+            ["file://localhost$idScopeDirectory/anchor.json"],
+        );
+
+        $object = new $className([
+            'documentScoped' => ['value' => 'text'],
+            'idScoped' => ['target' => ['value' => 42]],
+        ]);
+
+        $this->assertSame('text', $object->getDocumentScoped()->getValue());
+        $this->assertSame(42, $object->getIdScoped()->getTarget()->getValue());
     }
 
     public function testInvalidBaseReferenceThrowsAnException(): void
