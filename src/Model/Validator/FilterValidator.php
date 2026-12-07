@@ -15,6 +15,7 @@ use PHPModelGenerator\Utils\FilterReflection;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
 use PHPModelGenerator\Utils\TypeConverter;
+use PHPModelGenerator\Utils\TypeNameFormatter;
 use ReflectionException;
 
 class FilterValidator extends PropertyTemplateValidator
@@ -215,7 +216,7 @@ class FilterValidator extends PropertyTemplateValidator
      *
      * Type source: only an explicit 'type' key in the schema JSON is used for the check,
      * not $property->getType() — the resolved type may be widened by composition modifiers
-     * (allOf, anyOf, oneOf) via deferred transferPropertyType callbacks, making it unreliable
+     * (allOf, anyOf, oneOf) via deferred CompositionTypeTransfer callbacks, making it unreliable
      * at FilterValidator construction time. When no direct 'type' is declared, the effective
      * input type space would require full composition branch analysis to determine; the
      * filter's runtime type guard handles non-matching types, so the static check is skipped.
@@ -238,7 +239,7 @@ class FilterValidator extends PropertyTemplateValidator
         } else {
             // Prefer the schema-declared type for the overlap check rather than $property->getType():
             // composition modifiers widen the resolved type with branch types via deferred
-            // transferPropertyType callbacks — reading getType() here may return a wider type than
+            // CompositionTypeTransfer callbacks — reading getType() here may return a wider type than
             // the schema-declared input type, producing false-positive compatibility results.
             $schemaJson  = $property->getJsonSchema()->getJson();
             $schemaType  = $schemaJson['type'] ?? null;
@@ -270,9 +271,9 @@ class FilterValidator extends PropertyTemplateValidator
         if (!$hasOverlap) {
             throw new SchemaException(
                 sprintf(
-                    'Filter %s is not compatible with property type %s for property %s in file %s',
+                    "Filter '%s' is not compatible with property type %s for property '%s' in file %s",
                     $this->filter->getToken(),
-                    implode('|', array_merge($typeNames, $isNullable ? ['null'] : [])),
+                    TypeNameFormatter::fromPhpTypes(array_merge($typeNames, $isNullable ? ['null'] : [])),
                     $property->getName(),
                     $property->getJsonSchema()->getFile(),
                 ),
@@ -305,9 +306,9 @@ class FilterValidator extends PropertyTemplateValidator
             if (!empty($filterAcceptedTypes)) {
                 throw new SchemaException(
                     sprintf(
-                        'Filter %s is not compatible with the unconstrained output of'
-                            . ' transforming filter %s for property %s in file %s'
-                            . ' (not all types are accepted)',
+                        "Filter '%s' is not compatible with the unconstrained output of"
+                            . " transforming filter '%s' for property '%s' in file %s:"
+                            . ' not all types are accepted',
                         $this->filter->getToken(),
                         $transformingFilter->getToken(),
                         $property->getName(),
@@ -335,15 +336,12 @@ class FilterValidator extends PropertyTemplateValidator
             $displayTypes = $returnNullable
                 ? array_merge(['null'], $returnTypeNames)
                 : $returnTypeNames;
-            $typeDisplay = count($displayTypes) > 1
-                ? '[' . implode(', ', $displayTypes) . ']'
-                : $displayTypes[0];
 
             throw new SchemaException(
                 sprintf(
-                    'Filter %s is not compatible with transformed property type %s for property %s in file %s',
+                    "Filter '%s' is not compatible with transformed property type %s for property '%s' in file %s",
                     $this->filter->getToken(),
-                    $typeDisplay,
+                    TypeNameFormatter::fromPhpTypes($displayTypes),
                     $property->getName(),
                     $property->getJsonSchema()->getFile(),
                 ),
@@ -429,13 +427,13 @@ class FilterValidator extends PropertyTemplateValidator
 
         throw new SchemaException(
             sprintf(
-                'Filter %s on property %s in file %s can never be executed:'
-                    . ' allOf type constraints (%s) exclude all input types accepted by the filter (%s)',
+                "Filter '%s' on property '%s' in file %s can never be executed:"
+                    . ' the allOf type constraints %s exclude all input types accepted by the filter %s',
                 $this->filter->getToken(),
                 $property->getName(),
                 $property->getJsonSchema()->getFile(),
-                implode('|', $effectiveTypes),
-                implode('|', $acceptedTypes),
+                TypeNameFormatter::fromPhpTypes($effectiveTypes),
+                TypeNameFormatter::fromPhpTypes($acceptedTypes),
             ),
             $property->getJsonSchema(),
         );

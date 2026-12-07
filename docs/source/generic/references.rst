@@ -320,14 +320,20 @@ A property schema with ``$ref`` pointing to a string definition and a sibling ``
 Both constraints are enforced: the effective minimum length is ``5`` (the sibling tightens
 the ref's ``minLength: 1``).
 
+A reference to a definition without a ``type`` (an empty definition, a definition which only carries annotations or
+keywords like ``minLength``, or a boolean schema) adds no type. The siblings build the property like a schema without
+the reference - a ``type`` or a list of types, ``minLength``, ``default``, ... - and the constraints of the definition
+apply on top: ``{"$ref": "#/$defs/notEmpty", "type": "string", "maxLength": 10}`` with ``"notEmpty": {"minLength": 1}``
+accepts strings of 1 to 10 characters only. A ``default`` of the definition is applied like a ``default`` of the
+siblings.
+
 .. note::
 
-    The siblings are merged with a referenced definition which declares a ``type``. For a reference to a definition
-    without a ``type`` (an empty definition, a definition which only carries annotations, or a boolean schema) the
-    siblings which depend on a type (``type`` itself, ``minLength``, ...) and a sibling ``default`` are currently not
-    applied in Draft 2019-09+. Sibling ``properties`` and ``required`` are rejected with a **SchemaException** during
-    the generation, as the reference doesn't resolve to an object. Declare the constraints in the definition itself or
-    combine the reference with the constraints in an ``allOf``.
+    Sibling ``properties`` and ``required`` next to a reference to a definition without a ``type`` are rejected with a
+    **SchemaException** during the generation, as the reference doesn't resolve to an object. A sibling
+    ``"type": "object"`` isn't enforced for a definition which generates no class (e.g. ``true``) yet: the property
+    accepts values of every type. Declare the object in the definition itself or combine the reference with it in an
+    ``allOf``.
 
 Property and item evaluation propagation
 ----------------------------------------

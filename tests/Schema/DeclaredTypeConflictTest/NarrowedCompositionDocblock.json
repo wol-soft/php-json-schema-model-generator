@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "properties": {
+    "narrowedAnyOf": {
+      "type": "string",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "narrowedAllOf": {
+      "allOf": [
+        {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        {
+          "type": [
+            "integer",
+            "boolean"
+          ]
+        }
+      ]
+    }
+  },
+  "required": [
+    "narrowedAnyOf",
+    "narrowedAllOf"
+  ]
+}

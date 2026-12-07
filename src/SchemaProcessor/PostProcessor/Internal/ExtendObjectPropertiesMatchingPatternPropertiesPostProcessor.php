@@ -7,6 +7,7 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -16,7 +17,9 @@ use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
+use PHPModelGenerator\Utils\TypeNameFormatter;
 
 class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostProcessor
 {
@@ -29,6 +32,25 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         $this->applyPatternPropertiesTypeIntersection($schema, $generatorConfiguration);
         $this->applyPatternPropertiesDefaults($schema);
         $this->transferPatternPropertiesFilterToProperty($schema, $generatorConfiguration);
+    }
+
+    /**
+     * The properties a pattern property applies to: every property except the internal ones. While this post processor
+     * runs first no internal property (the additional and pattern property collections, the composition and
+     * serialization helpers) exists yet, they are added by the post processors which run after it. Filtering them is
+     * kept in case the order changes: an internal property whose name matches a pattern (e.g. the collection
+     * 'patternProperties' and the pattern '^pattern') would otherwise be narrowed, filtered or fail the generation as
+     * forbidden. Guarding every step on its own was rejected: the guards were unreachable branches, kept in sync by
+     * hand (the filter transfer missed one).
+     *
+     * @return PropertyInterface[]
+     */
+    private function getMatchableProperties(Schema $schema): array
+    {
+        return array_filter(
+            $schema->getProperties(),
+            static fn(PropertyInterface $property): bool => !$property->isInternal(),
+        );
     }
 
     /**
@@ -52,11 +74,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             return;
         }
 
-        foreach ($schema->getProperties() as $property) {
-            if ($property->isInternal()) {
-                continue;
-            }
-
+        foreach ($this->getMatchableProperties($schema) as $property) {
             /** @var ForbiddenPatternPropertiesValidator $forbiddenValidator */
             foreach ($forbiddenValidators as $forbiddenValidator) {
                 $escapedPattern = addcslashes($forbiddenValidator->getPattern(), '/');
@@ -108,12 +126,13 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         // A numeric property name ("1000") is an integer key of the decoded JSON: cast back for the strict comparison.
         $rootPropertyNames = array_map(strval(...), array_keys($json['properties'] ?? []));
 
-        foreach ($schema->getProperties() as $property) {
-            if ($property->isInternal() || !in_array($property->getName(), $rootPropertyNames, true)) {
+        foreach ($this->getMatchableProperties($schema) as $property) {
+            if (!in_array($property->getName(), $rootPropertyNames, true)) {
                 continue;
             }
 
-            // Collect the PHP-representation default from every matching pattern.
+            // Collect the default of every matching pattern.
+            /** @var array<string, DefaultValue> $matchingPatternDefaults */
             $matchingPatternDefaults = [];
 
             foreach ($json['patternProperties'] as $pattern => $patternSchema) {
@@ -128,25 +147,30 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                $matchingPatternDefaults[$pattern] = var_export($patternSchema['default'], true);
+                $matchingPatternDefaults[$pattern] = DefaultValue::fromValue($patternSchema['default']);
             }
 
             if (empty($matchingPatternDefaults)) {
                 continue;
             }
 
-            $uniqueDefaults = array_unique(array_values($matchingPatternDefaults));
+            $agreedPatternDefault = reset($matchingPatternDefaults);
+            $conflictingPatternDefaults = array_filter(
+                $matchingPatternDefaults,
+                static fn(DefaultValue $patternDefault): bool =>
+                    !$patternDefault->declaresSameValueAs($agreedPatternDefault),
+            );
 
-            if (count($uniqueDefaults) > 1) {
+            if ($conflictingPatternDefaults !== []) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from multiple"
-                            . " patternProperties patterns in file %s: %s.",
+                            . ' patternProperties patterns in file %s: %s',
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
                         implode(', ', array_map(
-                            static fn(string $patternKey, string $defaultRepr): string =>
-                                "'" . $patternKey . "'=" . var_export($defaultRepr, true),
+                            static fn(string $patternKey, DefaultValue $patternDefault): string =>
+                                "'" . $patternKey . "'=" . $patternDefault->format(),
                             array_keys($matchingPatternDefaults),
                             array_values($matchingPatternDefaults),
                         )),
@@ -155,27 +179,33 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 );
             }
 
-            $agreedPatternDefault = reset($uniqueDefaults);
-            $existingDefault = $property->getDefaultValue();
+            $existingDefault = DefaultValue::assignedTo($property);
 
-            if ($existingDefault !== null && $existingDefault !== $agreedPatternDefault) {
+            if ($existingDefault !== null && !$existingDefault->declaresSameValueAs($agreedPatternDefault)) {
                 throw new SchemaException(
                     sprintf(
                         "Conflicting default values for property '%s' from patternProperties"
-                            . " in file %s: root=%s, pattern '%s'=%s.",
+                            . " in file %s: root=%s, pattern '%s'=%s",
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
-                        var_export($existingDefault, true),
+                        $existingDefault->format(),
                         array_key_first($matchingPatternDefaults),
-                        var_export($agreedPatternDefault, true),
+                        $agreedPatternDefault->format(),
                     ),
                     $property->getJsonSchema(),
                 );
             }
 
+            // The pattern default is fitted to the type of the property like the default of the property itself:
+            // the stated 5.0 of an `integer` is the int 5. Taking it over as stated was rejected: the int property
+            // rejected its default 5.0.
             if ($existingDefault === null) {
-                $firstPatternRaw = $json['patternProperties'][array_key_first($matchingPatternDefaults)]['default'];
-                $property->setDefaultValue($firstPatternRaw);
+                $schema->withOwnedProperty(
+                    $property->getName(),
+                    static fn(PropertyInterface $ownedProperty) => $ownedProperty->setDefaultValue(
+                        NumericLiteral::fitDefault($ownedProperty, $agreedPatternDefault),
+                    ),
+                );
             }
         }
     }
@@ -207,11 +237,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
 
         $merger = new PropertyMerger($generatorConfiguration);
 
-        foreach ($schema->getProperties() as $property) {
-            if ($property->isInternal()) {
-                continue;
-            }
-
+        foreach ($this->getMatchableProperties($schema) as $property) {
             $propertyType = $property->getType(true);
 
             if ($propertyType === null) {
@@ -238,16 +264,21 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                $merger->applyTypeConstraint(
-                    $property,
-                    $patternType,
-                    sprintf(
-                        "Property '%s' has type %s but the matching patternProperties pattern '%s' requires type %s." .
-                        " These constraints are contradictory, making this schema unsatisfiable.",
-                        $property->getName(),
-                        implode('|', $property->getType(true)->getNames()),
-                        $patternPropertiesValidator->getPattern(),
-                        implode('|', $patternType->getNames()),
+                $schema->withOwnedProperty(
+                    $property->getName(),
+                    static fn(PropertyInterface $ownedProperty) => $merger->applyTypeConstraint(
+                        $ownedProperty,
+                        $patternType,
+                        sprintf(
+                            "Property '%s' has type %s but the matching patternProperties pattern '%s' requires type"
+                                . ' %s: these constraints are contradictory, making this schema unsatisfiable',
+                            $ownedProperty->getName(),
+                            TypeNameFormatter::fromPhpTypes($ownedProperty->getType(true)->getNames()),
+                            $patternPropertiesValidator->getPattern(),
+                            TypeNameFormatter::fromPhpTypes($patternType->getNames()),
+                        ),
+                        $patternPropertiesValidator->getSchemaProcessor(),
+                        $schema,
                     ),
                 );
             }
@@ -338,7 +369,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
     private function assertNotFilteredYet(
         Schema $schema,
         PropertyInterface $property,
-        string|array $patternFilter,
+        string | array $patternFilter,
     ): void {
         $filterValidators = FilterValidator::of($property);
 
@@ -377,7 +408,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             return;
         }
 
-        foreach ($schema->getProperties() as $property) {
+        foreach ($this->getMatchableProperties($schema) as $property) {
             /** @var PatternPropertiesValidator $patternPropertiesValidator */
             foreach ($patternPropertiesValidators as $patternPropertiesValidator) {
                 if (
@@ -399,27 +430,34 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                $this->assertNotFilteredYet(
-                    $schema,
-                    $property,
-                    $schema->getJsonSchema()->getJson()
-                        ['patternProperties']
-                        [$patternPropertiesValidator->getPattern()]
-                        ['filter'],
-                );
+                $patternFilter = $schema->getJsonSchema()->getJson()
+                    ['patternProperties']
+                    [$patternPropertiesValidator->getPattern()]
+                    ['filter'];
 
-                (new FilterProcessor())->process(
-                    $property,
-                    $schema->getJsonSchema()->getJson()
-                        ['patternProperties']
-                        [$patternPropertiesValidator->getPattern()]
-                        ['filter'],
-                    $generatorConfiguration,
-                    $schema,
-                    // The property itself never declared a 'filter' keyword — it was
-                    // dynamically discovered as matching the pattern — so point to the
-                    // patternProperties branch that actually declared the filter.
-                    $patternPropertiesValidator->getJsonPointer() . '/filter',
+                // The owned property, not $property: a filter transferred by a previously matching pattern was added
+                // to the copy of a shared property, which the check must see.
+                $schema->withOwnedProperty(
+                    $property->getName(),
+                    function (PropertyInterface $ownedProperty) use (
+                        $schema,
+                        $generatorConfiguration,
+                        $patternPropertiesValidator,
+                        $patternFilter,
+                    ): void {
+                        $this->assertNotFilteredYet($schema, $ownedProperty, $patternFilter);
+
+                        (new FilterProcessor())->process(
+                            $ownedProperty,
+                            $patternFilter,
+                            $generatorConfiguration,
+                            $schema,
+                            // The property itself never declared a 'filter' keyword — it was
+                            // dynamically discovered as matching the pattern — so point to the
+                            // patternProperties branch that actually declared the filter.
+                            $patternPropertiesValidator->getJsonPointer() . '/filter',
+                        );
+                    },
                 );
             }
         }
