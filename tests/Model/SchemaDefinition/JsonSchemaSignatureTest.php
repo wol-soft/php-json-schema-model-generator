@@ -20,6 +20,14 @@ class JsonSchemaSignatureTest extends TestCase
         return ['type' => 'object', 'properties' => ['value' => $propertySchema]];
     }
 
+    /**
+     * The signature of a schema whose references are located by their text, as in a single document
+     */
+    private static function signature(array $schema): string
+    {
+        return (new JsonSchema('', $schema))->getSignature(static fn(string $reference): string => $reference);
+    }
+
     public static function sameSignatureProvider(): array
     {
         return [
@@ -50,12 +58,59 @@ class JsonSchemaSignatureTest extends TestCase
         ];
     }
 
+    /**
+     * A reference is part of the signature by the schema it points to, not by its text: the same text in another file
+     * points to another schema, two texts can point to the same schema.
+     */
+    public function testReferencesArePartOfTheSignatureByTheirLocation(): void
+    {
+        $locatedReferences = [];
+        $locateReference = static function (string $reference, string $baseId) use (&$locatedReferences): string {
+            $locatedReferences[] = [$reference, $baseId];
+
+            return "located $reference";
+        };
+
+        (new JsonSchema('', [
+            'type' => 'object',
+            'properties' => [
+                'pointer' => ['$ref' => '#/definitions/pointer'],
+                'scoped' => [
+                    '$id' => '#scope',
+                    'type' => 'object',
+                    'properties' => ['self' => ['$ref' => '']],
+                ],
+                '$ref' => ['type' => 'string', 'default' => ['$ref' => 'data.json']],
+            ],
+            'items' => ['$ref' => 'irrelevant.json'],
+        ]))->getSignature($locateReference);
+
+        // The $ref of a scoped node resolves against its $id. A property named $ref is a name, a $ref inside a default
+        // is data, and the items of an object schema don't change its class.
+        $this->assertSame([['#/definitions/pointer', '#'], ['', '#scope']], $locatedReferences);
+
+        $schema = self::property(['$ref' => '#/definitions/value']);
+        $sameLocation = static fn(): string => 'Shared.json#/definitions/value';
+
+        $this->assertSame(
+            (new JsonSchema('Animal/Catalog.json', $schema))->getSignature($sameLocation),
+            (new JsonSchema('Vehicle/Catalog.json', self::property(['$ref' => '../Shared.json#/definitions/value'])))
+                ->getSignature($sameLocation),
+        );
+        $this->assertNotSame(
+            (new JsonSchema('Animal/Catalog.json', $schema))
+                ->getSignature(static fn(string $reference): string => "Animal/Catalog.json$reference"),
+            (new JsonSchema('Vehicle/Catalog.json', $schema))
+                ->getSignature(static fn(string $reference): string => "Vehicle/Catalog.json$reference"),
+        );
+    }
+
     #[DataProvider('sameSignatureProvider')]
     public function testListsWhichAreSetsDoNotChangeTheSignature(array $first, array $second): void
     {
         $this->assertSame(
-            (new JsonSchema('', $first))->getSignature(),
-            (new JsonSchema('', $second))->getSignature(),
+            self::signature($first),
+            self::signature($second),
         );
     }
 
@@ -105,8 +160,8 @@ class JsonSchemaSignatureTest extends TestCase
     public function testListsWhoseOrderMattersChangeTheSignature(array $first, array $second): void
     {
         $this->assertNotSame(
-            (new JsonSchema('', $first))->getSignature(),
-            (new JsonSchema('', $second))->getSignature(),
+            self::signature($first),
+            self::signature($second),
         );
     }
 
@@ -145,8 +200,8 @@ class JsonSchemaSignatureTest extends TestCase
     public function testKeywordsWhichChangeTheGeneratedClassChangeTheSignature(array $first, array $second): void
     {
         $this->assertNotSame(
-            (new JsonSchema('', $first))->getSignature(),
-            (new JsonSchema('', $second))->getSignature(),
+            self::signature($first),
+            self::signature($second),
         );
     }
 
@@ -191,8 +246,8 @@ class JsonSchemaSignatureTest extends TestCase
         array $second,
     ): void {
         $this->assertSame(
-            (new JsonSchema('', $first))->getSignature(),
-            (new JsonSchema('', $second))->getSignature(),
+            self::signature($first),
+            self::signature($second),
         );
     }
 }

@@ -71,8 +71,8 @@ class SchemaProcessor
      */
     protected array $processedFileSchemas = [];
     /**
-     * The merged classes of a $ref with object keywords beside it, keyed by the document the reference resolves against
-     * (file and base $id) and the signature of the property schema: identical merges share one class.
+     * The merged classes of a $ref with object keywords beside it, keyed by the deduplication key of the property
+     * schema (see getDeduplicationKey()): identical merges share one class.
      *
      * @var Schema[]
      */
@@ -230,7 +230,7 @@ class SchemaProcessor
             );
         }
 
-        $schemaSignature = $jsonSchema->getSignature();
+        $schemaSignature = $this->getDeduplicationKey($jsonSchema, $dictionary);
 
         if (!$initialClass && isset($this->processedSchema[$schemaSignature])) {
             $this->generatorConfiguration->getLogger()->notice(
@@ -429,7 +429,7 @@ class SchemaProcessor
         JsonSchema $propertySchema,
         array $siblingJson,
     ): Schema {
-        $mergeKey = $this->getObjectRefSiblingMergeKey($propertySchema);
+        $mergeKey = $this->getDeduplicationKey($propertySchema, $parentSchema->getSchemaDictionary());
         $mergedClassName = $this->claimClassName(
             $parentSchema->getClassPath(),
             $this->generatorConfiguration->getClassNameGenerator()->getClassName(
@@ -477,21 +477,30 @@ class SchemaProcessor
         return $mergedSchema;
     }
 
-    public function getProcessedObjectRefSiblingMergedSchema(JsonSchema $propertySchema): ?Schema
+    public function getProcessedObjectRefSiblingMergedSchema(Schema $parentSchema, JsonSchema $propertySchema): ?Schema
     {
-        return $this->processedObjectRefSiblingMergedSchemas[$this->getObjectRefSiblingMergeKey($propertySchema)]
-            ?? null;
+        return $this->processedObjectRefSiblingMergedSchemas[
+            $this->getDeduplicationKey($propertySchema, $parentSchema->getSchemaDictionary())
+        ] ?? null;
     }
 
     /**
-     * The signature contains the reference as it is written, so the document it resolves against is part of the key:
-     * the same reference in another file or below another $id points to another schema. The signature alone (like the
-     * deduplication of generateModel()) would hand such a merge the class of the other document.
+     * The key under which identical schemas share one class: the signature of the schema, in which every reference is
+     * replaced by the location of the schema it points to (see JsonSchema::getSignature()). The references are located
+     * by the dictionary of the document the schema is written in, which resolves them as well.
+     *
+     * Keying a schema which contains a reference by its document (or every schema by its document) was rejected: the
+     * identical nested objects of different files are documented to share one class, including those which reference
+     * the same schema of a shared file, possibly through different relative paths.
      */
-    private function getObjectRefSiblingMergeKey(JsonSchema $propertySchema): string
+    private function getDeduplicationKey(JsonSchema $jsonSchema, SchemaDefinitionDictionary $dictionary): string
     {
-        return md5(
-            join("\n", [$propertySchema->getFile(), $propertySchema->getBaseId(), $propertySchema->getSignature()]),
+        return $jsonSchema->getSignature(
+            fn(string $reference, string $baseId): string => $dictionary->getReferenceLocation(
+                $reference,
+                $this,
+                $baseId,
+            ),
         );
     }
 
@@ -595,7 +604,7 @@ class SchemaProcessor
 
         /** @var JsonSchema $jsonSchema */
         $jsonSchema = $propertySchema->getJson()['propertySchema'];
-        $schemaSignature = $jsonSchema->getSignature();
+        $schemaSignature = $this->getDeduplicationKey($jsonSchema, $schema->getSchemaDictionary());
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
             $mergedClassName = $this->claimClassName(
@@ -774,6 +783,36 @@ class SchemaProcessor
     private function normaliseFileKey(string $fileKey): string
     {
         return str_replace('\\', '/', $fileKey);
+    }
+
+    /**
+     * The location of a schema file which is the same wherever the schemas are generated from: the path relative to
+     * the base directory of the provider, a URL as it is. The location of a referenced file enters the hash which a
+     * colliding class name gets appended (see claimClassName()), so the absolute path would make the generated code
+     * depend on the directory the schemas are checked out to.
+     */
+    public function getPortableFileLocation(string $file): string
+    {
+        $file = $this->normaliseFileKey($file);
+
+        if (str_contains($file, '://')) {
+            return $file;
+        }
+
+        $baseDirectory = rtrim($this->normaliseFileKey($this->schemaProvider->getBaseDirectory()), '/');
+        $baseDirectorySegments = explode('/', $baseDirectory);
+        $fileSegments = explode('/', $file);
+        $commonSegments = 0;
+
+        while (
+            $commonSegments < count($baseDirectorySegments)
+            && ($fileSegments[$commonSegments] ?? null) === $baseDirectorySegments[$commonSegments]
+        ) {
+            $commonSegments++;
+        }
+
+        return str_repeat('../', count($baseDirectorySegments) - $commonSegments)
+            . implode('/', array_slice($fileSegments, $commonSegments));
     }
 
     /**

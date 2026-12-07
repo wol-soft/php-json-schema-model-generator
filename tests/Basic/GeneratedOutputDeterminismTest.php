@@ -105,6 +105,22 @@ class GeneratedOutputDeterminismTest extends TestCase
     }
 
     /**
+     * A derived class name which another class already took gets a hash of the schema appended. The references of the
+     * schema enter the hash by the schema they point to, which must not depend on the directory the schemas are
+     * generated from: each run generates from a directory of its own.
+     */
+    public function testHashedClassNamesDoNotDependOnTheDirectoryOfTheSchemas(): void
+    {
+        $firstRun = $this->generate('first', ['HashedClassName.json']);
+        $secondRun = $this->generate('second', ['HashedClassName.json']);
+
+        $hashedClassFiles = preg_grep('/^HashedClassName_Owner[0-9a-f]{32}\.php$/', array_keys($firstRun));
+        $this->assertCount(1, $hashedClassFiles);
+        $this->assertSame(array_keys($firstRun), array_keys($secondRun));
+        $this->assertSame($firstRun, $secondRun);
+    }
+
+    /**
      * Adding an unrelated schema file - processed before the primary one - allocates objects and
      * shifts every object identity that follows. The primary schema's generated classes must not
      * notice: a name derived from object identity would rename its extracted methods and show up
