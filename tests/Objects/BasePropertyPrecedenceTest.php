@@ -92,7 +92,8 @@ class BasePropertyPrecedenceTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * Root defines `age: string`; anyOf branch 1 only has `name: integer`, branch 2 has `age: string`.
-     * The `exclusiveBranchPropertyNeedsWidening` path must not wipe the root type to `mixed`.
+     * Widening the transferred property of branch 2 to `mixed` (branch 1 allows additional properties) must not wipe
+     * the root type.
      *
      * @throws FileSystemException
      * @throws RenderException

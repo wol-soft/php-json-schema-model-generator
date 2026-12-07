@@ -119,16 +119,54 @@ be ``int | string | null``.
     composition validator, not by a separate required-value check. This means omitting a promoted
     property still raises a composition exception, not a ``RequiredValueException``.
 
-Properties exclusive to a single branch
+Properties not declared by every branch
 ----------------------------------------
 
-When a property appears in only one branch and the other branches do not declare
-``additionalProperties: false``, the generator cannot safely assign a typed slot to that property
-— an arbitrary input value could arrive from a non-matching branch. The type hint is widened to
-``mixed`` in this case.
+When a branch doesn't declare a property and doesn't declare ``additionalProperties: false``, the
+generator cannot safely assign a typed slot to that property — while only that branch applies, an
+arbitrary input value is valid for the property. The type hint is widened to ``mixed`` in this case,
+also if several other branches declare the property:
 
-If all other branches declare ``additionalProperties: false``, the generator knows no conflicting
-value can arrive and preserves the branch type (as nullable).
+.. code-block:: json
+
+    {
+        "type": "object",
+        "oneOf": [
+            {
+                "properties": {
+                    "kind": {
+                        "const": "person"
+                    },
+                    "owner": {
+                        "type": "string"
+                    }
+                }
+            },
+            {
+                "properties": {
+                    "kind": {
+                        "const": "company"
+                    },
+                    "owner": {
+                        "type": "string"
+                    }
+                }
+            },
+            {
+                "properties": {
+                    "kind": {
+                        "const": "other"
+                    }
+                }
+            }
+        ]
+    }
+
+The input ``{"kind": "other", "owner": 5}`` matches the third branch, so ``getOwner()`` returns
+``mixed`` and provides the ``5``.
+
+If every branch which doesn't declare the property declares ``additionalProperties: false``, the
+generator knows no conflicting value can arrive and preserves the branch type (as nullable).
 
 An ``if``/``then``/``else`` which defines only one of ``then`` and ``else`` behaves as if the missing
 branch was another branch without any constraint: a property which is only defined in the present branch is
