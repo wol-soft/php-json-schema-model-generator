@@ -127,6 +127,14 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
+    public function getTypeHintDecorators(): array
+    {
+        return $this->getProperty()->getTypeHintDecorators();
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function getDescription(): string
     {
         return $this->getProperty()->getDescription();

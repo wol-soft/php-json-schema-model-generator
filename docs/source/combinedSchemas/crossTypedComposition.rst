@@ -49,6 +49,11 @@ The ``age`` property appears in both branches with different types, so the gener
 object might satisfy the ``anyOf`` constraint via a branch that carries a different property
 entirely, leaving ``age`` absent.
 
+The annotations of the accessors name every type of the union as well (``@return int|string|null``). If a
+branch declares the property as an array, the annotation names its items instead of the plain array: a branch
+declaring ``{"type": "array", "items": {"type": "integer"}}`` and a branch declaring a string result in
+``@return int[]|string``, independent of the order of the branches.
+
 Nullability and required promotion
 ------------------------------------
 
