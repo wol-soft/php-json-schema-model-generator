@@ -478,6 +478,7 @@ The following attributes are available:
        For properties that appear in multiple composition branches (e.g. ``oneOf``, ``allOf``),
        one ``#[JsonPointer]`` attribute is emitted per defining branch, plus one for the
        root-level definition when the property is also declared in the top-level ``properties`` block.
+       A property defined by a ``$ref`` points to the reference, not to the referenced definition.
      - Yes
    * - SCHEMA_NAME
      - Properties

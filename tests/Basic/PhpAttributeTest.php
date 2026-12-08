@@ -20,11 +20,6 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use ReflectionProperty;
 
-/**
- * Class PhpAttributeTest
- *
- * @package PHPModelGenerator\Tests\Basic
- */
 #[ApplicableDrafts]
 class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
 {
@@ -138,16 +133,16 @@ class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
             ->setEnabledAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::JSON_SCHEMA);
 
         $object = $this->generateClassFromFile($schemaFile, $configuration);
-        $rc     = new ReflectionClass($object);
+        $reflectionClass = new ReflectionClass($object);
 
         // shared: two pointers (one per branch) + deduplicated synthesised schema (both branches
         // define {type:string}, so the array collapses to a single entry)
-        $sharedPointers = $rc->getProperty('shared')->getAttributes(JsonPointer::class);
+        $sharedPointers = $reflectionClass->getProperty('shared')->getAttributes(JsonPointer::class);
         $this->assertCount(2, $sharedPointers);
         $this->assertSame("/$keyword/0/properties/shared", $sharedPointers[0]->getArguments()[0]);
         $this->assertSame("/$keyword/1/properties/shared", $sharedPointers[1]->getArguments()[0]);
 
-        $sharedSchemas = $rc->getProperty('shared')->getAttributes(JsonSchema::class);
+        $sharedSchemas = $reflectionClass->getProperty('shared')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $sharedSchemas);
         $this->assertSame(
             "{\"$keyword\":[{\"type\":\"string\"}]}",
@@ -156,19 +151,19 @@ class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
 
         // branch0Only: one pointer to branch 0 only
         $this->assertPropertyHasExactPointers(
-            $rc->getProperty('branch0Only'),
+            $reflectionClass->getProperty('branch0Only'),
             ["/$keyword/0/properties/branch0Only"],
         );
-        $branch0Schemas = $rc->getProperty('branch0Only')->getAttributes(JsonSchema::class);
+        $branch0Schemas = $reflectionClass->getProperty('branch0Only')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $branch0Schemas);
         $this->assertSame("{\"$keyword\":[{\"type\":\"integer\"}]}", $branch0Schemas[0]->getArguments()[0]);
 
         // branch1Only: one pointer to branch 1 only
         $this->assertPropertyHasExactPointers(
-            $rc->getProperty('branch1Only'),
+            $reflectionClass->getProperty('branch1Only'),
             ["/$keyword/1/properties/branch1Only"],
         );
-        $branch1Schemas = $rc->getProperty('branch1Only')->getAttributes(JsonSchema::class);
+        $branch1Schemas = $reflectionClass->getProperty('branch1Only')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $branch1Schemas);
         $this->assertSame("{\"$keyword\":[{\"type\":\"integer\"}]}", $branch1Schemas[0]->getArguments()[0]);
     }
@@ -191,24 +186,24 @@ class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
             ->setEnabledAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::JSON_SCHEMA);
 
         $object = $this->generateClassFromFile('IfThenElseCompositionPointers.json', $configuration);
-        $rc     = new ReflectionClass($object);
+        $reflectionClass = new ReflectionClass($object);
 
         // mode: if-branch-only property → single pointer under /if/
         $this->assertPropertyHasExactPointers(
-            $rc->getProperty('mode'),
+            $reflectionClass->getProperty('mode'),
             ['/if/properties/mode'],
         );
-        $modeSchemas = $rc->getProperty('mode')->getAttributes(JsonSchema::class);
+        $modeSchemas = $reflectionClass->getProperty('mode')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $modeSchemas);
         $this->assertSame('{"if":{"type":"string","const":"active"}}', $modeSchemas[0]->getArguments()[0]);
 
         // shared: then + else pointers
-        $sharedPointers = $rc->getProperty('shared')->getAttributes(JsonPointer::class);
+        $sharedPointers = $reflectionClass->getProperty('shared')->getAttributes(JsonPointer::class);
         $this->assertCount(2, $sharedPointers);
         $this->assertSame('/then/properties/shared', $sharedPointers[0]->getArguments()[0]);
         $this->assertSame('/else/properties/shared', $sharedPointers[1]->getArguments()[0]);
 
-        $sharedSchemas = $rc->getProperty('shared')->getAttributes(JsonSchema::class);
+        $sharedSchemas = $reflectionClass->getProperty('shared')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $sharedSchemas);
         $this->assertSame(
             '{"then":{"type":"string"},"else":{"type":"string"}}',
@@ -217,19 +212,19 @@ class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
 
         // thenOnly: pointer under /then/ only
         $this->assertPropertyHasExactPointers(
-            $rc->getProperty('thenOnly'),
+            $reflectionClass->getProperty('thenOnly'),
             ['/then/properties/thenOnly'],
         );
-        $thenSchemas = $rc->getProperty('thenOnly')->getAttributes(JsonSchema::class);
+        $thenSchemas = $reflectionClass->getProperty('thenOnly')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $thenSchemas);
         $this->assertSame('{"then":{"type":"integer"}}', $thenSchemas[0]->getArguments()[0]);
 
         // elseOnly: pointer under /else/ only
         $this->assertPropertyHasExactPointers(
-            $rc->getProperty('elseOnly'),
+            $reflectionClass->getProperty('elseOnly'),
             ['/else/properties/elseOnly'],
         );
-        $elseSchemas = $rc->getProperty('elseOnly')->getAttributes(JsonSchema::class);
+        $elseSchemas = $reflectionClass->getProperty('elseOnly')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $elseSchemas);
         $this->assertSame('{"else":{"type":"integer"}}', $elseSchemas[0]->getArguments()[0]);
     }
@@ -245,20 +240,66 @@ class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
             ->setEnabledAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::JSON_SCHEMA);
 
         $object = $this->generateClassFromFile('TopLevelPlusCompositionPointers.json', $configuration);
-        $rc     = new ReflectionClass($object);
+        $reflectionClass = new ReflectionClass($object);
 
         // shared: root pointer + two branch pointers
-        $sharedPointers = $rc->getProperty('shared')->getAttributes(JsonPointer::class);
+        $sharedPointers = $reflectionClass->getProperty('shared')->getAttributes(JsonPointer::class);
         $this->assertCount(3, $sharedPointers);
         $this->assertSame('/properties/shared', $sharedPointers[0]->getArguments()[0]);
         $this->assertSame('/oneOf/0/properties/shared', $sharedPointers[1]->getArguments()[0]);
         $this->assertSame('/oneOf/1/properties/shared', $sharedPointers[2]->getArguments()[0]);
 
-        $sharedSchemas = $rc->getProperty('shared')->getAttributes(JsonSchema::class);
+        $sharedSchemas = $reflectionClass->getProperty('shared')->getAttributes(JsonSchema::class);
         $this->assertCount(1, $sharedSchemas);
         $this->assertSame(
-            '{"type":"string","minLength":1,"oneOf":[{"type":"string","maxLength":10},{"type":"string","maxLength":64}]}',
+            '{"type":"string","minLength":1,"oneOf":[{"type":"string","maxLength":10},'
+                . '{"type":"string","maxLength":64}]}',
             $sharedSchemas[0]->getArguments()[0],
+        );
+    }
+
+    /**
+     * A property referencing a definition is declared where the reference is, not where the definition is: the
+     * pointers of a property declared by composition branches lead to the branches, also if a branch or the schema
+     * itself references a definition for the property. A property declared by two compositions keeps the pointers of
+     * both.
+     */
+    public function testCompositionPointersOfPropertiesReferencingADefinitionLeadToTheReferences(): void
+    {
+        $object = $this->generateClassFromFile(
+            'ReferencedDefinitionCompositionPointers.json',
+            (new GeneratorConfiguration())->setEnabledAttributes(PhpAttribute::JSON_POINTER),
+        );
+        $reflectionClass = new ReflectionClass($object);
+
+        // the schema references the definition, an allOf branch declares the property as well
+        $this->assertPropertyHasExactPointers(
+            $reflectionClass->getProperty('rootReference'),
+            ['/properties/rootReference', '/allOf/0/properties/rootReference'],
+        );
+
+        // both oneOf branches reference the definition
+        $this->assertPropertyHasExactPointers(
+            $reflectionClass->getProperty('referencedInBoth'),
+            ['/oneOf/0/properties/referencedInBoth', '/oneOf/1/properties/referencedInBoth'],
+        );
+
+        // the first oneOf branch references the definition, the second one declares the property itself
+        $this->assertPropertyHasExactPointers(
+            $reflectionClass->getProperty('referencedOrInline'),
+            ['/oneOf/0/properties/referencedOrInline', '/oneOf/1/properties/referencedOrInline'],
+        );
+
+        // only the then branch declares the property
+        $this->assertPropertyHasExactPointers(
+            $reflectionClass->getProperty('thenReference'),
+            ['/then/properties/thenReference'],
+        );
+
+        // an allOf branch and a oneOf branch declare the property
+        $this->assertPropertyHasExactPointers(
+            $reflectionClass->getProperty('acrossCompositions'),
+            ['/allOf/0/properties/acrossCompositions', '/oneOf/0/properties/acrossCompositions'],
         );
     }
 
