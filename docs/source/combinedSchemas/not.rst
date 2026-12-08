@@ -6,7 +6,7 @@ Used to validate a provided schema or property doesn't match the given schema. I
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -64,6 +64,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Not
     ``"type": "object"`` applied to it). An ``enum`` or ``const`` of the ``not`` schema which lists no value of the
     inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied, so ``not`` holds
     for every value. The generator emits a warning at generation time.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. hint::
 

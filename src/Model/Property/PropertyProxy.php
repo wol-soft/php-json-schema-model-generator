@@ -44,6 +44,9 @@ class PropertyProxy extends AbstractProperty
      * the composition, or merged with a branch declaration) must not change the definition. A plain clone would keep
      * delegating every change to the shared property.
      *
+     * A proxy referencing another proxy (a reference to a reference) is detached down to the property at the end of
+     * the chain: a plain clone of the inner proxy would keep delegating every change to the shared property as well.
+     *
      * A proxy of a definition which is still being created (a recursive reference) has no property to copy yet. The
      * copy is unresolved and takes its own copy of the property as soon as the proxy is resolved, changes to the copy
      * have to wait for that moment (see onResolve()). Returning a plain clone for an unresolved proxy was rejected: the
@@ -55,9 +58,7 @@ class PropertyProxy extends AbstractProperty
         $copy = clone $this;
 
         if ($this->isResolved()) {
-            $copy->definitionsCollection = new ResolvedDefinitionsCollection(
-                [$this->key => clone $this->getProperty()],
-            );
+            $copy->definitionsCollection = new ResolvedDefinitionsCollection([$this->key => $this->detachedProperty()]);
 
             return $copy;
         }
@@ -65,13 +66,33 @@ class PropertyProxy extends AbstractProperty
         // The callbacks of the proxy belong to the proxy, they must not run again for the copy.
         $copy->onResolveCallbacks = [];
         $this->onResolve(function () use ($copy): void {
-            $copy->definitionsCollection = new ResolvedDefinitionsCollection(
-                [$copy->key => clone $this->getProperty()],
-            );
+            $copy->definitionsCollection = new ResolvedDefinitionsCollection([$copy->key => $this->detachedProperty()]);
             $copy->resolve();
         });
 
         return $copy;
+    }
+
+    private function detachedProperty(): PropertyInterface
+    {
+        $property = $this->getProperty();
+
+        return $property instanceof self ? $property->detach() : clone $property;
+    }
+
+    /**
+     * The property at the end of the proxy chain, which every proxy of the chain delegates to: two proxies sharing it
+     * share its validators. An unresolved proxy delegates to nothing yet and is returned itself.
+     */
+    public function getProxiedProperty(): PropertyInterface
+    {
+        if (!$this->definitionsCollection->offsetExists($this->key)) {
+            return $this;
+        }
+
+        $property = $this->getProperty();
+
+        return $property instanceof self ? $property->getProxiedProperty() : $property;
     }
 
     /**
@@ -313,9 +334,9 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->getProperty()->setDefaultValue($defaultValue, $raw);
+        $this->getProperty()->setDefaultValue($defaultValue);
 
         return $this;
     }
@@ -323,7 +344,7 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->getProperty()->getDefaultValue();
     }

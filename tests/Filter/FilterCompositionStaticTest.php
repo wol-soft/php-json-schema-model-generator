@@ -66,15 +66,15 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
             // ComposedItem template resets $value to the original input after each branch evaluation.
             'filter inside allOf branch (with outer filter)' => [
                 'FilterCompositionFilterInBranch.json',
-                '/A filter keyword inside a allOf composition branch is not supported'
-                    . ' for property filteredProperty.*branch #1/',
+                '/^A filter keyword inside branch #1 of the \'allOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Same as above; the rejection applies regardless of whether the property itself also
             // declares an outer filter.
             'filter inside allOf branch (no outer filter)' => [
                 'FilterCompositionFilterInBranchNoOuterFilter.json',
-                '/A filter keyword inside a allOf composition branch is not supported'
-                    . ' for property filteredProperty.*branch #1/',
+                '/^A filter keyword inside branch #1 of the \'allOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Root-level allOf constrains the filtered subproperty with output-type-space keywords.
             'root-level allOf constrains filtered subproperty with output-type constraint' => [
@@ -116,55 +116,52 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
             // message names the conditional and not the enclosing allOf.
             'filter inside if sub-schema within allOf branch' => [
                 'FilterCompositionFilterInNestedIfBranch.json',
-                '/^A filter keyword inside an if\/then\/else composition branch is not supported'
-                    . ' for property filteredProperty in file .*\.json \(if sub-schema\)\.'
-                    . ' at line \d+, column \d+$/',
+                '/^A filter keyword inside the \'if\' sub-schema of an \'if\/then\/else\' composition is not'
+                    . ' supported for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Detection of a nested composition does not rely on the enclosing level scanning into it:
             // every nesting level rejects a filter in its own branches, here an allOf within an allOf.
             'filter inside allOf nested in an allOf branch' => [
                 'FilterCompositionFilterInNestedAllOfBranch.json',
-                '/^A filter keyword inside a allOf composition branch is not supported'
-                    . ' for property filteredProperty in file .*\.json \(branch #1\)\.'
-                    . ' at line \d+, column \d+$/',
+                '/^A filter keyword inside branch #1 of the \'allOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Filter inside a not branch: same $value-reset issue as for array composition keywords.
             'filter inside not branch' => [
                 'FilterCompositionFilterInNotBranch.json',
-                '/A filter keyword inside a not composition branch is not supported'
-                    . ' for property filteredProperty/',
+                '/^A filter keyword inside a \'not\' composition branch is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Filter inside an anyOf branch: same $value-reset issue.
             'filter inside anyOf branch' => [
                 'FilterCompositionFilterInAnyOfBranch.json',
-                '/A filter keyword inside a anyOf composition branch is not supported'
-                    . ' for property filteredProperty.*branch #1/',
+                '/^A filter keyword inside branch #1 of the \'anyOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Filter inside a oneOf branch: same $value-reset issue.
             'filter inside oneOf branch' => [
                 'FilterCompositionFilterInOneOfBranch.json',
-                '/A filter keyword inside a oneOf composition branch is not supported'
-                    . ' for property filteredProperty.*branch #1/',
+                '/^A filter keyword inside branch #1 of the \'oneOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Filter inside an if/then/else sub-schema: same $value-reset issue.
             'filter inside if\/then\/else branch' => [
                 'FilterCompositionFilterInIfThenElseIfThenElseBranch.json',
-                '/A filter keyword inside an if\/then\/else composition branch is not supported'
-                    . ' for property filteredProperty.*if sub-schema/',
+                '/^A filter keyword inside the \'if\' sub-schema of an \'if\/then\/else\' composition is not'
+                    . ' supported for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Filter inside an anyOf nested in an allOf branch: the anyOf level rejects its own branch,
             // so the message names the anyOf and not the enclosing allOf.
             'filter inside nested allOf\/anyOf branch' => [
                 'FilterCompositionFilterInNestedBranch.json',
-                '/^A filter keyword inside a anyOf composition branch is not supported'
-                    . ' for property filteredProperty in file .*\.json \(branch #1\)\.'
-                    . ' at line \d+, column \d+$/',
+                '/^A filter keyword inside branch #1 of the \'anyOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // Filter inside a not nested in an allOf branch: the not level rejects it and names itself.
             'filter inside not sub-schema within allOf branch' => [
                 'FilterCompositionFilterInNestedNotBranch.json',
-                '/^A filter keyword inside a not composition branch is not supported'
-                    . ' for property filteredProperty in file .*\.json\. at line \d+, column \d+$/',
+                '/^A filter keyword inside a \'not\' composition branch is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
             // anyOf branch spanning both input and output type-spaces is ambiguous.
             'anyOf with single Mixed branch' => [
@@ -176,8 +173,8 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
             // branchContainsFilter scans properties of non-object branches and detects the inner filter.
             'filter in properties of non-object-typed allOf branch' => [
                 'FilterCompositionFilterInNonObjectBranchProperty.json',
-                '/A filter keyword inside a allOf composition branch is not supported'
-                    . ' for property filteredProperty.*branch #1/',
+                '/^A filter keyword inside branch #1 of the \'allOf\' composition is not supported'
+                    . ' for property \'filteredProperty\' in file .*\\.json at line \\d+, column \\d+$/',
             ],
         ];
     }
@@ -244,7 +241,7 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
             // Same reasoning as for allOf: boolean schemas carry no type-space keywords; checker skips.
             'root-level if with boolean false constraint on filtered subproperty' =>
                 ['FilterCompositionRootIfBooleanConstraint.json'],
-            // allOf branch sets the parent type to string via synchronous transferPropertyType.
+            // allOf branch sets the parent type to string via synchronous CompositionTypeTransfer.
             // if/then/else branches have no type keyword so getBranchTypeNames returns null —
             // they cannot conflict with the parent type and the schema is accepted without error.
             'allOf-derived parent type with if\/then\/else untyped branches' =>
@@ -282,8 +279,9 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            '/Filter stringToInt on property filteredProperty.*can never be executed'
-                . '.*allOf type constraints \(int\) exclude all input types accepted by the filter \(string\)/',
+            "/^Filter 'stringToInt' on property 'filteredProperty' in file \\S+\\.json can never be executed:"
+                . " the allOf type constraints 'integer' exclude all input types accepted by the filter 'string'"
+                . ' at line \\d+, column \\d+$/',
         );
 
         // allOf requires integer values but stringToInt only accepts strings; no value
@@ -310,8 +308,9 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            '/Filter stringToInt on property filteredProperty.*can never be executed'
-                . '.*allOf type constraints \(int\) exclude all input types accepted by the filter \(string\)/',
+            "/^Filter 'stringToInt' on property 'filteredProperty' in file \\S+\\.json can never be executed:"
+                . " the allOf type constraints 'integer' exclude all input types accepted by the filter 'string'"
+                . ' at line \\d+, column \\d+$/',
         );
 
         $this->generateClassFromFile(
@@ -335,7 +334,9 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Property 'filteredProperty' is defined with conflicting types in allOf composition branches/",
+            "/^Property 'filteredProperty' is defined with conflicting types in allOf composition branches"
+                . ' \\(file \\S+\\): allOf requires all constraints to hold simultaneously, making this schema'
+                . ' unsatisfiable at line \\d+, column \\d+$/',
         );
 
         // Contradictory branches: integer AND string simultaneously — impossible. The
@@ -360,8 +361,9 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            '/Filter dateTime on property filteredProperty.*can never be executed'
-                . '.*allOf type constraints \(object\) exclude/',
+            "/^Filter 'dateTime' on property 'filteredProperty' in file \\S+\\.json can never be executed:"
+                . " the allOf type constraints 'object' exclude all input types accepted by the filter"
+                . " \\['string', 'integer', 'number', 'null'\\] at line \\d+, column \\d+$/",
         );
 
         $this->generateClassFromFile('FilterCompositionAllOfObjectBranchOutput.json');

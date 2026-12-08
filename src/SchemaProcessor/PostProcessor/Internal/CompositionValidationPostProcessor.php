@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\MethodInterface;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -104,7 +105,7 @@ class CompositionValidationPostProcessor extends PostProcessor
                 'Track the internal validation state of composed validations',
             ))
                 ->setInternal(true)
-                ->setDefaultValue(array_fill_keys($compositionValidatorKeys, [])),
+                ->setDefaultValue(DefaultValue::fromValue(array_fill_keys($compositionValidatorKeys, []))),
         );
     }
 
@@ -177,7 +178,7 @@ class CompositionValidationPostProcessor extends PostProcessor
                 $schema->addProperty(
                     (new Property($name, new PropertyType('array'), new JsonSchema(__FILE__, []), $description))
                         ->setInternal(true)
-                        ->setDefaultValue([]),
+                        ->setDefaultValue(DefaultValue::fromValue([])),
                 );
             }
 

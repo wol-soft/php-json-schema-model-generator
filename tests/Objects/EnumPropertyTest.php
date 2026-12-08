@@ -6,14 +6,14 @@ namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\EnumException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
 #[ApplicableDrafts]
 class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -398,23 +398,29 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => null]);
     }
 
+    /**
+     * Every object value of an enum is kept: the values are deduplicated by their JSON value. Deduplicating them with
+     * array_unique() was rejected: it compares the values as strings, every array becomes "Array", so only the first
+     * object value was kept and the class rejected the others.
+     */
+    public function testEnumWithSeveralObjectValuesAcceptsEachValue(): void
+    {
+        $className = $this->generateClassFromFile(
+            'SeveralObjectValues.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(['a' => 1], (new $className(['property' => ['a' => 1]]))->getProperty());
+        $this->assertSame(['b' => 2], (new $className(['property' => ['b' => 2]]))->getProperty());
+    }
+
     public function testEmptyEnumThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/^Empty enum property 'property' in file .*\.json at line \d+, column \d+$/",
+            "/^Empty enum property 'property' in file .+\\.json at line \\d+, column \\d+$/",
         );
         $this->generateEnumClass('string', []);
-    }
-
-    public function testInvalidDefaultValueThrowsAnException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/^Invalid default value 11 for enum property 'property' in file .*\.json at line \d+, column \d+$/",
-        );
-
-        $this->generateClassFromFile('EnumPropertyInvalidDefaultValue.json');
     }
 
     protected function generateEnumClass(string $type, array $enumValues, $required = false): string

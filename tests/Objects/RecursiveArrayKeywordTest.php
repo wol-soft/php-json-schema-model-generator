@@ -91,7 +91,7 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                 * Tuple array 'additional item' contains invalid additional items
                   - invalid additional item '1'
                     * Invalid tuple item in array 'additional item':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array additional item': requires 'string', got 'integer'
             MSG,
         );
@@ -137,7 +137,7 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
             Tuple array 'chain' contains invalid additional items
               - invalid additional item '1'
                 * Invalid tuple item in array 'additional item':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array additional item': requires 'int', got 'string'
             MSG,
         );
@@ -152,7 +152,7 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                 * Tuple array 'additional item' contains invalid additional items
                   - invalid additional item '1'
                     * Invalid tuple item in array 'additional item':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array additional item': requires 'string', got 'integer'
             MSG,
         );
@@ -215,7 +215,7 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                 * Invalid unevaluated items in array 'unevaluated item':
                   - invalid unevaluated item #1
                     * Invalid tuple item in array 'unevaluated item':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array unevaluated item': requires 'string', got 'integer'
             MSG,
         );
@@ -260,7 +260,7 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                     * Invalid unevaluated items in array 'unevaluated item':
                       - invalid unevaluated item #1
                         * Invalid tuple item in array 'unevaluated item':
-                          - invalid tuple #1
+                          - invalid tuple #0
                             * Invalid type for 'tuple item #0 of array unevaluated item': requires 'int', got 'string'
             MSG,
         );
@@ -815,7 +815,7 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Provided JSON for 'tuple item #1 of array tree' contains not allowed unevaluated items [#2]
             MSG,
         );
@@ -826,9 +826,9 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
             MSG,
         );
@@ -841,13 +841,13 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
             $configuration->collectErrors()
                 ? <<<'MSG'
                 Invalid tuple item in array 'tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid type for 'tuple item #1 of array tree': requires 'array', got 'integer'
                 Provided JSON for 'tree' contains not allowed unevaluated items [#2, #3]
                 MSG
                 : <<<'MSG'
                 Invalid tuple item in array 'tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid type for 'tuple item #1 of array tree': requires 'array', got 'integer'
                 MSG,
         );
@@ -903,12 +903,12 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                   Requires to match all composition elements but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                           Requires to match all composition elements but matched 0 elements
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #2
+                              - invalid tuple #1
                                 * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
                 MSG,
             ],
@@ -920,12 +920,12 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                           Requires to match at least one composition element
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #2
+                              - invalid tuple #1
                                 * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
                           - Composition element #2: Failed
                             * Array 'tuple item #1 of array tree' must not contain more than 0 items
@@ -941,12 +941,12 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                   Requires to match one composition element but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                           Requires to match one composition element but matched 0 elements
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #2
+                              - invalid tuple #1
                                 * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
                           - Composition element #2: Failed
                             * Array 'tuple item #1 of array tree' must not contain more than 0 items
@@ -962,12 +962,12 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                   - Condition: Valid
                   - Conditional branch failed:
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
                           - Condition: Valid
                           - Conditional branch failed:
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #2
+                              - invalid tuple #1
                                 * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
                 MSG,
             ],
@@ -980,13 +980,13 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                     * Array 'tree' must not contain more than 0 items
                   - Conditional branch failed:
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
                           - Condition: Failed
                             * Array 'tuple item #1 of array tree' must not contain more than 0 items
                           - Conditional branch failed:
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #2
+                              - invalid tuple #1
                                 * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
                 MSG,
             ],
@@ -1034,9 +1034,9 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
             $configuration->collectErrors()
                 ? <<<'MSG'
                 Invalid tuple item in array 'tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid unevaluated items in array 'tuple item #1 of array tuple item #1 of array tree':
                           - invalid unevaluated item #2
                             * Invalid type for 'unevaluated item': requires 'int', got 'string'
@@ -1046,9 +1046,9 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                 MSG
                 : <<<'MSG'
                 Invalid tuple item in array 'tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid unevaluated items in array 'tuple item #1 of array tuple item #1 of array tree':
                           - invalid unevaluated item #2
                             * Invalid type for 'unevaluated item': requires 'int', got 'string'

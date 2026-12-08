@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Utils;
 
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\PropertyValidationMethod;
 use PHPModelGenerator\Model\Schema;
@@ -13,6 +14,7 @@ use PHPModelGenerator\Model\Validator\ExtractedMethodValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 
 class RenderHelper
 {
@@ -31,6 +33,44 @@ class RenderHelper
         return $value === null;
     }
 
+    /**
+     * The code of the default the generated class assigns to the property, null if it assigns none (a null default
+     * isn't assigned: a property which isn't provided is null anyway)
+     */
+    public function getAssignedDefaultValue(PropertyInterface $property): ?string
+    {
+        return DefaultValue::assignedTo($property)?->getCode();
+    }
+
+    /**
+     * The condition under which the generated class stores the empty array of an optional array property with
+     * setDefaultArraysToEmptyArray() enabled without processing the value, null for any other property: a missing
+     * value (unless the schema states a default, which replaces it and is processed like a provided value) and a
+     * provided null. The empty array stands for an absent value, which the optional property accepts, so it is neither
+     * filtered nor validated, also when the array has a filter of its own (a transforming filter of the array then
+     * holds the empty array instead of its output for an absent value).
+     *
+     * Rejected alternatives:
+     * - Processing it like a provided value: a keyword rejecting the empty array (e.g. a minItems) made the optional
+     *   property required.
+     * - Processing it only for an array with a filter: the minItems of a filtered array would still reject it.
+     * - Running only the filters of the array on it: needs a second rendering path executing the filter validators
+     *   without the other validators.
+     */
+    public function getEmptyArrayFallbackCondition(PropertyInterface $property): ?string
+    {
+        if (!DefaultArrayToEmptyArrayDecorator::isAppliedTo($property)) {
+            return null;
+        }
+
+        $name = self::exportScalar($property->getName());
+        $statedDefault = DefaultValue::assignedTo($property);
+
+        return $statedDefault !== null && $statedDefault->isStatedBySchema()
+            ? "array_key_exists($name, \$modelData) && \$modelData[$name] === null"
+            : "(\$modelData[$name] ?? null) === null";
+    }
+
     public function exportValue(mixed $value): string
     {
         if (is_string($value)) {
@@ -38,6 +78,16 @@ class RenderHelper
         }
 
         return json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: var_export($value, true);
+    }
+
+    /**
+     * Neutralise the docblock terminator in schema-provided text (descriptions, comments, examples, property names)
+     * which is rendered into a generated docblock: a verbatim "*" followed by "/" would close the docblock early and
+     * turn the remaining text into PHP code. Nothing else is rewritten, so the text stays as documented.
+     */
+    public static function escapeDocBlockText(string $text): string
+    {
+        return str_replace('*/', '*\/', $text);
     }
 
     public function getSimpleClassName(string $fqcn): string
@@ -100,26 +150,6 @@ class RenderHelper
 
         return "(\n" . str_repeat('    ', $indentLevel + 1) . self::indent($check, $indentLevel + 1)
             . "\n" . str_repeat('    ', $indentLevel) . ')';
-    }
-
-    /**
-     * Escape a value for the use inside of a single quoted string of the generated code. Only the backslash and the
-     * single quote are special in a single quoted string. addslashes() was rejected: it also escapes the double
-     * quote, which a single quoted string doesn't know: the backslash stays part of the string and the value changes
-     * (the key of a property named `say "hi"` would never be found in the provided data).
-     *
-     * A control character (a line break, a tab, ...) leaves the single quoted string and is concatenated as an escape
-     * sequence of a double quoted string (`'a' . "\n" . 'b'`): written as it is, a line break inside the literal
-     * receives the indentation of the generated code and changes the value. Every caller embeds the result into a
-     * single quoted string in the position of an expression, where the concatenation is valid.
-     */
-    public static function escapeSingleQuoted(string $value): string
-    {
-        return preg_replace_callback(
-            self::CONTROL_CHARACTERS_PATTERN,
-            static fn(array $match): string => "' . " . self::exportDoubleQuoted($match[0]) . " . '",
-            addcslashes($value, "'\\"),
-        );
     }
 
     /**
@@ -196,9 +226,11 @@ class RenderHelper
      */
     public function isPropertyNullable(PropertyInterface $property, bool $outputType = false): bool
     {
+        $implicitNullAllowed = $this->generatorConfiguration->isImplicitNullAllowed();
+
         return !$property->isRequired()
-            && ($outputType || $this->generatorConfiguration->isImplicitNullAllowed())
-            && !($property->getDefaultValue() !== null && !$this->generatorConfiguration->isImplicitNullAllowed());
+            && ($outputType || $implicitNullAllowed)
+            && !(DefaultValue::assignedTo($property) !== null && !$implicitNullAllowed);
     }
 
     public function getType(PropertyInterface $property, bool $outputType = false, bool $forceNullable = false): string
@@ -219,13 +251,14 @@ class RenderHelper
             return implode(' | ', array_unique($names));
         }
 
-        // Single type — preserve ?Type shorthand, except for the null type: it already contains null and PHP rejects
-        // "?null". Dropping the shorthand here covers every declaration (getter, setter, builder, accessors of
-        // additional properties) and every source of the nullability (optional, implicit null, a forced nullable
-        // type). Clearing the type of a null const/enum (as the null type of a schema does) was rejected: the
+        // Single type — preserve ?Type shorthand, except for `null` and `mixed`: they contain null already and PHP
+        // rejects them marked as nullable (`?null` is a fatal error when the class is loaded), e.g. the optional
+        // property of a null const. Dropping the shorthand here covers every declaration (getter, setter, builder,
+        // accessors of additional properties) and every source of the nullability (optional, implicit null, a forced
+        // nullable type). Clearing the type of a null const/enum (as the null type of a schema does) was rejected: the
         // getters of a required null const would lose their `null` declaration and each source producing a null-only
         // type would need the same special handling.
-        return ($nullable && $names[0] !== 'null' ? '?' : '') . $names[0];
+        return ($nullable && !in_array($names[0], ['null', 'mixed'], true) ? '?' : '') . $names[0];
     }
 
     public function getTypeHintAnnotation(
@@ -462,14 +495,21 @@ class RenderHelper
     }
 
     /**
+     * The PHP literal of a scalar, the way every text of the schema (a property name, a pattern, a JSON pointer, ...)
+     * is embedded into the generated code: the complete literal including its quotes, so the caller never escapes on
+     * its own.
+     *
      * var_export(null, true) returns the string "NULL" - unlike its output for true/false, which is already
      * lowercase "true"/"false" - so it's the one scalar case PSR-12's lowercase-constant rule always rejects.
      *
      * var_export() writes a control character of a string as it is: a line break would split the literal over two
-     * lines of the generated code, and the indentation of the generated code would become part of the value. Such a
-     * string is written as a double quoted string with escape sequences instead.
+     * lines of the generated code, and the indentation of the generated code would become part of the value (the
+     * presence check of a property named "line\nbreak" looked up a different key). Such a string is written as a
+     * double quoted string with escape sequences instead. Escaping the value for the use inside of a single quoted
+     * string written by the caller was rejected: every caller had to know about the quotes, and a control character
+     * required closing the string and concatenating a double quoted one.
      */
-    private static function exportScalar(mixed $value): string
+    public static function exportScalar(mixed $value): string
     {
         return match (true) {
             $value === null => 'null',

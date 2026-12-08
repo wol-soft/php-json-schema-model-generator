@@ -1,0 +1,57 @@
+{
+  "type": "object",
+  "properties": {
+    "it's": {
+      "type": "string"
+    },
+    "back\\slash": {
+      "type": "string"
+    },
+    "dq\"uote": {
+      "type": "string"
+    },
+    "dollar$var": {
+      "type": "string"
+    },
+    "end*/comment": {
+      "type": "string"
+    },
+    "trailing\\": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "it's",
+    "dq\"uote"
+  ],
+  "dependencies": {
+    "back\\slash": [
+      "trailing\\"
+    ],
+    "trailing\\": [
+      "end*/comment"
+    ],
+    "it's": {
+      "properties": {
+        "dq\"uote": {
+          "minLength": 1
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^d": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "it's": {
+          "filter": "trim",
+          "minLength": 2
+        }
+      }
+    }
+  ]
+}

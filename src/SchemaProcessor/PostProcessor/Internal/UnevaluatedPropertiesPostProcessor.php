@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\UnsupportedSchemaFeatureException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\MethodInterface;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -368,7 +369,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
             ))
                 ->setInternal(true)
-                ->setDefaultValue([]),
+                ->setDefaultValue(DefaultValue::fromValue([])),
         );
 
         return true;
@@ -426,7 +427,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                     new JsonSchema(__FILE__, []),
                 ))
                     ->setInternal(true)
-                    ->setDefaultValue([]),
+                    ->setDefaultValue(DefaultValue::fromValue([])),
             );
         }
 
@@ -445,7 +446,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                     new JsonSchema(__FILE__, []),
                 ))
                     ->setInternal(true)
-                    ->setDefaultValue([]),
+                    ->setDefaultValue(DefaultValue::fromValue([])),
             );
         }
     }
@@ -717,7 +718,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                         new JsonSchema(__FILE__, []),
                     ))
                         ->setInternal(true)
-                        ->setDefaultValue([]),
+                        ->setDefaultValue(DefaultValue::fromValue([])),
                 );
 
                 return;

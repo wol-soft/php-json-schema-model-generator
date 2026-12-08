@@ -7,21 +7,21 @@ namespace PHPModelGenerator\Tests\Objects;
 use PHPModelGenerator\Attributes\SchemaName;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
+use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 use ReflectionClass;
 use ReflectionProperty;
 use stdClass;
-use PHPUnit\Framework\Attributes\DataProvider;
-use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
-use PHPUnit\Framework\Attributes\WithoutErrorHandler;
 
 #[ApplicableDrafts]
 class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -874,6 +874,33 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('Hannes', $object->getPerson()->getColleague()->getName());
         $this->assertSame(42, $object->getPerson()->getColleague()->getAge());
+    }
+
+    /**
+     * The same relative external $ref written in two different $id scopes of one document names two
+     * different files: the documentScoped property resolves it against the document (a string
+     * target), the target property of the idScoped definition against the $id of its definition (an
+     * integer target). Caching the resolved file by the raw $ref string alone was rejected: the
+     * reference resolved first decided the file for both, so the idScoped target rejected an int.
+     * The $id is a file://localhost URL, which resolves like a network $id without leaving the
+     * machine; its directory is chosen so the relative $ref leads to the nested copy of the target.
+     */
+    public function testSameRelativeReferenceInDifferentIdScopesResolvesAgainstEachScope(): void
+    {
+        $idScopeDirectory = dirname(TEST_BASE_DIR) . '/ReferencePropertyTest_external/idScope/scope';
+
+        $className = $this->generateClassFromFileTemplate(
+            'SameRelativeReferenceInDifferentIdScopes.json',
+            ["file://localhost$idScopeDirectory/anchor.json"],
+        );
+
+        $object = new $className([
+            'documentScoped' => ['value' => 'text'],
+            'idScoped' => ['target' => ['value' => 42]],
+        ]);
+
+        $this->assertSame('text', $object->getDocumentScoped()->getValue());
+        $this->assertSame(42, $object->getIdScoped()->getTarget()->getValue());
     }
 
     public function testInvalidBaseReferenceThrowsAnException(): void
@@ -1775,6 +1802,58 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
         // rather than inheriting the array item's non-nullable one.
         $itemClass = $object->getList()[0]::class;
         $this->assertSame([$itemClass, 'null'], $this->getReturnTypeNames($className, 'getSingle'));
+    }
+
+    /**
+     * An empty reference token of a JSON pointer selects the member with the empty key (RFC 6901): the pointer
+     * `#/$defs//$defs/` walks `$defs`, the empty key, `$defs` and the empty key again, and `#/` selects the empty key
+     * of the document root. Neither the registration of the definitions of a schema nor the resolution of the pointer
+     * may drop the empty tokens or loop on them.
+     */
+    public function testRefPointerWithEmptyReferenceTokensResolvesTheMemberWithTheEmptyKey(): void
+    {
+        $className = $this->generateClassFromFile('EmptyTokensInRefPointer.json');
+
+        $object = new $className(['item' => 1.5, 'rootEmptyKey' => 'a']);
+        $this->assertSame(1.5, $object->getItem());
+        $this->assertSame('a', $object->getRootEmptyKey());
+
+        try {
+            new $className(['item' => 'a']);
+            $this->fail('Expected a ValidationException for the item');
+        } catch (ValidationException $exception) {
+            $this->assertSame("Invalid type for 'item': requires 'float', got 'string'", $exception->getMessage());
+        }
+
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessage("Invalid type for 'rootEmptyKey': requires 'string', got 'integer'");
+
+        new $className(['rootEmptyKey' => 1]);
+    }
+
+    /**
+     * A pointer with empty reference tokens which doesn't select a member is an unresolved reference, as it is
+     * without empty tokens: the tokens must neither be dropped (which would resolve the pointer to a different
+     * schema) nor exhaust the memory.
+     */
+    #[DataProvider('unresolvedEmptyTokenReferenceProvider')]
+    public function testRefPointerWithEmptyReferenceTokensWhichIsNotResolvedThrowsAnException(string $reference): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            sprintf('/^Unresolved Reference %s in file .*\.json$/', preg_quote($reference, '/')),
+        );
+
+        $this->generateClassFromFileTemplate('EmptyTokensInUnresolvedRefPointer.json', [$reference]);
+    }
+
+    public static function unresolvedEmptyTokenReferenceProvider(): array
+    {
+        return [
+            'missing member behind an empty token' => ['#/$defs//missing'],
+            'trailing empty token below a schema without the empty key' => ['#/$defs//$defs//'],
+            'empty token of a member which does not exist' => ['#/$defs///'],
+        ];
     }
 
     /**

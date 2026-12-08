@@ -6,13 +6,16 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class DefaultArrayToEmptyArrayDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class DefaultArrayToEmptyArrayDecorator implements PropertyDecoratorInterface
 {
+    public static function isAppliedTo(PropertyInterface $property): bool
+    {
+        return array_filter(
+            $property->getDecorators(),
+            static fn(PropertyDecoratorInterface $decorator): bool => $decorator instanceof self,
+        ) !== [];
+    }
+
     /**
      * @inheritdoc
      */

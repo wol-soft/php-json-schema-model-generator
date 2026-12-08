@@ -18,8 +18,6 @@ class RecursiveDirectoryProvider implements SchemaProviderInterface
     private string $sourceDirectory;
 
     /**
-     * RecursiveDirectoryProvider constructor.
-     *
      * @throws FileSystemException
      */
     public function __construct(string $sourceDirectory)

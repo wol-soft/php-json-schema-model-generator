@@ -552,7 +552,7 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'openTuple':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array openTuple': requires 'string', got 'integer'
                 Provided JSON for 'openTuple' contains not allowed unevaluated items [#0, #1]
                 MSG
@@ -561,7 +561,7 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'openTuple':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array openTuple': requires 'string', got 'integer'
                 MSG,
         );

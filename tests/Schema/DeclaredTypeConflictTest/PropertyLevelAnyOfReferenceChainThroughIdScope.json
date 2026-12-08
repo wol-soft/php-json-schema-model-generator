@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "string",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/idScoped"
+        },
+        {
+          "type": "string",
+          "minLength": 10
+        }
+      ]
+    }
+  },
+  "$defs": {
+    "idScoped": {
+      "$id": "%s",
+      "$ref": "../DeclaredTypeConflictTest_external/idScopedChainTarget.json"
+    }
+  }
+}

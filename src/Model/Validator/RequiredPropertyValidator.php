@@ -17,8 +17,6 @@ class RequiredPropertyValidator extends PropertyValidator
 
     public function getCheck(): string
     {
-        $escapedName = RenderHelper::escapeSingleQuoted($this->property->getName());
-
-        return "!array_key_exists('$escapedName', \$modelData)";
+        return '!array_key_exists(' . RenderHelper::exportScalar($this->property->getName()) . ', $modelData)';
     }
 }

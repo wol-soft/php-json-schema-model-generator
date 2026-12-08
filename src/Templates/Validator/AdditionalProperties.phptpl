@@ -4,6 +4,9 @@
     {% endif %}
 
     foreach (array_diff(array_keys($properties), {{ additionalProperties }}) as $propertyKey) {
+        // numerical array indices are auto casted to int
+        $propertyKey = (string) $propertyKey;
+
         {% if patternProperties %}
             foreach ({{ patternProperties }} as $pattern) {
                 if (preg_match($pattern, $propertyKey)) {

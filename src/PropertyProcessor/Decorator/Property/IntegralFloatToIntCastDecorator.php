@@ -25,15 +25,6 @@ class IntegralFloatToIntCastDecorator implements PropertyDecoratorInterface
      */
     public function decorate(string $input, PropertyInterface $property, bool $nestedProperty): string
     {
-        return self::cast($input);
-    }
-
-    /**
-     * The expression which casts the value of the given expression to int if it is an integral float. Also used by
-     * the enum and const checks of a property which holds integers and floats (see JsonValueCheck).
-     */
-    public static function cast(string $input): string
-    {
         return '(static fn(mixed $value): mixed => is_float($value) && floor($value) === $value'
             . ' && $value >= -9.2233720368547758E+18 && $value < 9.2233720368547758E+18'
             . " ? (int) \$value : \$value)($input)";

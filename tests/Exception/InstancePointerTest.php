@@ -36,8 +36,8 @@ use Throwable;
 class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
-     * The keys of the invalid tuples are 1-based (the message reports the first tuple item as "invalid tuple #1"),
-     * a pointer addresses the 0-based index of the array.
+     * The keys of the invalid tuples and the pointers both address the 0-based index of the array (the message reports
+     * the first tuple item as "invalid tuple #0").
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodDataProvider')]
@@ -49,13 +49,13 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
         $tupleException = $exception instanceof ErrorRegistryException ? $exception->getErrors()[0] : $exception;
 
         $this->assertInstanceOf(InvalidTupleException::class, $tupleException);
-        $this->assertSame([1], array_keys($tupleException->getInvalidTuples()));
+        $this->assertSame([0], array_keys($tupleException->getInvalidTuples()));
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'pair':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid tuple item in array 'tuple item #0 of array pair':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid type for 'tuple item #1 of array tuple item #0 of array pair': requires 'int', got 'string'
             MSG,
             $tupleException->getMessage(),

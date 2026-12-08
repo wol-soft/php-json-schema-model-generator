@@ -9,17 +9,19 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
-use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeConflictChecker;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Filter\CompositionCompatibilityChecker;
+use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\ArrayItemFilterScope;
 use PHPModelGenerator\Utils\RenderHelper;
-use PHPModelGenerator\Utils\TypeIntersection;
 
 class IfValidatorFactory
     extends AbstractCompositionValidatorFactory
@@ -43,28 +45,32 @@ class IfValidatorFactory
 
         $json = $propertySchema->getJson();
 
-        if (!isset($json['then']) && !isset($json['else'])) {
-            throw new SchemaException(
-                sprintf(
-                    'Incomplete conditional composition for property %s in file %s',
-                    $property->getName(),
-                    $property->getJsonSchema()->getFile(),
-                ),
-                $property->getJsonSchema(),
-            );
-        }
-
         $json = $this->resolveBooleanBranches($json, $property, $schemaProcessor);
 
         if ($json === null) {
             return;
         }
 
+        // An `if` without an effective then/else can't change the validation result, but the items and properties it
+        // evaluates still count for an enclosing unevaluatedItems/unevaluatedProperties when the condition matches.
+        // Rejecting the schema with a SchemaException was rejected: the schema is valid. Dropping the conditional
+        // was rejected as well: the evaluated items and properties would be lost, a valid instance would be
+        // rejected as having unevaluated items.
+        if (!isset($json['then']) && !isset($json['else'])) {
+            $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
+                "'if' for property '{property}' has no effective 'then' or 'else' branch: it doesn't change the"
+                    . ' validation result and only credits the items or properties it evaluates to an enclosing'
+                    . ' unevaluatedItems or unevaluatedProperties',
+                ['property' => $property->getName()],
+            );
+        }
+
         // Inherit the parent type into if/then/else sub-schemas before the filter check so
         // that sub-schemas that inherit 'object' are correctly recognised as object-typed.
         // Object-typed sub-schemas create nested schemas whose properties are processed
         // independently and are not subject to ComposedItem $value reset.
-        [$propertySchema] = $this->inheritPropertyType($schemaProcessor, $property, $propertySchema->withJson($json));
+        [$propertySchema] = (new BranchTypeInheritance($schemaProcessor, $schema, $this->key))
+            ->inherit($propertySchema->withJson($json));
         $json = $propertySchema->getJson();
 
         // Check for filter keywords in if/then/else sub-schemas after type inheritance.
@@ -79,11 +85,11 @@ class IfValidatorFactory
             ) {
                 throw new SchemaException(
                     sprintf(
-                        'A filter keyword inside an if/then/else composition branch is not supported'
-                            . ' for property %s in file %s (%s sub-schema).',
+                        "A filter keyword inside the '%s' sub-schema of an 'if/then/else' composition is not"
+                            . " supported for property '%s' in file %s",
+                        $keyword,
                         $property->getName(),
                         $property->getJsonSchema()->getFile(),
-                        $keyword,
                     ),
                     $property->getJsonSchema(),
                 );
@@ -153,7 +159,24 @@ class IfValidatorFactory
             );
         }
 
-        $this->applyIfThenElseTypeSemantics($property, $properties);
+        $this->applyIfThenElseTypeSemantics($schemaProcessor, $property, $properties);
+
+        $conditionalSchemas = array_values(array_filter($properties));
+        $resolvedConditionalSchemas = 0;
+        foreach ($conditionalSchemas as $conditionalSchema) {
+            $conditionalSchema->onResolve(function () use (
+                &$resolvedConditionalSchemas,
+                $conditionalSchemas,
+                $schemaProcessor,
+                $schema,
+                $property,
+            ): void {
+                if (++$resolvedConditionalSchemas === count($conditionalSchemas)) {
+                    (new NumberRetyper($schemaProcessor, $schema))
+                        ->retypeForIntegerSchemas($property, $conditionalSchemas);
+                }
+            });
+        }
 
         $property->addValidator(
             (new ConditionalPropertyValidator(
@@ -205,6 +228,8 @@ class IfValidatorFactory
             $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($branchSchema),
         );
 
+        $branchProperty->markAsAlwaysFalseBranch();
+
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
         $branchProperty->onResolve(function () use ($branchProperty): void {
@@ -238,7 +263,7 @@ class IfValidatorFactory
                     if (isset($json['then'])) {
                         $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
                             "if: false for property '{property}' — then branch will never apply"
-                                . " (condition never matches); no constraint generated.",
+                                . " (condition never matches); no constraint generated",
                             ['property' => $property->getName()],
                         );
                     }
@@ -279,7 +304,7 @@ class IfValidatorFactory
                 if (isset($json['else'])) {
                     $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
                         "if: true for property '{property}' — else branch will never apply"
-                            . " (condition always matches); no constraint generated.",
+                            . " (condition always matches); no constraint generated",
                         ['property' => $property->getName()],
                     );
                 }
@@ -323,27 +348,18 @@ class IfValidatorFactory
             }
         }
 
-        if (!isset($json['then']) && !isset($json['else'])) {
-            return null;
-        }
-
         return $json;
     }
 
     /**
-     * Apply type widening and conflict detection for property-level if/then/else.
+     * The type handling of the then and else branches, once every existing one of them is resolved:
      *
-     * When both then and else branches are present, a coordinated callback fires after both
-     * resolve to:
-     * - Detect unsatisfiable schemas: if the parent property has a declared type that is
-     *   incompatible (empty intersection) with BOTH then and else types, throw SchemaException.
-     * - Widen the property type: when the parent property has no declared type, compute the
-     *   union of then and else types (anyOf-like semantics) and apply it to the parent property.
-     *
-     * If else is absent, the absent branch accepts any value when `if` evaluates to false, so
-     * the composition cannot constrain the type further; widening is skipped (property stays
-     * mixed). Conflict detection also requires both branches to be present — a single conflicting
-     * branch does not make the schema unsatisfiable.
+     * - The `type` of each branch is checked against the type declared on the property, see
+     *   BranchTypeConflictChecker::assertConditionalSatisfiable(). This applies to a lone then or else branch and to
+     *   the branches of an object-level if/then/else as well, as the check reads the `type` keywords.
+     * - Without a declared type the property is widened to the union of the then and else types (anyOf-like
+     *   semantics). An absent branch accepts any value when it is selected, so the type can't be narrowed without
+     *   both branches. Object-level branches create nested schemas whose type merging is owned by PropertyMerger.
      *
      * The parent type is captured at call time (before branch resolution) to avoid reading a
      * value that may have been mutated by concurrent onResolve side-effects.
@@ -353,132 +369,53 @@ class IfValidatorFactory
      * @throws SchemaException
      */
     private function applyIfThenElseTypeSemantics(
+        SchemaProcessor $schemaProcessor,
         PropertyInterface $property,
         array $properties,
     ): void {
         $thenProperty = $properties['then'];
         $elseProperty = $properties['else'];
+        $branches = array_filter([$thenProperty, $elseProperty]);
 
-        if ($thenProperty === null || $elseProperty === null) {
-            // Absent branch = untyped (accepts any value on that path) — no type widening or
-            // conflict detection possible without both branches.
+        if ($branches === []) {
             return;
         }
 
         // Capture before any branch-resolution callback can mutate the parent type.
         $originalParentType = $property->getType(true);
 
-        $resolvedCount = 0;
-        $onBothResolved = function () use (
-            &$resolvedCount,
+        $resolvedBranches = 0;
+        $onBranchesResolved = function () use (
+            &$resolvedBranches,
+            $schemaProcessor,
             $property,
+            $branches,
             $thenProperty,
             $elseProperty,
             $originalParentType,
         ): void {
-            $resolvedCount++;
-            if ($resolvedCount < 2) {
+            if (++$resolvedBranches < count($branches)) {
                 return;
             }
 
-            // Object-level if/then/else creates nested schemas in the branches; type merging for
-            // that case is owned by PropertyMerger. Skip here to avoid false conflict detection
-            // (the parent 'object' type and branch generated-class types appear disjoint to
-            // TypeIntersection::compute even though they are semantically compatible).
-            if ($thenProperty->getNestedSchema() !== null || $elseProperty->getNestedSchema() !== null) {
+            (new BranchTypeConflictChecker($schemaProcessor->getGeneratorConfiguration()))
+                ->assertConditionalSatisfiable($property, $thenProperty, $elseProperty);
+
+            if (
+                $originalParentType !== null
+                || $thenProperty === null
+                || $elseProperty === null
+                || $thenProperty->getNestedSchema() !== null
+                || $elseProperty->getNestedSchema() !== null
+            ) {
                 return;
             }
 
-            if ($originalParentType !== null) {
-                $this->detectIfThenElseConflict(
-                    $property,
-                    $originalParentType,
-                    $thenProperty,
-                    $elseProperty,
-                );
-                // Parent type constrains the property independently; widening is not applied.
-                return;
-            }
-
-            // No parent type: widen to the union of then and else types (anyOf-like semantics).
-            $this->transferPropertyType($property, [$thenProperty, $elseProperty], false);
+            (new CompositionTypeTransfer())->transfer($property, [$thenProperty, $elseProperty], false);
         };
 
-        $thenProperty->onResolve($onBothResolved);
-        $elseProperty->onResolve($onBothResolved);
-    }
-
-    /**
-     * Throw a SchemaException when the parent property's declared type is incompatible with
-     * BOTH the then and the else branch types (empty intersection on both sides).
-     *
-     * A schema is unsatisfiable under this condition: no value can simultaneously satisfy the
-     * parent type constraint and whichever composition branch fires. The schema is NOT
-     * unsatisfiable when only one branch conflicts (values that satisfy the compatible branch
-     * are still valid).
-     *
-     * @throws SchemaException
-     */
-    private function detectIfThenElseConflict(
-        PropertyInterface $property,
-        PropertyType $originalParentType,
-        CompositionPropertyDecorator $thenProperty,
-        CompositionPropertyDecorator $elseProperty,
-    ): void {
-        // isNullable() encodes the null part of a multi-type (e.g. ["string","null"]) separately
-        // from getNames() — it is not present as a name string. Append 'null' so that a
-        // null-typed branch is not incorrectly flagged as conflicting with a nullable parent.
-        $parentNames = $originalParentType->isNullable()
-            ? [...$originalParentType->getNames(), 'null']
-            : $originalParentType->getNames();
-
-        $thenTypes = $this->getBranchTypeNames($thenProperty);
-        $elseTypes = $this->getBranchTypeNames($elseProperty);
-
-        // A null return means the branch is truly untyped (no type keyword) — it accepts
-        // any value and cannot conflict with the parent type.
-        $thenConflicts = $thenTypes !== null
-            && empty(TypeIntersection::compute($parentNames, $thenTypes));
-        $elseConflicts = $elseTypes !== null
-            && empty(TypeIntersection::compute($parentNames, $elseTypes));
-
-        if ($thenConflicts || $elseConflicts) {
-            throw new SchemaException(
-                sprintf(
-                    "Property '%s' has an if/then/else composition branch with a type incompatible"
-                        . " with the property's declared type (file %s)."
-                        . ' No value can satisfy both constraints.',
-                    $property->getName(),
-                    $property->getJsonSchema()->getFile(),
-                ),
-                $property->getJsonSchema(),
-            );
+        foreach ($branches as $branch) {
+            $branch->onResolve($onBranchesResolved);
         }
-    }
-
-    /**
-     * Returns the full set of type names for a composition branch, or null when the branch
-     * is truly untyped (no type keyword — accepts any value).
-     *
-     * NullModifier sets getType() to PHP null but adds a TypeHintDecorator containing 'null',
-     * so we distinguish null-typed branches (effective types: ['null']) from truly untyped
-     * branches (getType() also null, but no 'null' in the type hint).
-     *
-     * @return string[]|null null when the branch has no type constraint
-     */
-    private function getBranchTypeNames(CompositionPropertyDecorator $branch): ?array
-    {
-        $type = $branch->getType();
-
-        if ($type !== null) {
-            return $type->getNames();
-        }
-
-        // NullModifier-processed branch: getType() is PHP null but typeHint contains 'null'.
-        if (str_contains($branch->getTypeHint(), 'null')) {
-            return ['null'];
-        }
-
-        return null;
     }
 }

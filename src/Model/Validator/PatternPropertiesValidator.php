@@ -23,7 +23,7 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
      * @throws SchemaException
      */
     public function __construct(
-        SchemaProcessor $schemaProcessor,
+        private readonly SchemaProcessor $schemaProcessor,
         Schema $schema,
         private readonly string $pattern,
         JsonSchema $propertyStructure,
@@ -72,6 +72,15 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
         $this->removeRequiredPropertyValidator($this->validationProperty);
 
         return parent::getCheck();
+    }
+
+    /**
+     * The processor which built the pattern property: a declared property matching the pattern is narrowed to the type
+     * of the pattern property after the schema is processed, which may rebuild its validators from the draft.
+     */
+    public function getSchemaProcessor(): SchemaProcessor
+    {
+        return $this->schemaProcessor;
     }
 
     public function getPattern(): string

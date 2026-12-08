@@ -132,7 +132,7 @@ class SharedDefinitionPropertyNameTest extends AbstractPHPModelGeneratorTestCase
                 $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
                 <<<MSG
                 Invalid tuple item in array '$name':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array $name': requires 'string', got 'integer'
                 MSG,
             );
@@ -461,7 +461,7 @@ class SharedDefinitionPropertyNameTest extends AbstractPHPModelGeneratorTestCase
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array '$name':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array $name': requires 'string', got 'integer'
                   - Composition element #2: Failed
                     * Invalid type for '$name': requires 'int', got 'array'

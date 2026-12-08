@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "10": {
+      "type": "string"
+    },
+    "20": false,
+    "nested": {
+      "type": "object",
+      "properties": {
+        "0": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "required": [
+    "10"
+  ],
+  "patternProperties": {
+    "9": {
+      "type": "integer"
+    }
+  },
+  "additionalProperties": {
+    "type": "string"
+  }
+}

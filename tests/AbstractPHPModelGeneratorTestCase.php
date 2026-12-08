@@ -8,22 +8,22 @@ use Closure;
 use Exception;
 use FilesystemIterator;
 use PHPModelGenerator\Attributes\JsonPointer;
-use PHPModelGenerator\Interfaces\JSONModelInterface;
-use PHPModelGenerator\Logger\EchoLogger;
-use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\SchemaProvider\OpenAPIv3Provider;
-use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
-use PHPModelGenerator\Tests\CodeQuality\GeneratedCodeAuditor;
-use PHPModelGenerator\Utils\ClassNameGenerator;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\JSONModelValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\Interfaces\JSONModelInterface;
+use PHPModelGenerator\Logger\EchoLogger;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\SchemaProvider\OpenAPIv3Provider;
+use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
+use PHPModelGenerator\Tests\CodeQuality\GeneratedCodeAuditor;
 use PHPModelGenerator\Tests\Support\DraftRunContext;
+use PHPModelGenerator\Utils\ClassNameGenerator;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -326,7 +326,8 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
                     }
                 }
 
-                // a float constant which is written with a fraction of zero (1.0) must stay a float
+                // Keep the zero fraction of a float literal (`1.0`): without the flag it is written as the int `1`,
+                // and the generator would see another schema than the fixture states.
                 $jsonSchema = json_encode($jsonSchemaArray, JSON_PRESERVE_ZERO_FRACTION);
             }
         }
@@ -520,6 +521,18 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         }
 
         return false;
+    }
+
+    /**
+     * Asserts that $file is the schema file the last generation of this test wrote into TEST_BASE_DIR,
+     * e.g. the file a generation-time warning names. The file name contains the unique class name of
+     * the test run, so only its location and extension are predictable.
+     */
+    protected function assertSchemaFileOfThisTest(?string $file): void
+    {
+        $this->assertIsString($file, 'Expected the schema file to be named');
+        $this->assertStringEndsWith('.json', $file);
+        $this->assertSame(realpath(TEST_BASE_DIR), realpath(dirname($file)));
     }
 
     /**
@@ -749,7 +762,10 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         }
 
         if ($type instanceof ReflectionUnionType) {
-            return array_map(fn(ReflectionNamedType $namedType): string => $namedType->getName(), $type->getTypes());
+            return array_map(
+                static fn(ReflectionNamedType $namedType): string => $namedType->getName(),
+                $type->getTypes(),
+            );
         }
 
         /** @var ReflectionNamedType $type */

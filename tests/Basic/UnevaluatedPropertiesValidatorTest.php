@@ -1047,7 +1047,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
      * "Property and item evaluation propagation") it credits nothing to `unevaluatedProperties`,
      * same as a literal `{}` or `true` branch. `whatever` is therefore correctly rejected.
      *
-     * Also asserts `warnIfVacuousBranch()` still flags this branch even though it inherits the
+     * Also asserts `markVacuousBranch()` still flags this branch even though it inherits the
      * outer `type: object` - the vacuousness check must look past an inherited type to the
      * branch's own authored content.
      */
@@ -1442,8 +1442,8 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
             "/^Property 'unevaluated property' is defined with conflicting types in allOf"
-                . ' composition branches \\(file \\S+\\)\\. allOf requires all constraints to'
-                . ' hold simultaneously, making this schema unsatisfiable\\.'
+                . ' composition branches \\(file \\S+\\): allOf requires all constraints to'
+                . ' hold simultaneously, making this schema unsatisfiable'
                 . ' at line \\d+, column \\d+$/',
         );
 
@@ -2063,7 +2063,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
     }
 
     /**
-     * `warnIfVacuousBranch()` decides whether a branch carries any validation keyword by asking
+     * `markVacuousBranch()` decides whether a branch carries any validation keyword by asking
      * the Draft which types register the keyword. `$ref` is resolved by a producer rather than a
      * type modifier, so the lookup does not see it — and from Draft 2019-09 on, where `$ref` no
      * longer swallows its siblings, a `$ref`-only branch's own JSON carries nothing else either.
@@ -2092,5 +2092,50 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
             'A branch consisting only of a $ref carries the referenced schema\'s constraints and '
             . 'must not be flagged as vacuous.',
         );
+    }
+
+    /**
+     * An `if` without `then` and `else` doesn't change the validation result, but when the instance matches the
+     * condition the properties it evaluates are credited to the sibling `unevaluatedProperties`. The generation
+     * warns about the otherwise pointless keyword instead of rejecting the schema.
+     */
+    public function testIfWithoutThenAndElseCreditsItsPropertiesToUnevaluatedPropertiesAndWarns(): void
+    {
+        $logger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'IfWithoutThenAndElse.json',
+            (new GeneratorConfiguration())->setLogger($logger)->setCollectErrors(false),
+        );
+
+        $expectedWarning = "'if' for property '{property}' has no effective 'then' or 'else' branch: it doesn't"
+            . ' change the validation result and only credits the items or properties it evaluates to an enclosing'
+            . ' unevaluatedItems or unevaluatedProperties';
+
+        // The property of an object level conditional is named like the generated class, which is not predictable.
+        $this->assertCount(
+            1,
+            array_filter(
+                $logger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning'
+                    && $entry['message'] === $expectedWarning,
+            ),
+            "Expected exactly one warning for the 'if' without an effective 'then' or 'else'",
+        );
+
+        // The condition matches: the keys its properties declare are evaluated.
+        $accepted = new $className(['kind' => 'A', 'valueA' => 'hello']);
+        $this->assertSame(['kind' => 'A', 'valueA' => 'hello'], $accepted->meta()->rawInput());
+
+        // The condition fails: nothing it declares is evaluated, valueA is unevaluated.
+        try {
+            new $className(['kind' => 'B', 'valueA' => 'hello']);
+            $this->fail('Expected UnevaluatedPropertiesException');
+        } catch (UnevaluatedPropertiesException $exception) {
+            $this->assertMatchesRegularExpression(
+                "/^Provided JSON for '.*' contains not allowed unevaluated properties \\['valueA'\\]$/",
+                $exception->getMessage(),
+            );
+        }
     }
 }

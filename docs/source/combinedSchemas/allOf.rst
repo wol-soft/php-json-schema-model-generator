@@ -6,7 +6,7 @@ The `allOf` keyword can be used to combine multiple subschemas. The provided val
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -31,7 +31,7 @@ Generated interface:
 .. code-block:: php
 
     public function setExample(float $example): static;
-    public function getExample(): float;
+    public function getExample(): ?float;
 
 
 Possible exception (eg. if a string is provided):
@@ -109,8 +109,13 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\All
     When a property is defined in multiple ``allOf`` branches with conflicting types (e.g. one branch
     requires ``string`` and another requires ``integer``), the generator will throw a ``SchemaException``
     at generation time. ``allOf`` requires all constraints to hold simultaneously, so conflicting types
-    make the schema unsatisfiable. When branches agree on a type, the generator narrows the property to
-    the intersection of all declared types across branches. See
+    make the schema unsatisfiable. ``null`` is a type like any other: ``string`` in one branch and
+    ``null`` in another conflict as well, also with implicit null, which only covers an absent value. The
+    same applies to a ``$ref`` and a declaration next to it (Draft 2019-09 on). When branches agree on a
+    type, the generator narrows the property to the intersection of all declared types across branches.
+    Branches which share ``null`` only (``["integer", "null"]`` and ``"null"``, or ``["integer", "null"]``
+    and ``["string", "null"]``) narrow the property to ``null``, which generates ``null`` getters and
+    setters. See
     `Cross-typed compositions <crossTypedComposition.html>`__ for the full explanation and a contrast
     with ``anyOf``/``oneOf`` union widening.
 
@@ -124,6 +129,14 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\All
     The generator treats the contradiction as a mistake rather than as a way to forbid a value and throws a
     ``SchemaException`` at generation time; use the schema ``false`` to forbid a property explicitly. The branches of
     the other composition keywords are only dead in this case, so the generator emits a warning for them instead.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
+
+.. note::
+
+    The ``type`` declared on the property itself takes part in this check. A property declaring
+    ``"type": "string"`` with an ``allOf`` branch of ``"type": "integer"`` is rejected with a
+    ``SchemaException`` at generation time, instead of generating a class which rejects every value.
+    See `Declared type and branch types <crossTypedComposition.html#declared-type-and-branch-types>`__.
 
 .. note::
 

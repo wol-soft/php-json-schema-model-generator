@@ -44,15 +44,15 @@ class RenderHelperTest extends TestCase
     {
         $exportedValue = RenderHelper::varExportArray($value);
         $exportedKeyedValue = RenderHelper::varExportArray([$value => $value]);
-        $singleQuotedValue = "'" . RenderHelper::escapeSingleQuoted($value) . "'";
+        $exportedScalar = RenderHelper::exportScalar($value);
 
-        foreach ([$exportedValue, $exportedKeyedValue, $singleQuotedValue] as $literal) {
+        foreach ([$exportedValue, $exportedKeyedValue, $exportedScalar] as $literal) {
             $this->assertDoesNotMatchRegularExpression('/[\r\n]/', $literal);
         }
 
         $this->assertSame($value, eval("return $exportedValue;"));
         $this->assertSame([$value => $value], eval("return $exportedKeyedValue;"));
-        $this->assertSame($value, eval("return $singleQuotedValue;"));
+        $this->assertSame($value, eval("return $exportedScalar;"));
     }
 
     public static function stringWithControlCharactersDataProvider(): array

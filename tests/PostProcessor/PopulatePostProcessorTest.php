@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\PostProcessor;
 
 use Exception;
+use Override;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
@@ -27,7 +28,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 #[ApplicableDrafts]
 class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
 {
-    #[\Override]
+    #[Override]
     public function setUp(): void
     {
         parent::setUp();
@@ -47,8 +48,13 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertTrue(is_callable([$object, 'populate']));
 
+        // populate() returns the model itself and is typed like the setters, so a fluent call on a subclass of the
+        // model keeps the subclass type
+        $this->assertSame('static', $this->getReturnType($object, 'populate')->getName());
+        $this->assertSame('static', $this->getReturnTypeAnnotation($object, 'populate'));
+
         // test an empty populate call doesn't change the internal behaviour
-        $object->populate([]);
+        $this->assertSame($object, $object->populate([]));
         $this->assertSame(['name' => 'Albert'], $object->meta()->rawInput());
         $this->assertEqualsCanonicalizing(['name' => 'Albert', 'age' => null], $object->toArray());
 

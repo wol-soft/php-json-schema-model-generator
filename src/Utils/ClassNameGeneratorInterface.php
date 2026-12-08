@@ -6,11 +6,6 @@ namespace PHPModelGenerator\Utils;
 
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 
-/**
- * Interface ClassNameGeneratorInterface
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\ClassName
- */
 interface ClassNameGeneratorInterface
 {
     /**

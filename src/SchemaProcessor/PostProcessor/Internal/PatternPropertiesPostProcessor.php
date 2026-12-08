@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -13,6 +14,7 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\SchemaProcessor\Hook\ConstructorBeforeValidationHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\RenderHelper;
 
 class PatternPropertiesPostProcessor extends PostProcessor
 {
@@ -100,7 +102,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Collect all pattern properties provided to the schema grouped by hashed pattern',
             ))
-                ->setDefaultValue(array_fill_keys($patternHashes, []))
+                ->setDefaultValue(DefaultValue::fromValue(array_fill_keys($patternHashes, [])))
                 ->setInternal(true),
         );
     }
@@ -127,7 +129,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Maps all pattern properties which are also defined properties of the object to their attribute',
             ))
-                ->setDefaultValue($properties)
+                ->setDefaultValue(DefaultValue::fromValue($properties))
                 ->setInternal(true),
         );
     }
@@ -157,9 +159,9 @@ class PatternPropertiesPostProcessor extends PostProcessor
                         // "\n" like every template of the generated code. PHP_EOL was rejected: it is "\r\n" on
                         // Windows and mixes line endings into the generated class.
                         $code .= sprintf(
-                            '$this->_patternProperties["%s"]["%s"] = &$this->%s;' . "\n",
-                            $hash,
-                            $matchingProperty->getName(),
+                            '$this->_patternProperties[%s][%s] = &$this->%s;' . "\n",
+                            RenderHelper::exportScalar($hash),
+                            RenderHelper::exportScalar($matchingProperty->getName()),
                             $matchingProperty->getAttribute(true),
                         );
                     }

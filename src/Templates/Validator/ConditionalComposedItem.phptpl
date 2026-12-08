@@ -16,7 +16,7 @@
     $originalModelData = $value;
 
     {% if compositionValidator.getSlotKey() %}
-        $slotKey = '{{ viewHelper.escapeSingleQuoted(compositionValidator.getSlotKey()) }}';
+        $slotKey = {{ viewHelper.exportScalar(compositionValidator.getSlotKey()) }};
         $compositionEvaluatedIndices = [];
     {% endif %}
     {% if generatorConfiguration.collectErrors() %}

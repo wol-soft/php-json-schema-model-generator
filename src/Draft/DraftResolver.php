@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Draft;
 
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use WeakMap;
 
 /**
  * Owns the built (immutable) Draft registry cache. Kept separate from GeneratorConfiguration,
@@ -15,13 +16,26 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
  */
 class DraftResolver
 {
-    /** @var Draft[] Built (immutable) Draft registries, keyed by draft class name */
-    private array $builtDraftCache = [];
+    /**
+     * Built (immutable) Draft registries, keyed by draft instance. Keyed by instance rather than by draft class: two
+     * instances of one class may define different drafts (a configurable draft, a wrapper around another draft), and
+     * a class key would hand the registry of the first instance to every other one. A WeakMap rather than an
+     * spl_object_id() key: an id is reused once its object is gone, which could return the registry of a discarded
+     * draft for a new one.
+     *
+     * @var WeakMap<DraftInterface, Draft>
+     */
+    private WeakMap $builtDraftCache;
+
+    public function __construct()
+    {
+        $this->builtDraftCache = new WeakMap();
+    }
 
     /**
      * Resolve the active draft for the given schema (via DraftFactoryInterface::getDraftForSchema
-     * when a factory is configured) and build its immutable Draft registry, caching the result by
-     * draft class so repeated calls for the same draft don't rebuild it.
+     * when a factory is configured) and build its immutable Draft registry, caching the result per
+     * draft instance so repeated calls for the same draft don't rebuild it.
      */
     public function getBuiltDraft(DraftInterface | DraftFactoryInterface $draft, JsonSchema $propertySchema): Draft
     {
@@ -29,6 +43,6 @@ class DraftResolver
             ? $draft->getDraftForSchema($propertySchema)
             : $draft;
 
-        return $this->builtDraftCache[$draftInterface::class] ??= $draftInterface->getDefinition()->build();
+        return $this->builtDraftCache[$draftInterface] ??= $draftInterface->getDefinition()->build();
     }
 }

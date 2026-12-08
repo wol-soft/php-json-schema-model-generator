@@ -414,14 +414,14 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['numberEnum' => 2],
             EnumException::class,
-            'Value for \'numberEnum\' must be one of [1,2.5,null], got 2',
+            'Value for \'numberEnum\' must be one of [1,2.5,null], got 2.0',
         );
         $this->assertRejected(
             $configuration,
             $className,
             ['numberConst' => 2],
             InvalidConstException::class,
-            'Value for \'numberConst\' must be 1, got 2',
+            'Value for \'numberConst\' must be 1, got 2.0',
         );
 
         // an integer property compares an integer, also if the schema notes the allowed value as float
@@ -435,14 +435,14 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['integerEnum' => 3],
             EnumException::class,
-            'Value for \'integerEnum\' must be one of [1,2,null], got 3',
+            'Value for \'integerEnum\' must be one of [1.0,2,null], got 3',
         );
         $this->assertRejected(
             $configuration,
             $className,
             ['integerConst' => 1],
             InvalidConstException::class,
-            'Value for \'integerConst\' must be 2, got 1',
+            'Value for \'integerConst\' must be 2.0, got 1',
         );
         // the type of a property without a type is inferred from the allowed values: the integer property of an
         // enum of integers holds an integral float as the integer it equals
@@ -755,7 +755,7 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tupleConst':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Value for 'tuple item #0 of array tupleConst' must be {"x":"y"}, got {"x":"q"}
             MSG,
         );
@@ -838,11 +838,8 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            <<<'REGEX'
-            /^Invalid default value array \(
-              'a' => 1,
-            \) for enum property 'property' in file .*\.json at line \d+, column \d+$/
-            REGEX,
+            '/^Invalid default value \{"a":1\} for property \'property\' in file .*\.json: it violates \'enum\''
+                . ' \[\{"a":1,"b":2\}\] at line \d+, column \d+$/',
         );
 
         $this->generateClassFromFile('ObjectEnumWithInvalidDefault.json');

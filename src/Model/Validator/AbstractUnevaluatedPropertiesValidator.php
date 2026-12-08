@@ -132,7 +132,7 @@ abstract class AbstractUnevaluatedPropertiesValidator extends PropertyTemplateVa
 
         $literalEntries = [];
         foreach ($dependentListsByTriggerKey as $triggerKey => $list) {
-            $literalEntries[] = var_export((string) $triggerKey, true) . ' => ' . $list;
+            $literalEntries[] = RenderHelper::exportScalar((string) $triggerKey) . ' => ' . $list;
         }
 
         return sprintf(

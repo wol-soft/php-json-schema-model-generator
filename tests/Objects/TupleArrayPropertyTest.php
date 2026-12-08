@@ -141,6 +141,33 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * The invalid tuples are keyed by the index of the element in the array, like the invalid items of an array. The
+     * same index is used in the message and in the instance pointer.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testInvalidTuplesAreKeyedByTheIndexOfTheElement(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile('TupleArray.json', $configuration);
+
+        $exception = $this->catchException(
+            static fn() => new $className(['property' => [['name' => 'Hans', 'age' => 42], 'Street', 400]]),
+        );
+
+        $tupleException = $configuration->collectErrors() ? $exception->getErrors()[0] : $exception;
+
+        $this->assertInstanceOf(InvalidTupleException::class, $tupleException);
+        $this->assertSame([0, 2], array_keys($tupleException->getInvalidTuples()));
+        $this->assertSame(
+            '/property/0',
+            $tupleException->getInvalidTuples()[0][0]->getInstancePointer()->pointer,
+        );
+        $this->assertSame(
+            '/property/2',
+            $tupleException->getInvalidTuples()[2][0]->getInstancePointer()->pointer,
+        );
+    }
+
     public static function invalidTupleArrayDataProvider(): array
     {
         return self::combineDataProvider(
@@ -150,7 +177,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [400, ''],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Value for 'tuple item #1 of array property' must be one of ["Street","Avenue","Boulevard"], got ""
                     ERROR,
                 ],
@@ -158,7 +185,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     ['400', 'Avenue', ['name' => 'Hans', 'age' => 42]],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array property': requires 'int', got 'string'
                     ERROR,
                 ],
@@ -166,7 +193,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [2, 'Boulevard', ['name' => 'Hans', 'age' => 42]],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Value for 'tuple item #0 of array property' must not be smaller than 3
                     ERROR
 
@@ -175,7 +202,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [400, 'Way', ['name' => 'Hans', 'age' => 42]],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Value for 'tuple item #1 of array property' must be one of ["Street","Avenue","Boulevard"], got "Way"
                     ERROR
 
@@ -184,13 +211,13 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [400, 'Street', ['age' => 42]],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #3
+                      - invalid tuple #2
                         * Missing required value for 'name'
                     ERROR,
                     // the missing value is validated as null as well when errors are collected
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #3
+                      - invalid tuple #2
                         * Missing required value for 'name'
                         * Invalid type for 'name': requires 'string', got 'NULL'
                     ERROR,
@@ -199,7 +226,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [400, 'Street', ['name' => 'Hans', 'age' => true]],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #3
+                      - invalid tuple #2
                         * Invalid type for 'age': requires 'int', got 'boolean'
                     ERROR,
                 ],
@@ -207,9 +234,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [['name' => 'Hans', 'age' => 42], 'Street', 400],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array property': requires 'int', got 'object'
-                      - invalid tuple #3
+                      - invalid tuple #2
                         * Invalid type for 'tuple item #2 of array property': requires 'object', got 'integer'
                     ERROR,
                 ],
@@ -217,17 +244,17 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                     [null, null, ['name' => 'Hans', 'age' => 42]],
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array property': requires 'int', got 'NULL'
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid type for 'tuple item #1 of array property': requires 'string', got 'NULL'
                     ERROR,
                     // the enum of the second item is validated for null as well when errors are collected
                     <<<ERROR
                     Invalid tuple item in array 'property':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array property': requires 'int', got 'NULL'
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid type for 'tuple item #1 of array property': requires 'string', got 'NULL'
                         * Value for 'tuple item #1 of array property' must be one of ["Street","Avenue","Boulevard"], got null
                     ERROR,
@@ -487,7 +514,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 [1, 'def'],
                 <<<ERROR
                 Invalid tuple item in array 'property':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array property': requires 'string', got 'integer'
                 ERROR,
             ],
@@ -495,7 +522,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 ['abc', 1],
                 <<<ERROR
                 Invalid tuple item in array 'property':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid value for 'tuple item #1 of array property' declined by composition constraint
                       Requires to match one composition element but matched 0 elements
                       - Composition element #1: Failed
@@ -508,7 +535,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 [1, ['abc', 'def']],
                 <<<ERROR
                 Invalid tuple item in array 'property':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array property': requires 'string', got 'integer'
                 ERROR,
             ],
@@ -516,12 +543,12 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 ['abc', [1, 'def']],
                 <<<ERROR
                 Invalid tuple item in array 'property':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid value for 'tuple item #1 of array property' declined by composition constraint
                       Requires to match one composition element but matched 0 elements
                       - Composition element #1: Failed
                         * Invalid tuple item in array 'tuple item #1 of array property':
-                          - invalid tuple #1
+                          - invalid tuple #0
                             * Invalid type for 'tuple item #0 of array tuple item #1 of array property': requires 'string', got 'integer'
                       - Composition element #2: Failed
                         * Invalid type for 'tuple item #1 of array property': requires 'string', got 'array'
@@ -531,12 +558,12 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 ['abc', ['abc', 1]],
                 <<<ERROR
                 Invalid tuple item in array 'property':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid value for 'tuple item #1 of array property' declined by composition constraint
                       Requires to match one composition element but matched 0 elements
                       - Composition element #1: Failed
                         * Invalid tuple item in array 'tuple item #1 of array property':
-                          - invalid tuple #2
+                          - invalid tuple #1
                             * Invalid value for 'tuple item #1 of array tuple item #1 of array property' declined by composition constraint
                               Requires to match one composition element but matched 0 elements
                               - Composition element #1: Failed
@@ -581,7 +608,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array tree': requires 'string', got 'integer'
             MSG,
         );
@@ -593,7 +620,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid type for 'tuple item #1 of array tree': requires 'array', got 'string'
             MSG,
         );
@@ -605,11 +632,11 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array tree':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
             MSG,
         );
@@ -621,15 +648,15 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array tree': requires 'string', got 'integer'
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array tree':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array tree':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
             MSG,
         );
@@ -653,11 +680,11 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array tree':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
             MSG,
             $exception->getMessage(),
@@ -690,7 +717,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array tree': requires 'array', got 'string'
             MSG,
         );
@@ -701,9 +728,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid tuple item in array 'tuple item #0 of array tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid type for 'tuple item #1 of array tuple item #0 of array tree': requires 'string', got 'integer'
             MSG,
         );
@@ -714,9 +741,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #3
+              - invalid tuple #2
                 * Invalid tuple item in array 'tuple item #2 of array tree':
-                  - invalid tuple #3
+                  - invalid tuple #2
                     * Invalid type for 'tuple item #2 of array tuple item #2 of array tree': requires 'array', got 'integer'
             MSG,
         );
@@ -742,7 +769,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'chain':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array chain': requires 'string', got 'integer'
             MSG,
         );
@@ -754,9 +781,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'chain':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array chain':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tuple item #1 of array chain': requires 'int', got 'string'
             MSG,
         );
@@ -768,13 +795,13 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'chain':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array chain':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array chain':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array tuple item #1 of array chain':
-                          - invalid tuple #1
+                          - invalid tuple #0
                             * Invalid type for 'tuple item #0 of array tuple item #1 of array chain': requires 'int', got 'string'
             MSG,
         );
@@ -807,7 +834,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Tuple array 'tuple item #1 of array tree' contains not allowed additional items: expected 2 items, got 3
             MSG,
         );
@@ -845,7 +872,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Tuple array 'tuple item #1 of array tree' contains invalid additional items
                   - invalid additional item '2'
                     * Invalid type for 'additional item': requires 'int', got 'string'
@@ -881,17 +908,17 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                   Requires to match all composition elements but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tuple item #1 of array tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tuple item #1 of array tree' declined by composition constraint
                           Requires to match all composition elements but matched 0 elements
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
             MSG,
         );
@@ -902,17 +929,17 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #3
+              - invalid tuple #2
                 * Invalid value for 'tuple item #2 of array tree' declined by composition constraint
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tuple item #2 of array tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tuple item #2 of array tree' declined by composition constraint
                           Requires to match all composition elements but matched 0 elements
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tuple item #2 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid type for 'tuple item #0 of array tuple item #2 of array tree': requires 'string', got 'integer'
                   - Composition element #2: Failed
                     * Invalid type for 'tuple item #2 of array tree': requires 'int', got 'array'
@@ -948,7 +975,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Provided JSON for 'tuple item #1 of array tree' contains not allowed unevaluated items [#2]
             MSG,
         );
@@ -975,7 +1002,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'first':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array first': requires 'string', got 'integer'
             MSG,
         );
@@ -986,7 +1013,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'second':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array second': requires 'string', got 'integer'
             MSG,
         );
@@ -1013,9 +1040,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'pair':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid tuple item in array 'tuple item #0 of array pair':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid type for 'tuple item #1 of array tuple item #0 of array pair': requires 'int', got 'string'
             MSG,
         );
@@ -1026,13 +1053,13 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'pair':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid tuple item in array 'tuple item #0 of array pair':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tuple item #0 of array pair': requires 'string', got 'integer'
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid type for 'tuple item #1 of array tuple item #0 of array pair': requires 'int', got 'string'
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid type for 'tuple item #1 of array pair': requires 'string', got 'integer'
             MSG,
         );
@@ -1068,7 +1095,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             ErrorRegistryException::class,
             <<<'MSG'
             Invalid tuple item in array 'pair':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array pair': requires 'string', got 'integer'
             MSG,
         );
@@ -1080,7 +1107,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             <<<'MSG'
             Invalid type for 'number': requires 'int', got 'string'
             Invalid tuple item in array 'pair':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array pair': requires 'string', got 'integer'
             MSG,
         );
@@ -1161,7 +1188,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'firstTrue':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid type for 'tuple item #1 of array firstTrue': requires 'string', got 'integer'
             MSG,
         );
@@ -1172,7 +1199,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'middleTrue':
-              - invalid tuple #3
+              - invalid tuple #2
                 * Invalid type for 'tuple item #2 of array middleTrue': requires 'int', got 'string'
             MSG,
         );
@@ -1183,7 +1210,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'lastTrue':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array lastTrue': requires 'string', got 'integer'
             MSG,
         );
@@ -1196,7 +1223,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 $expectedException,
                 <<<'MSG'
                 Invalid tuple item in array 'firstFalse':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Value for 'tuple item #0 of array firstFalse' is not allowed
                 MSG,
             );
@@ -1208,7 +1235,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'middleFalse':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Value for 'tuple item #1 of array middleFalse' is not allowed
             MSG,
         );
@@ -1219,7 +1246,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'lastFalse':
-              - invalid tuple #3
+              - invalid tuple #2
                 * Value for 'tuple item #2 of array lastFalse' is not allowed
             MSG,
         );
@@ -1231,9 +1258,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'firstFalse':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Value for 'tuple item #0 of array firstFalse' is not allowed
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid type for 'tuple item #1 of array firstFalse': requires 'string', got 'integer'
             MSG,
         );
@@ -1244,11 +1271,11 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $expectedException,
             <<<'MSG'
             Invalid tuple item in array 'lastFalse':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array lastFalse': requires 'string', got 'integer'
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid type for 'tuple item #1 of array lastFalse': requires 'int', got 'string'
-              - invalid tuple #3
+              - invalid tuple #2
                 * Value for 'tuple item #2 of array lastFalse' is not allowed
             MSG,
         );
@@ -1270,11 +1297,11 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('/properties/middleFalse/items', $exception->getJsonPointer()->pointer);
         $this->assertSame(['tuple item #1 of array middleFalse'], array_map(
             static fn(Throwable $tupleException): string => $tupleException->getPropertyName(),
-            $exception->getInvalidTuples()[2],
+            $exception->getInvalidTuples()[1],
         ));
         $this->assertSame(
             '/properties/middleFalse/items/1',
-            $exception->getInvalidTuples()[2][0]->getJsonPointer()->pointer,
+            $exception->getInvalidTuples()[1][0]->getJsonPointer()->pointer,
         );
     }
 
@@ -1300,7 +1327,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'middleFalse':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Value for 'tuple item #1 of array middleFalse' is not allowed
             MSG,
             $exception->getMessage(),
@@ -1313,7 +1340,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'middleTrue':
-              - invalid tuple #3
+              - invalid tuple #2
                 * Invalid type for 'tuple item #2 of array middleTrue': requires 'int', got 'string'
             MSG,
             $exception->getMessage(),
@@ -1348,7 +1375,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'nothing':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Value for 'tuple item #0 of array nothing' is not allowed
             MSG,
         );
@@ -1373,7 +1400,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
               Requires to match at least one composition element
               - Composition element #1: Failed
                 * Invalid tuple item in array 'branch':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Value for 'tuple item #0 of array branch' is not allowed
               - Composition element #2: Failed
                 * Invalid type for 'branch': requires 'string', got 'array'
@@ -1527,7 +1554,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
             <<<'MSG'
             Invalid tuple item in array 'pair':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid type for 'tuple item #0 of array pair': requires 'int', got 'string'
             MSG,
         );

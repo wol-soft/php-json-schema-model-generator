@@ -55,8 +55,7 @@ class PropertyTemplateValidator extends AbstractPropertyValidator
                 // make sure the current bound property is available in the template
                 $this->templateValues + [
                     'property' => $this->property,
-                    // for the use inside of a single quoted string of the generated code
-                    'escapedPropertyName' => RenderHelper::escapeSingleQuoted($this->property->getName()),
+                    'propertyNameLiteral' => RenderHelper::exportScalar($this->property->getName()),
                 ],
             ));
         } catch (PHPMicroTemplateException $exception) {

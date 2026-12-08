@@ -28,7 +28,7 @@
     {% endif %}
 
     {% if compositionValidator.getSlotKey() %}
-        $slotKey = '{{ viewHelper.escapeSingleQuoted(compositionValidator.getSlotKey()) }}';
+        $slotKey = {{ viewHelper.exportScalar(compositionValidator.getSlotKey()) }};
         $compositionEvaluatedIndices = [];
     {% endif %}
 
@@ -95,7 +95,7 @@
                             array_keys($modifiedModelData),
                             [
                                 {% foreach compositionProperty.getAffectedObjectProperties() as affectedObjectProperty %}
-                                    '{{ viewHelper.escapeSingleQuoted(affectedObjectProperty.getName()) }}',
+                                    {{ viewHelper.exportScalar(affectedObjectProperty.getName()) }},
                                 {% endforeach %}
                             ]
                         ){% if compositionProperty.dependsOnAddedKeys() %} &&
@@ -181,7 +181,7 @@
                         // A composition nested directly inside this branch's own JSON (no
                         // intervening object type, so no nested Schema of its own) tracked its
                         // claimed indices under its own slot — union them into this branch's set.
-                        $compositionEvaluatedIndices += $this->_compositionAnnotated['{{ viewHelper.escapeSingleQuoted(nestedCompositionSlotKey) }}'] ?? [];
+                        $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
                     {% endforeach %}
                     {% if compositionProperty.getEvaluatedItemsKey() %}
                         // The indices evaluated by the contains of this branch and by its own unevaluatedItems
@@ -290,7 +290,8 @@
     {% if mergedProperty %}
         if ($compositionSatisfied && is_object($proposedValue)) {
             if ($modifiedValues) {
-                $value = array_merge($value, $modifiedValues);
+                {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+                $value = array_replace($value, $modifiedValues);
             }
 
             {{ viewHelper.resolvePropertyDecorator(mergedProperty, false, 2) }}

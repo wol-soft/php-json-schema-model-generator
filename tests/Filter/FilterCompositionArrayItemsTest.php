@@ -531,12 +531,12 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
                   Requires to match all composition elements but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                           Requires to match all composition elements but matched 0 elements
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
                 MSG,
             ],
@@ -548,12 +548,12 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                           Requires to match at least one composition element
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
                           - Composition element #2: Failed
                             * Array 'tuple item #1 of array tree' must not contain more than 0 items
@@ -569,12 +569,12 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
                   Requires to match one composition element but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
                           Requires to match one composition element but matched 0 elements
                           - Composition element #1: Failed
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
                           - Composition element #2: Failed
                             * Array 'tuple item #1 of array tree' must not contain more than 0 items
@@ -590,12 +590,12 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
                   - Condition: Valid
                   - Conditional branch failed:
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
                           - Condition: Valid
                           - Conditional branch failed:
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
                 MSG,
             ],
@@ -608,13 +608,13 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
                     * Array 'tree' must not contain more than 0 items
                   - Conditional branch failed:
                     * Invalid tuple item in array 'tree':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
                           - Condition: Failed
                             * Array 'tuple item #1 of array tree' must not contain more than 0 items
                           - Conditional branch failed:
                             * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #1
+                              - invalid tuple #0
                                 * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
                 MSG,
             ],

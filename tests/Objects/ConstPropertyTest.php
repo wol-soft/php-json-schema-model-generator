@@ -18,16 +18,12 @@ use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
+use stdClass;
 
-/**
- * Class ConstPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
 #[ApplicableDrafts]
 class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
@@ -362,6 +358,10 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertFalse(is_callable([$object, 'setOptionalProperty']));
     }
 
+    /**
+     * A null const types the property `null`. An optional one is nullable as well, which a `?null` type hint can't
+     * express (PHP rejects it when the class is loaded), so its type hint stays `null`.
+     */
     #[DataProvider('implicitNullDataProvider')]
     public function testProvidedNullValueConstPropertyIsValid(bool $implicitNull): void
     {
@@ -370,6 +370,37 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['nullProperty' => null]);
 
         $this->assertNull($object->getNullProperty());
+        $this->assertNull($object->getOptionalNullProperty());
+        $this->assertSame(
+            'null',
+            (string) (new ReflectionMethod($className, 'getOptionalNullProperty'))->getReturnType(),
+        );
+
+        $object = new $className(['nullProperty' => null, 'optionalNullProperty' => null]);
+
+        $this->assertNull($object->getOptionalNullProperty());
+    }
+
+    /**
+     * With implicit null an optional property accepts null besides its declared type, so a null const of a string
+     * property is acceptable, and the property is typed `null`.
+     */
+    public function testOptionalStringPropertyWithNullConstAcceptsNullWithImplicitNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'OptionalStringNullConstProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+            implicitNull: true,
+        );
+
+        $this->assertNull((new $className([]))->getNullProperty());
+        $this->assertNull((new $className(['nullProperty' => null]))->getNullProperty());
+        $this->assertSame('null', (string) (new ReflectionMethod($className, 'getNullProperty'))->getReturnType());
+        $this->assertSame(
+            'null',
+            (string) (new ReflectionMethod($className, 'setNullProperty'))->getParameters()[0]->getType(),
+        );
+        $this->assertNull((new $className([]))->setNullProperty(null)->getNullProperty());
     }
 
     #[DataProvider('validConstAdditionalPropertiesDataProvider')]

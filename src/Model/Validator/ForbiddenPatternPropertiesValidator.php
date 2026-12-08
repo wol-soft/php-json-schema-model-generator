@@ -53,24 +53,21 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
 
     public function getCheck(): string
     {
-        // The pattern is a regex delimited by slashes which is embedded in a single quoted string: the delimiter is
-        // escaped for the regex, the result is escaped for the string. Escaping only the delimiter breaks the code
-        // for a quote and changes the regex for a backslash (`\\` is a single backslash in a single quoted string).
-        $escapedPattern = RenderHelper::escapeSingleQuoted(addcslashes($this->pattern, '/'));
-        $escapedPointer = RenderHelper::escapeSingleQuoted($this->patternPointer);
+        $patternLiteral = RenderHelper::exportScalar('/' . addcslashes($this->pattern, '/') . '/');
+        $pointerLiteral = RenderHelper::exportScalar($this->patternPointer);
 
         return <<<PHP
             (function () use (\$properties, &\$invalidProperties) {
                 foreach (\$properties as \$propertyKey => \$propertyValue) {
                     \$propertyKey = (string) \$propertyKey;
-                    if (!preg_match('/$escapedPattern/', \$propertyKey)) {
+                    if (!preg_match($patternLiteral, \$propertyKey)) {
                         continue;
                     }
                     \$invalidProperties[\$propertyKey] = [
                         new \PHPModelGenerator\Exception\Generic\DeniedPropertyException(
                             \$propertyValue,
                             \$propertyKey,
-                            '$escapedPointer',
+                            $pointerLiteral,
                         ),
                     ];
                 }

@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Object\UnknownPatternPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -63,7 +64,7 @@ class PatternPropertiesAccessorPostProcessor extends PostProcessor
                 $schema->getJsonSchema(),
                 'Cached accessor instance for pattern properties',
             ))
-                ->setDefaultValue('null', true)
+                ->setDefaultValue(DefaultValue::fromCode('null'))
                 ->setInternal(true),
         );
         $schema->addAccessorCacheProperty('_patternPropertiesAccessor');

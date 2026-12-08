@@ -78,17 +78,6 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
         ],
     ];
 
-    /** The properties of NullOnlyProperties.json which are declared with the null type of PHP */
-    private const array NULL_TYPED_PROPERTIES = [
-        'constNull',
-        'enumNull',
-        'typeNullConstNull',
-        'typeNullEnumNull',
-        'multiTypeConstNull',
-        'requiredConstNull',
-        'requiredEnumNull',
-    ];
-
     /**
      * @throws FileSystemException
      * @throws RenderException
@@ -112,7 +101,7 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
         }
 
         // The declarations of the property: the null type of PHP without the nullable shorthand
-        foreach (self::NULL_TYPED_PROPERTIES as $propertyName) {
+        foreach ($propertyNames as $propertyName) {
             $getter = 'get' . ucfirst($propertyName);
             $setter = 'set' . ucfirst($propertyName);
 
@@ -128,16 +117,6 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->assertSame('null', $this->getReturnTypeAnnotation($object, $getter), $propertyName);
             $this->assertSame('null', $this->getParameterTypeAnnotation($object, $setter), $propertyName);
             $this->assertSame('null', $this->getPropertyTypeAnnotation($object, $propertyName), $propertyName);
-        }
-
-        // The null type of a schema is not declared natively
-        foreach (['typeNull', 'requiredTypeNull'] as $propertyName) {
-            $this->assertSame('mixed', $this->getReturnType($object, 'get' . ucfirst($propertyName))->getName());
-            $this->assertSame(
-                'mixed',
-                $this->getParameterType($object, 'set' . ucfirst($propertyName))->getName(),
-            );
-            $this->assertSame('null', $this->getReturnTypeAnnotation($object, 'get' . ucfirst($propertyName)));
         }
 
         // An explicitly provided null is valid for each property, also in combination with other properties
@@ -177,7 +156,7 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
 
         // A different value is rejected by the setter: the null type of PHP rejects the value before any generated
         // validation runs
-        foreach (self::NULL_TYPED_PROPERTIES as $propertyName) {
+        foreach ($propertyNames as $propertyName) {
             $setter = 'set' . ucfirst($propertyName);
 
             $exception = $this->catchException(static fn() => $object->$setter('text'));
@@ -191,16 +170,6 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
                 ) . '.+ on line \d+$/',
                 $exception->getMessage(),
             );
-        }
-
-        // The setters of the properties without a native declaration validate the value
-        foreach (['typeNull', 'requiredTypeNull'] as $propertyName) {
-            $setter = 'set' . ucfirst($propertyName);
-
-            $exception = $this->catchException(static fn() => $object->$setter('text'));
-
-            $this->assertInstanceOf(InvalidTypeException::class, $exception, $propertyName);
-            $this->assertSame(self::NON_NULL_REJECTIONS[$propertyName][1], $exception->getMessage());
         }
 
         // The rejected values didn't change the state of the object
@@ -239,7 +208,7 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
             );
         }
 
-        foreach (self::NULL_TYPED_PROPERTIES as $propertyName) {
+        foreach (array_keys(self::NON_NULL_REJECTIONS) as $propertyName) {
             $this->assertSame(
                 ['null'],
                 $this->getReturnTypeNames($object, 'get' . ucfirst($propertyName)),
@@ -276,7 +245,7 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
             $this->assertSame($builder, $builder->{'set' . ucfirst($propertyName)}(null), $propertyName);
         }
 
-        foreach (self::NULL_TYPED_PROPERTIES as $propertyName) {
+        foreach (array_keys(self::NON_NULL_REJECTIONS) as $propertyName) {
             $this->assertSame(
                 ['null'],
                 $this->getReturnTypeNames($builder, 'get' . ucfirst($propertyName)),
@@ -424,7 +393,7 @@ class NullOnlyPropertyTest extends AbstractPHPModelGeneratorTestCase
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tupleWithConstNull':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Value for 'tuple item #0 of array tupleWithConstNull' must be null, got "text"
             MSG,
         );

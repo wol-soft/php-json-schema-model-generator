@@ -6,7 +6,7 @@ Used for properties which only accept `null`.
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -15,18 +15,18 @@ Used for properties which only accept `null`.
         }
     }
 
-Generated interface (as null is no explicit type no typehints are generated):
+Generated interface:
 
 .. code-block:: php
 
-    public function setExample($example): static;
-    public function getExample();
+    public function setExample(null $example): static;
+    public function getExample(): null;
 
 Possible exceptions:
 
 * Invalid type for 'example': requires 'null', got '__TYPE__'
 
-The main use case for the **null** type is a property with `multiple types <complexTypes/multiType.html>`__ accepting for example a string and null values when using explicit null types.
+The main use case for the **null** type is a property with `multiple types <../complexTypes/multiType.html>`__ accepting for example a string and null values when using explicit null types.
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Generic\\InvalidTypeException* which provides the following methods to get further error details:
 

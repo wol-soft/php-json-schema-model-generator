@@ -16,11 +16,11 @@ To avoid adding all dependencies of the php-json-model-generator to your product
 Generating classes
 ------------------
 
-The base object for generating models is the *Generator*. After you have created a Generator you can use the object to generate your model classes without any further configuration:
+The base object for generating models is the *ModelGenerator*. After you have created a ModelGenerator you can use the object to generate your model classes without any further configuration:
 
 .. code-block:: php
 
-    (new Generator())
+    (new ModelGenerator())
         ->generateModels(new RecursiveDirectoryProvider(__DIR__ . '/schema'), __DIR__ . '/result');
 
 The first parameter of the *generateModels* method must be a class implementing the *SchemaProviderInterface*. The provider fetches the JSON schema files and provides them for the generator. The following providers are available:
@@ -30,6 +30,7 @@ Provider                    Description
 =========================== ===========
 RecursiveDirectoryProvider  Fetches all ``*.json`` files from the given source directory. Each file must contain a JSON Schema object definition on the top level
 OpenAPIv3Provider           Fetches all objects defined in the #/components/schemas section of an Open API v3 spec file
+SingleFileProvider          Provides exactly one JSON Schema file. The file must contain a JSON Schema object definition on the top level
 =========================== ===========
 
 The built-in providers pass the raw, undecoded text of each schema file into the ``JsonSchema``
@@ -47,18 +48,18 @@ messages fall back to naming only the file.
 
 The second parameter must point to an existing and empty directory (you may use the *generateModelDirectory* helper method to create your destination directory). This directory will contain the generated PHP classes after the generator is finished.
 
-As an optional parameter you can set up a *GeneratorConfiguration* object to configure your Generator and/or use the method *generateModelDirectory* to generate your model directory (will generate the directory if it doesn't exist; if it exists, all contained files and folders will be removed for a clean generation process):
+As an optional parameter you can set up a *GeneratorConfiguration* object to configure your ModelGenerator and/or use the method *generateModelDirectory* to generate your model directory (will generate the directory if it doesn't exist; if it exists, all contained files and folders will be removed for a clean generation process):
 
 .. code-block:: php
 
-    $generator = new Generator(
+    $generator = new ModelGenerator(
         (new GeneratorConfiguration())
             ->setNamespacePrefix('MyApp\Model')
             ->setImmutable(false)
     );
 
     $generator
-        ->generateModelDirectory(__DIR__ . '/result');
+        ->generateModelDirectory(__DIR__ . '/result')
         ->generateModels(new RecursiveDirectoryProvider(__DIR__ . '/schema'), __DIR__ . '/result');
 
 The generator will check the given source directory recursive and convert all found \*.json files to models. All JSON-Schema files inside the source directory must provide a schema of an object.
@@ -85,7 +86,7 @@ column, and the same information is available as structured accessors:
 .. code-block:: php
 
     try {
-        (new Generator())->generateModels(new RecursiveDirectoryProvider(__DIR__ . '/schema'), __DIR__ . '/result');
+        (new ModelGenerator())->generateModels(new RecursiveDirectoryProvider(__DIR__ . '/schema'), __DIR__ . '/result');
     } catch (\PHPModelGenerator\Exception\SchemaException $e) {
         $e->getMessage();     // e.g. 'Invalid JSON-Schema file schema/Person.json at line 4, column 12'
         $e->getSchemaFile();  // 'schema/Person.json'
@@ -99,6 +100,19 @@ source text needed to locate the problem (see the note on custom providers above
 location never prevents the exception from being thrown; it only means the message names the file
 without a line and column.
 
+Reusing a generator
+^^^^^^^^^^^^^^^^^^^
+
+A generator instance may execute several *generateModels* runs, e.g. for different schema sources and
+destination directories. Each run applies the *GeneratorConfiguration* as it is at the time of the run and the
+post processors added to the generator up to then.
+
+.. warning::
+
+    The generator loads every generated class into the running PHP process. Two runs within one process must
+    therefore not generate the same classes: use a different namespace prefix per run (or a separate process) when
+    generating the same schemas again.
+
 Default interface of configured classes
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -107,7 +121,7 @@ The constructor of a generated model takes an array as argument. The array must 
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
@@ -135,8 +149,8 @@ After generating a class with this JSON-Schema our class with the name `Person` 
     public function getAge(): ?int;
 
     // setters to change the values of the model after instantiation
-    public function setName(string $name): Person;
-    public function setAge(?int $age): Person;
+    public function setName(string $name): static;
+    public function setAge(?int $age): static;
 
     // meta()->rawInput() always delivers the raw input which was provided on instantiation
     public function meta(): Meta;
@@ -238,6 +252,8 @@ By default optional properties which contain an `array <complexTypes/array.html>
 .. hint::
 
     This setting affects only optional properties.
+
+The empty array stands for a value which isn't provided. Consequently it is neither validated nor filtered: an optional array with a `minItems` of 2 holds an empty array if no value (or null, also via the setter) is provided, while an explicitly provided empty array is still rejected. As null is never validated, a ``null`` in the ``enum`` or as the ``const`` of such an array is accepted, and the getter stays typed ``array``. If the array has a `filter <nonStandardExtensions/filter.html>`__ which transforms the array, the property holds the empty array instead of the output of the filter for a value which isn't provided. A `default` defined in the schema replaces the empty array for a value which isn't provided and is processed like a provided value.
 
 .. code-block:: php
 
@@ -341,6 +357,28 @@ The pointer identifies the **schema keyword** that rejected the value, not the d
 object-level constraints such as ``minProperties`` the pointer is relative to the schema root
 (e.g. ``/minProperties``).
 
+The location of the rejected value inside the provided data is available as a JSON pointer as well,
+e.g. to map the errors to the fields of a form or an API request:
+
+.. code-block:: php
+
+    public function getInstancePointer(): PHPModelGenerator\Attributes\JsonPointer;
+
+.. code-block:: php
+
+    try {
+        $person = new Person(['name' => 'Albert', 'age' => -1, 'address' => ['city' => 1]]);
+    } catch (\PHPModelGenerator\Exception\ErrorRegistryException $e) {
+        foreach ($e->getErrors() as $error) {
+            // '/age' for the MinimumException, '/address' for the NestedObjectException
+            $error->getInstancePointer()->pointer;
+        }
+    }
+
+The exception of a nested object (*NestedObjectException*) contains the exceptions of the nested
+object's properties (*getNestedException*). Their instance pointers continue the pointer of the
+nested object (e.g. ``/address/city``).
+
 .. code-block:: php
 
     (new GeneratorConfiguration())
@@ -382,11 +420,13 @@ Generated interface:
 
 .. code-block:: php
 
-    public function toArray([array $except = [] [, int $depth = 512]]): array;
-    public function toJSON([array $except = [] [, int $options = 0 [, int $depth = 512]]]): string;
-    public function jsonSerialize(): array;
+    /** @return array|false */
+    public function toArray(array $except = [], int $depth = 512);
+    /** @return string|false */
+    public function toJSON(array $except = [], int $options = 0, int $depth = 512);
+    public function jsonSerialize(array $except = []);
 
-The generated class will implement the interface **PHPModelGenerator\\Interfaces\\SerializationInterface** implemented in the php-json-schema-model-generator-production repository. This interface can be used to write additional generic modules to handle the generated models. Via the $except parameter you can pass an array of properties which will not be serialized (eg. password data for a user object). The $depth parameter defines the maximum amount of nested objects which are serialized. The $options parameter for the toJSON method provides access to the underlying option bitmask of `json_encode <https://www.php.net/manual/de/function.json-encode.php>`_.
+The generated class will implement the interface **PHPModelGenerator\\Interfaces\\SerializationInterface** implemented in the php-json-schema-model-generator-production repository. This interface can be used to write additional generic modules to handle the generated models. Via the $except parameter you can pass an array of properties which will not be serialized (eg. password data for a user object). The $depth parameter defines the maximum amount of nested objects which are serialized; a $depth smaller than 1 makes ``toArray`` and ``toJSON`` return ``false``. ``toJSON`` also returns ``false`` if ``json_encode`` fails. The $options parameter for the toJSON method provides access to the underlying option bitmask of `json_encode <https://www.php.net/manual/de/function.json-encode.php>`_.
 
 Additionally the class will implement the PHP builtin interface **\JsonSerializable** which allows the direct usage of the generated classes in a custom json_encode.
 
@@ -397,7 +437,12 @@ The keys in the serialized output are the **original JSON Schema property names*
 
 The ``$except`` parameter must also contain **schema names** (not PHP property names). Passing the PHP-normalized form will not exclude the property.
 
-If a generated model contains nested objects that also have serialization enabled, the ``$depth`` budget is now correctly shared across all nesting levels. A ``$depth`` of 1 serializes only the top-level properties; nested objects are replaced with ``null`` when the budget is exhausted.
+If a generated model contains nested objects that also have serialization enabled, the ``$depth`` budget is shared across all nesting levels. A ``$depth`` of 1 serializes only the top-level properties; nested objects are replaced with ``null`` when the budget is exhausted.
+
+Not provided properties
+"""""""""""""""""""""""
+
+With the `implicit null <#implicit-null>`_ setting disabled, an optional property which isn't provided is left out of the serialized output, as it holds no value of its type. An optional property with a ``default`` is always serialized: when it isn't provided, its default is serialized. This includes a falsy default like ``0``, ``false`` or ``""`` and an explicit ``"default": null``, which is serialized as ``null``. With implicit null enabled every property is serialized, a not provided one without a default as ``null``.
 
 .. warning::
 
@@ -472,6 +517,22 @@ The following example would keep the *SCHEMA_NAME* and *JSON_SCHEMA* attributes 
         ->enableAttributes(PhpAttribute::SOURCE | PhpAttribute::JSON_SCHEMA)
         ->disableAttributes(PhpAttribute::JSON_POINTER | PhpAttribute::SOURCE);
 
+Generation-time value validation
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+.. code-block:: php
+
+    setGenerationTimeValueValidation(bool $generationTimeValueValidation);
+
+By default the values a schema lists itself (``enum``, ``const`` and ``default``) are `validated at generation time <complexTypes/enum.html#values-checked-at-generation-time>`__: the validators the generated class runs for a property are executed with these values, so a value which can never be accepted is reported with a warning or fails the generation with a *SchemaException*. This executes the validator code during the generation, including custom `format <types/string.html>`__ validators, content validators and the validators of a custom draft.
+
+If these validators must not run during the generation (e.g. a custom format validator which depends on a service only available at runtime, or which has side effects), disable the validation. No validator code is executed during the generation then, and the values of the schema are not checked: a value which can never be accepted is only rejected by the generated class at runtime (an invalid ``default`` when the model is instantiated without the property). Conflicts which are detected without executing validator code, like a composition branch whose type conflicts with the declared type of the property, still fail the generation.
+
+.. code-block:: php
+
+    (new GeneratorConfiguration())
+        ->setGenerationTimeValueValidation(false);
+
 Logging the generation process
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
@@ -516,7 +577,10 @@ JSON Schema draft version
 
 Controls which JSON Schema draft version is used during generation. Accepts either a concrete
 draft instance (``DraftInterface``) to pin all schemas to one draft, or a factory
-(``DraftFactoryInterface``) to select the draft per schema file.
+(``DraftFactoryInterface``) to select the draft dynamically. A factory is asked for the draft of
+every schema node it processes (the root object, each nested property, array item and composition
+branch), so it decides per node; see `Implementing a draft factory
+<generator/custom/customDraft.html#implementing-a-draft-factory>`__.
 
 By default ``AutoDetectionDraft`` is used. It implements ``DraftFactoryInterface`` and inspects
 the ``$schema`` keyword of each schema file to select the appropriate draft automatically. The

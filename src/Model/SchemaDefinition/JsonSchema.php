@@ -83,6 +83,13 @@ class JsonSchema
     private bool $objectAssertedByContext = false;
 
     /**
+     * Whether the schema was reached through a `$ref`: a definition which can never be valid is rejected wherever it is
+     * referenced, so it is reported with its own pointer instead of the property referencing it. A value below the
+     * schema isn't reached through the reference itself, navigate() resets the marker.
+     */
+    private bool $referenced = false;
+
+    /**
      * The nearest enclosing $id, normalized to always start with '#' (matching
      * SchemaDefinitionDictionary's dictionary key format). Defaults to the document root ('#')
      * and is updated by navigate() whenever it descends into a node carrying its own $id. Used to
@@ -232,6 +239,19 @@ class JsonSchema
         return $jsonSchema;
     }
 
+    public function isReferenced(): bool
+    {
+        return $this->referenced;
+    }
+
+    public function withReferenced(): JsonSchema
+    {
+        $jsonSchema = clone $this;
+        $jsonSchema->referenced = true;
+
+        return $jsonSchema;
+    }
+
     /**
      * Whether every value this schema is applied to is known to be an object: the schema declares the object type
      * itself (a list holding only "object" is the same declaration), or an enclosing schema asserts it.
@@ -327,20 +347,34 @@ class JsonSchema
      * other value below this schema; a caller which navigates to a branch of a composition of an object passes the
      * assertion on explicitly.
      *
+     * A string pointer is trimmed of its surrounding slashes, so the empty string and a lone slash both stay at this
+     * schema. A list of reference tokens is walked as it is instead: an empty token selects the member with the empty
+     * key (RFC 6901), so `['$defs', '']` leads to the schema below the empty key of `$defs`. A caller which holds the
+     * tokens of a pointer (a `$ref` split at its slashes, the key of a member) must pass the list: joining the tokens
+     * into a string would lose every empty token at the start or the end of the pointer.
+     *
+     * @param string | int | string[] $pointer a string pointer or a list of encoded reference tokens
+     *
      * @throws SchemaException
      */
-    public function navigate(string | int $pointer): JsonSchema
+    public function navigate(string | int | array $pointer): JsonSchema
     {
-        $trimmed = trim((string) $pointer, '/');
+        if (is_array($pointer)) {
+            $pathSegments = $pointer;
+        } else {
+            $trimmed = trim((string) $pointer, '/');
+            $pathSegments = $trimmed === '' ? [] : explode('/', $trimmed);
+        }
 
-        if ($trimmed === '') {
+        if ($pathSegments === []) {
             return $this;
         }
 
         $jsonSchema = clone $this;
         $jsonSchema->objectAssertedByContext = false;
+        $jsonSchema->referenced = false;
 
-        foreach (explode('/', $trimmed) as $pathSegment) {
+        foreach ($pathSegments as $pathSegment) {
             $jsonSchema->pointer .= "/$pathSegment";
             $decodedPathSegment = JsonSchemaUtil::decodePointer($pathSegment);
 

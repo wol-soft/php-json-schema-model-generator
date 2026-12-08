@@ -11,7 +11,7 @@ A simple array without further restrictions can be defined using `array`.
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -53,7 +53,7 @@ The items of a list can be restricted with a nested schema. All items of the sch
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -92,14 +92,14 @@ A more complex array may contain a nested object.
 .. code-block:: json
 
     {
-        "$id": "example",
-        "type": "family",
+        "title": "Family",
+        "type": "object",
         "properties": {
             "members": {
                 "type": "array",
                 "items": {
                     "type": "object",
-                    "$id": "member",
+                    "title": "Member",
                     "properties": {
                         "name": {
                             "type": "string"
@@ -117,7 +117,7 @@ A more complex array may contain a nested object.
         }
     }
 
-In this case the model generator will generate two classes: **Family** and **Member**. Generated interfaces:
+In this case the model generator will generate two classes: **Family** and **Family_Member**. Generated interfaces:
 
 .. code-block:: php
 
@@ -125,14 +125,14 @@ In this case the model generator will generate two classes: **Family** and **Mem
     public function setMembers(array $members): static;
     public function getMembers(): ?array;
 
-    // class Member
+    // class Family_Member
     public function setName(string $name): static;
     public function getName(): string;
 
     public function setAge(int $age): static;
     public function getAge(): ?int;
 
-The *getMembers* function of the class *Family* is type hinted with *@returns Member[]*. Consequently auto completion is available when developing something like:
+The *getMembers* function of the class *Family* is type hinted with *@return Family_Member[]|null*. Consequently auto completion is available when developing something like:
 
 .. code-block:: php
 
@@ -161,7 +161,7 @@ The ``items`` keyword also accepts the boolean literals ``true`` and ``false``.
 Tuples
 ------
 
-A tuple array defines the structure of each array item on it's own. A tuple array is defined by providing an array of schemas with the `items` keyword.
+A tuple array defines the structure of each array item on its own. A tuple array is defined by providing an array of schemas with the `items` keyword.
 
 .. warning::
 
@@ -197,22 +197,24 @@ Items
         }
     }
 
-If invalid tuples are provided a detailed exception will be thrown containing all violations. The tuples are numbered starting with 1, the items are named by their index starting with 0. For the schema shown above the input ``[5, {"name": true}]`` results in:
+If invalid tuples are provided a detailed exception will be thrown containing all violations. For the schema shown above the input ``[5, {"name": true}]`` results in:
 
 .. code-block:: none
 
     Invalid tuple item in array 'example':
-      - invalid tuple #1
+      - invalid tuple #0
         * Invalid type for 'tuple item #0 of array example': requires 'string', got 'integer'
-      - invalid tuple #2
+      - invalid tuple #1
         * Invalid type for 'name': requires 'string', got 'boolean'
+
+The tuple items are numbered by their index in the array, starting at 0 like the items of an array.
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Arrays\\InvalidTupleException* which provides the following methods to get further error details:
 
 .. code-block:: php
 
-    // returns a two-dimensional array which contains all validation exceptions grouped by item index
-    public function getInvalidTuples()
+    // returns a two-dimensional array which contains all validation exceptions grouped by the index of the tuple item
+    public function getInvalidTuples(): array
     // get the name of the property which failed
     public function getPropertyName(): string
     // get the value provided to the property
@@ -254,7 +256,7 @@ If a value is provided at the index of a ``false`` item the exception contains a
 .. code-block:: none
 
     Invalid tuple item in array 'example':
-      - invalid tuple #2
+      - invalid tuple #1
         * Value for 'tuple item #1 of array example' is not allowed
 
 Additional items
@@ -401,9 +403,9 @@ An invalid value on a deeper level is reported by the *InvalidTupleException* of
 .. code-block:: none
 
     Invalid tuple item in array 'tree':
-      - invalid tuple #2
+      - invalid tuple #1
         * Invalid tuple item in array 'tuple item #1 of array tree':
-          - invalid tuple #1
+          - invalid tuple #0
             * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
 
 The tuple items may be transformed by filters (see `Filters on array items <../nonStandardExtensions/filter.html#filters-on-array-items>`__), also on every level of a recursive tuple.
@@ -418,7 +420,7 @@ The contains check uses a schema which must match at least one of the items prov
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -452,6 +454,56 @@ any element satisfies the constraint).
 
 ``contains: false`` — no element could ever satisfy the constraint; any array value raises a
 ``ContainsException`` at runtime. The generator also emits a warning at generation time.
+
+Limiting the number of matches
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Since Draft 2019-09 the number of items which must match the ``contains`` schema can be limited with
+``minContains`` and ``maxContains``. Both must be non-negative integers. If ``minContains`` is omitted it defaults
+to ``1``, if ``maxContains`` is omitted the number of matches is not limited. Draft 7 ignores both keywords.
+
+.. code-block:: json
+
+    {
+        "title": "Example",
+        "type": "object",
+        "properties": {
+            "example": {
+                "type": "array",
+                "contains": {
+                    "type": "string"
+                },
+                "minContains": 0,
+                "maxContains": 0
+            }
+        }
+    }
+
+``minContains: 0`` makes the ``contains`` constraint optional. Combined with ``maxContains: 0`` only arrays in which
+no item matches the ``contains`` schema are valid. Contradicting limits are rejected with a *SchemaException* while the
+classes are generated: ``minContains`` larger than ``maxContains`` as well as ``maxContains: 0`` without
+``minContains: 0``, as the omitted ``minContains`` defaults to ``1``.
+
+Possible exceptions:
+
+* Array 'example' must not contain less than 2 items matching the contains constraint, 1 matching items provided
+* Array 'example' must not contain more than 0 items matching the contains constraint, 1 matching items provided
+
+The thrown exceptions will be a *PHPModelGenerator\\Exception\\Arrays\\MinContainsException* or a *PHPModelGenerator\\Exception\\Arrays\\MaxContainsException*. They provide the following methods to get further error details:
+
+.. code-block:: php
+
+    // get the name of the property which failed
+    public function getPropertyName(): string
+    // get the value provided to the property
+    public function getProvidedValue()
+    // get the JSON pointer to the schema keyword that rejected the value
+    public function getJsonPointer(): JsonPointer
+    // get the number of items which match the contains schema
+    public function getMatches(): int
+    // get the configured minContains (MinContainsException) or maxContains (MaxContainsException)
+    public function getMinContains(): int
+    public function getMaxContains(): int
 
 Unevaluated Items
 -----------------
@@ -529,7 +581,7 @@ spellings validate positionally and contribute the same evaluated indices:
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -894,7 +946,7 @@ To limit the size of an array use the `minItems` and `maxItems` keywords.
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -930,10 +982,12 @@ Uniqueness
 
 The items of an array can be forced to be unique with the `uniqueItems` keyword.
 
+Items are compared as JSON values: objects are equal if they contain the same keys with equal values, independent of the order of the keys, and numbers are equal if they have the same value, independent of their type (``1`` and ``1.0`` are the same item). The order of the items of a nested list matters. Values of different types are never equal, so ``0``, ``false``, ``null``, ``""`` and ``"0"`` are five different items. Items which are transformed into model instances are compared by the data they were created from.
+
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {

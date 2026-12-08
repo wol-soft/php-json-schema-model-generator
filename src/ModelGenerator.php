@@ -14,6 +14,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\ {
     CompositionRequiredPromotionPostProcessor,
     CompositionValidationPostProcessor,
     ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor,
+    LiteralValueValidationPostProcessor,
     PatternPropertiesPostProcessor,
     SerializationPostProcessor,
     TransformingFilterOutputTypePostProcessor,
@@ -26,30 +27,23 @@ use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 
-/**
- * Class ModelGenerator
- *
- * @package PHPModelGenerator
- */
 class ModelGenerator
 {
     /** @var PostProcessor[] */
     protected $postProcessors = [];
 
-    /**
-     * Generator constructor.
-     *
-     * @param GeneratorConfiguration|null $generatorConfiguration The configuration to apply to the generator
-     */
     public function __construct(protected GeneratorConfiguration $generatorConfiguration = new GeneratorConfiguration())
     {
         // add internal post processors which must always be executed
+        // A declared property matching a pattern property is final only once the pattern property is applied to it
+        // (its type narrowed, its default and filter transferred), so the values of the schema are validated after.
         $this
+            ->addPostProcessor(new ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor())
+            ->addPostProcessor(new LiteralValueValidationPostProcessor())
             ->addPostProcessor(new CompositionValidationPostProcessor())
             ->addPostProcessor(new UnevaluatedPropertiesPostProcessor())
             ->addPostProcessor(new AdditionalPropertiesPostProcessor())
             ->addPostProcessor(new PatternPropertiesPostProcessor())
-            ->addPostProcessor(new ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor())
             ->addPostProcessor(new CompositionRequiredPromotionPostProcessor())
             ->addPostProcessor(new TransformingFilterOutputTypePostProcessor());
     }
@@ -85,15 +79,20 @@ class ModelGenerator
     }
 
     /**
-     * Generate models from JSON-Schema files. Returns an array of generated file names on success.
+     * Generate models from JSON-Schema files. Returns the paths of the generated files.
+     *
+     * The generator may be used for several runs. Each run applies the configuration as it is at the time of the
+     * run, and the post processors added up to then. The generated classes are loaded into the running process, so
+     * two runs in one process must not generate the same classes (e.g. use a different namespace prefix per run).
      *
      * @param SchemaProviderInterface $schemaProvider The provider used to fetch the JSON schemas to process
      * @param string $destination                     The directory where to put the generated PHP models
      *
-     * @throws FileSystemException      Will be thrown if either the $source or the $destination directory doesn't exist
-     *                                  or the $destination directory is not empty
+     * @return string[]
+     *
+     * @throws FileSystemException      Will be thrown if the $destination directory doesn't exist or is not empty, or
+     *                                  if a file system error occurred
      * @throws SchemaException          Will be thrown if a schema is invalid or can't be parsed
-     * @throws FileSystemException      Will be thrown if a file system error occurred
      * @throws RenderException          Will be thrown if a class can't be rendered correctly
      */
     public function generateModels(SchemaProviderInterface $schemaProvider, string $destination): array
@@ -102,8 +101,12 @@ class ModelGenerator
             throw new FileSystemException("Destination directory '$destination' doesn't exist or is not empty");
         }
 
+        // The post processors of this run: the serialization post processor depends on the configuration of the run
+        // and is not added to the generator itself, where it would stay for later runs (also for a run with
+        // serialization disabled, and twice for a second run with serialization enabled).
+        $postProcessors = $this->postProcessors;
         if ($this->generatorConfiguration->hasSerializationEnabled()) {
-            $this->addPostProcessor(new SerializationPostProcessor());
+            $postProcessors[] = new SerializationPostProcessor();
         }
 
         $renderQueue = new RenderQueue();
@@ -119,7 +122,7 @@ class ModelGenerator
         }
 
         // render all collected classes
-        $renderQueue->execute($this->generatorConfiguration, $this->postProcessors);
+        $renderQueue->execute($this->generatorConfiguration, $postProcessors);
 
         return $schemaProcessor->getGeneratedFiles();
     }

@@ -8,13 +8,11 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
-use PHPModelGenerator\Exception\RenderException;
-use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
 
@@ -265,11 +263,6 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidConditionalObjectPropertyDataProvider')]
     public function testInvalidConditionalObjectPropertyThrowsAnException(
         string $schemaFile,
@@ -315,10 +308,6 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
      * already restores $originalModelData right after its own check) — that leftover must not
      * leak out as the reported providedValue, especially since array items are validated by
      * reference into the original array.
-     *
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
      */
     public function testInvalidConditionalArrayItemPreservesProvidedValueOnThenBranchFailure(): void
     {
@@ -339,12 +328,39 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
-    public function testIncompleteCompositionThrowsAnException(): void
+    /**
+     * An `if` without `then` and `else` is a valid schema which doesn't change the validation result. The generation
+     * warns about it instead of rejecting the schema and the condition doesn't affect the validation.
+     */
+    public function testIfWithoutThenAndElseWarnsAndDoesNotChangeTheValidationResult(): void
     {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage('Incomplete conditional composition for property');
+        $logger = new RecordingLogger();
 
-        $this->generateClassFromFile('IncompleteConditional.json');
+        $className = $this->generateClassFromFile(
+            'IncompleteConditional.json',
+            (new GeneratorConfiguration())->setLogger($logger),
+        );
+
+        $expectedWarning = "'if' for property '{property}' has no effective 'then' or 'else' branch: it doesn't"
+            . ' change the validation result and only credits the items or properties it evaluates to an enclosing'
+            . ' unevaluatedItems or unevaluatedProperties';
+
+        // The property of an object level conditional is named like the generated class, which is not predictable.
+        $this->assertCount(
+            1,
+            array_filter(
+                $logger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning'
+                    && $entry['message'] === $expectedWarning,
+            ),
+            "Expected exactly one warning for the 'if' without an effective 'then' or 'else'",
+        );
+
+        // The condition matches
+        $this->assertSame('USA', (new $className(['country' => 'USA']))->getCountry());
+        // The condition fails
+        $this->assertSame('Canada', (new $className(['country' => 'Canada']))->getCountry());
+        $this->assertNull((new $className([]))->getCountry());
     }
 
     public function testCrossTypedThenElseProducesUnionHint(): void
@@ -681,52 +697,6 @@ class ComposedIfTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
         $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
-    }
-
-    /**
-     * A property-level if/then/else where the parent declares type:string but both then and
-     * else explicitly declare types incompatible with string. No value can satisfy the parent
-     * type constraint together with whichever branch fires — the schema is unsatisfiable.
-     */
-    public function testPropertyLevelIfThenElseConflictingBranchTypesThrowsSchemaException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/Property 'property' has an if\/then\/else composition branch with a type incompatible/",
-        );
-
-        $this->generateClassFromFile('PropertyLevelIfThenElseConflictingTypes.json');
-    }
-
-    /**
-     * When a then or else branch declares {type: null}, its non-null type intersection with a
-     * non-null parent (e.g. string) is empty — no value can be both a string and null. The
-     * conflict is detectable at generation time, so SchemaException is thrown immediately.
-     */
-    public function testIfThenElseNullTypedBranchConflictsWithNonNullParentThrowsSchemaException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/Property 'property' has an if\/then\/else composition branch with a type incompatible/",
-        );
-
-        $this->generateClassFromFile('IfThenElseNullTypedBranch.json');
-    }
-
-    /**
-     * A property-level if/then/else where the parent declares type:string, then declares
-     * {type: integer}, and else declares {type: string}. The then branch has an empty
-     * intersection with the parent type — no string value can be an integer. This demonstrates
-     * that the conflict detector is not null-specific: any incompatible type triggers the error.
-     */
-    public function testIfThenElseDeadThenBranchWithNonNullTypeConflictThrowsSchemaException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches(
-            "/Property 'property' has an if\/then\/else composition branch with a type incompatible/",
-        );
-
-        $this->generateClassFromFile('IfThenElseDeadThenBranchNonNull.json');
     }
 
     /**

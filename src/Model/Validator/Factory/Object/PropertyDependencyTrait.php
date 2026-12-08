@@ -69,15 +69,17 @@ trait PropertyDependencyTrait
             $dependencyJsonSchema = $dependencyJsonSchema->withJson(['type' => 'object'] + $json);
         }
 
+        // The property name becomes part of a PHP class name, so every character PHP doesn't allow in an identifier
+        // is dropped (credit-card => creditcard). Normalising the name like the property accessors (CreditCard) was
+        // rejected: it would also rename the dependency classes of names which are valid identifiers already
+        // (credit_card), whereas dropping the invalid characters only changes names which can't be rendered today.
         $dependencySchema = $schemaProcessor->processSchema(
             $dependencyJsonSchema,
             $schema->getClassPath(),
-            // The name of the property may contain characters which are not valid in the name of a class. Only these
-            // are removed, the class names of the dependencies of valid names are unchanged.
             sprintf(
                 '%s_%s_Dependency',
                 $schema->getClassName(),
-                preg_replace('/[^A-Za-z0-9_]/', '', $property->getName()),
+                preg_replace('/[^a-zA-Z0-9_\x80-\xff]/', '', $property->getName()),
             ),
             $schema->getSchemaDictionary(),
         );

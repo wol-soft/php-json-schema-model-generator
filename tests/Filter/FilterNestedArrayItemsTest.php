@@ -415,9 +415,9 @@ class FilterNestedArrayItemsTest extends AbstractFilterTestCase
             $collectErrors ? ErrorRegistryException::class : InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array tree':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "not a date"
             MSG,
         );
@@ -428,11 +428,11 @@ class FilterNestedArrayItemsTest extends AbstractFilterTestCase
             $collectErrors ? ErrorRegistryException::class : InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tree':
-              - invalid tuple #2
+              - invalid tuple #1
                 * Invalid tuple item in array 'tuple item #1 of array tree':
-                  - invalid tuple #2
+                  - invalid tuple #1
                     * Invalid tuple item in array 'tuple item #1 of array tuple item #1 of array tree':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires ['DateTime', 'string'], got 'integer'
             MSG,
         );

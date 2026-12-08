@@ -46,7 +46,7 @@ An example for properties referring to a definition inside the same schema (Draf
                 }
             }
         },
-        "$id": "team",
+        "$id": "https://example.com/schemas/team",
         "type": "object",
         "properties": {
             "leader": {
@@ -78,7 +78,7 @@ Draft 2019-09 introduced ``$defs`` as the standard replacement for ``definitions
                 }
             }
         },
-        "$id": "team",
+        "$id": "https://example.com/schemas/team",
         "type": "object",
         "properties": {
             "leader": {
@@ -402,15 +402,20 @@ A property schema with ``$ref`` pointing to a string definition and a sibling ``
 Both constraints are enforced: the effective minimum length is ``5`` (the sibling tightens
 the ref's ``minLength: 1``).
 
+A reference to a definition without a ``type`` (an empty definition, a definition which only carries annotations or
+keywords like ``minLength``, or a boolean schema) adds no type. The siblings build the property like a schema without
+the reference - a ``type`` or a list of types, ``minLength``, ``default``, ... - and the constraints of the definition
+apply on top: ``{"$ref": "#/$defs/notEmpty", "type": "string", "maxLength": 10}`` with ``"notEmpty": {"minLength": 1}``
+accepts strings of 1 to 10 characters only. A ``default`` of the definition is applied like a ``default`` of the
+siblings.
+
 .. note::
 
-    For a reference to a definition without a ``type`` (an empty definition, a definition which only carries
-    annotations, or a boolean schema) the property is what the siblings make of it (``type``, ``minLength``,
-    ``default``, ``properties``, ...) plus the validators of the definition. Sibling ``properties`` and ``required``
-    without a sibling ``type`` describe the object values of the property: an object is validated by the generated
-    class, every other value passes, and a warning is logged during the generation, as for the same keywords without
-    the reference. Next to a reference to a definition of another type (e.g. ``"type": "string"``) they are rejected
-    with a **SchemaException**.
+    Sibling ``properties`` and ``required`` next to a reference to a definition without a ``type`` describe the object
+    values of the property: with a sibling ``"type": "object"`` the property holds the model of the generated class;
+    without a sibling ``type`` an object is validated by the generated class, every other value passes, and a warning is
+    logged during the generation, as for the same keywords without the reference. Next to a reference to a definition
+    of another type (e.g. ``"type": "string"``) they are rejected with a **SchemaException**.
 
 Property and item evaluation propagation
 ----------------------------------------

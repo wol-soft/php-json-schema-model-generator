@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
@@ -32,6 +33,15 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         return $this->compositionProcessor;
     }
 
+    /**
+     * Whether the composition is skipped for null: the anyOf, oneOf and if / then / else of an optional property with
+     * implicit null are rendered behind a `$value !== null` guard, as the property accepts null on its own.
+     */
+    public function isSkippedForNull(): bool
+    {
+        return (bool) ($this->templateValues['onlyForDefinedValues'] ?? false);
+    }
+
     public function isAllOf(): bool
     {
         return is_a($this->compositionProcessor, AllOfValidatorFactory::class, true);
@@ -40,6 +50,15 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     public function isAnyOf(): bool
     {
         return is_a($this->compositionProcessor, AnyOfValidatorFactory::class, true);
+    }
+
+    /**
+     * The property the composition validates. A composition of a schema itself (stored as a base validator of the
+     * schema) validates the base property built for the schema, which is named like the class of the schema.
+     */
+    public function getProperty(): PropertyInterface
+    {
+        return $this->property;
     }
 
     /**
@@ -322,7 +341,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         foreach ($this->getBranchFilteredKeyMap() as $componentIndex => $componentFilteredKeys) {
             $nestedSchema = $this->composedProperties[$componentIndex]->getNestedSchema();
 
-            foreach (array_keys($componentFilteredKeys) as $propertyName) {
+            // A numeric property name ("1000") is an integer key of the map: the names are cast back.
+            foreach (array_map(strval(...), array_keys($componentFilteredKeys)) as $propertyName) {
                 $scopeProperty = $this->scope?->getProperty($propertyName);
 
                 if ($scopeProperty === null || !FilterValidator::requiresSourceTracking($scopeProperty)) {
@@ -413,8 +433,6 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      * schema with properties), false otherwise.
      *
      * @param array<int, array<string, array{string, string}>> $filteredKeyMap See getBranchFilteredKeyMap()
-     */
-    /**
      * @param string[] $sourceTrackedKeys The published properties which have to remember the producing filter: the
      *                                    active branch hands them over also if the filter didn't change the value
      */
@@ -455,7 +473,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
 
                 $propertyAccessors[$branchProperty->getName()] = 'get' . ucfirst($branchProperty->getAttribute());
 
-                if ($branchProperty->getDefaultValue() === null) {
+                if (DefaultValue::assignedTo($branchProperty) === null) {
                     continue;
                 }
 
@@ -485,7 +503,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
                 // Do not include properties that already have a root-level default on the
                 // parent schema — root defaults are applied unconditionally via PHP field
                 // initializers and must not be overwritten or reset by the branch mechanism.
-                if ($scopeProperty->getDefaultValue() !== null) {
+                if (DefaultValue::assignedTo($scopeProperty) !== null) {
                     continue;
                 }
 

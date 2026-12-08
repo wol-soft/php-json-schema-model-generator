@@ -43,7 +43,7 @@ class ArrayContainsValidator extends PropertyTemplateValidator
                 'allowNoMatch' => $allowNoMatch,
                 'trackBranchMatches' => false,
                 'trackEvaluatedItems' => false,
-                'trackEvaluatedItemsProperty' => '',
+                'trackEvaluatedItemsPropertyLiteral' => '',
                 'validationMethod' => $schema->reserveMethodName(
                     RenderHelper::extractedMethodNameCandidate($property, 'ContainedItem'),
                 ),
@@ -101,7 +101,7 @@ class ArrayContainsValidator extends PropertyTemplateValidator
     public function setTrackEvaluatedItems(): void
     {
         $this->templateValues['trackEvaluatedItems'] = true;
-        $this->templateValues['trackEvaluatedItemsProperty'] = RenderHelper::escapeSingleQuoted(
+        $this->templateValues['trackEvaluatedItemsPropertyLiteral'] = RenderHelper::exportScalar(
             $this->property->getName(),
         );
     }

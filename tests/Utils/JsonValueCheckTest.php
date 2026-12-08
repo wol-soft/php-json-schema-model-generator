@@ -6,7 +6,6 @@ namespace PHPModelGenerator\Tests\Utils;
 
 use PHPModelGenerator\Accessor\Meta;
 use PHPModelGenerator\Interfaces\JSONModelInterface;
-use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Tests\Fixtures\JsonValueEqualityCases;
 use PHPModelGenerator\Utils\JsonValueCheck;
@@ -112,58 +111,6 @@ class JsonValueCheckTest extends TestCase
             AbstractPropertyValidator::VALIDATED_VALUE_CODE,
             JsonValueCheck::providedValue(['a', 1, null]),
         );
-    }
-
-    /**
-     * @param mixed[]              $values
-     * @param mixed[]              $expected
-     * @param string|string[]|null $typeNames
-     */
-    #[DataProvider('alignNumbersDataProvider')]
-    public function testAlignNumbers(array $values, array $expected, string | array | null $typeNames): void
-    {
-        $this->assertSame(
-            $expected,
-            JsonValueCheck::alignNumbers($values, $typeNames === null ? null : new PropertyType($typeNames)),
-        );
-    }
-
-    public static function alignNumbersDataProvider(): array
-    {
-        return [
-            'no type' => [[1, 2.5, 'a'], [1, 2.5, 'a'], null],
-            'float property' => [[1, 2.5, 'a', null, [1]], [1.0, 2.5, 'a', null, [1]], 'float'],
-            'integer property' => [[1.0, 2.5, 3, 'a', null, [1.0]], [1, 2.5, 3, 'a', null, [1.0]], 'int'],
-            'integer property without an integral float' => [[2.5], [2.5], 'int'],
-            'float property with a null' => [[1, null], [1.0, null], ['float', 'null']],
-            'string property' => [[1, 2.5], [1, 2.5], 'string'],
-            // integral numbers are compared as integers, the check casts an integral float the same way
-            'integer and float property' => [[1, 2.5, 3.0], [1, 2.5, 3], ['int', 'float']],
-            'integer and string property' => [[1.0, 'a'], [1, 'a'], ['int', 'string']],
-            'float and string property' => [[1, 'a'], [1.0, 'a'], ['float', 'string']],
-        ];
-    }
-
-    /**
-     * A property which holds integers and floats compares an integral float like the integer it equals (the allowed
-     * values are aligned to integers by alignNumbers()). Other properties compare a number with its type.
-     */
-    public function testIntegralFloatOfAPropertyHoldingIntegersAndFloatsIsComparedAsInteger(): void
-    {
-        $integerAndFloat = new PropertyType(['int', 'float']);
-
-        foreach ([[1, true], [1.0, true], [2.5, true], [2.0, false], ['1', false]] as [$provided, $expected]) {
-            $this->assertSame(
-                !$expected,
-                $this->evaluate(JsonValueCheck::notOneOf([1, 2.5], $integerAndFloat), $provided),
-            );
-        }
-
-        $this->assertFalse($this->evaluate(JsonValueCheck::notEqualTo(1, $integerAndFloat), 1.0));
-        $this->assertTrue($this->evaluate(JsonValueCheck::notEqualTo(1, $integerAndFloat), 1.5));
-
-        // a property which holds integers only gets the integral float cast by its decorator, the check is strict
-        $this->assertSame('$value !== 1', JsonValueCheck::notEqualTo(1, new PropertyType('int')));
     }
 
     private function evaluate(string $code, mixed $value): mixed

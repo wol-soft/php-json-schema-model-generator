@@ -770,13 +770,13 @@ class UnevaluatedItemsValidatorTest extends AbstractPHPModelGeneratorTestCase
                   Requires to match all composition elements but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
                   - Composition element #2: Failed
                     * Invalid tuple item in array 'tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Invalid type for 'tuple item #1 of array tags': requires 'string', got 'integer'
                 Provided JSON for 'tags' contains not allowed unevaluated items [#0, #1]
                 MSG,
@@ -1191,6 +1191,56 @@ class UnevaluatedItemsValidatorTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * An `if` without `then` and `else` doesn't change the validation result, but when the instance matches the
+     * condition the indices it evaluates are credited to the sibling `unevaluatedItems`. The generation warns about
+     * the otherwise pointless keyword instead of rejecting the schema.
+     *
+     * - `['a']` — the condition matches and evaluates index 0;
+     * - `['a', 'b']` — index 1 is evaluated by nothing;
+     * - `[5]` — the condition fails, so it evaluates nothing and index 0 is unevaluated.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testIfWithoutThenAndElseCreditsItsIndicesToUnevaluatedItemsAndWarns(): void
+    {
+        $logger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'IfWithoutThenAndElse.json',
+            (new GeneratorConfiguration())->setLogger($logger)->setCollectErrors(false),
+        );
+
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $logger->getEntries(),
+                'warning',
+                "'if' for property '{property}' has no effective 'then' or 'else' branch: it doesn't change the"
+                    . ' validation result and only credits the items or properties it evaluates to an enclosing'
+                    . ' unevaluatedItems or unevaluatedProperties',
+                ['property' => 'list'],
+            ),
+            "Expected a warning for the 'if' without 'then' and 'else'",
+        );
+
+        $accepted = new $className(['list' => ['a']]);
+        $this->assertSame(['a'], $accepted->getList());
+
+        foreach ([['a', 'b'], [5]] as $list) {
+            try {
+                new $className(['list' => $list]);
+                $this->fail('Expected UnevaluatedItemsException');
+            } catch (UnevaluatedItemsException $exception) {
+                $expectedIndices = $list === [5] ? [0] : [1];
+
+                $this->assertSame(
+                    "Provided JSON for 'list' contains not allowed unevaluated items [#{$expectedIndices[0]}]",
+                    $exception->getMessage(),
+                );
+                $this->assertSame($expectedIndices, $exception->getUnevaluatedItems());
+            }
+        }
+    }
+
+    /**
      * A transforming filter (here `dateTime`) declared inside `unevaluatedItems`'s subschema
      * behaves like a filter on any other property: the transformed value is persisted (the
      * getter reports `DateTime` instances, not the raw strings), an already-transformed value
@@ -1510,7 +1560,7 @@ MSG,
             Invalid items in array 'tags':
               - invalid item #1
                 * Invalid tuple item in array 'tags':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tags': requires 'int', got 'string'
             MSG,
         );
@@ -1590,7 +1640,7 @@ MSG,
             Invalid items in array 'tags':
               - invalid item #1
                 * Invalid tuple item in array 'tags':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tags': requires 'int', got 'string'
                 * Invalid unevaluated items in array 'tags':
                   - invalid unevaluated item #1
@@ -1696,7 +1746,7 @@ MSG,
             Invalid items in array 'tags':
               - invalid item #1
                 * Invalid tuple item in array 'tags':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid unevaluated items in array 'tuple item #0 of array tags':
                       - invalid unevaluated item #1
                         * Invalid type for 'unevaluated item': requires 'bool', got 'string'
@@ -1751,7 +1801,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tupleSlot':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid unevaluated items in array 'tuple item #0 of array tupleSlot':
                   - invalid unevaluated item #2
                     * Invalid type for 'unevaluated item': requires 'string', got 'integer'
@@ -1890,7 +1940,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#2]
             MSG,
         );
@@ -1935,7 +1985,7 @@ MSG,
                   Requires to match all composition elements but matched 1 element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tags': requires 'int', got 'string'
                   - Composition element #2: Valid
             MSG,
@@ -2191,7 +2241,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#1, #2]
             MSG,
         );
@@ -2203,7 +2253,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#1]
             MSG,
         );
@@ -2224,24 +2274,24 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid value for 'tuple item #0 of array tags' declined by composition constraint
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tuple item #0 of array tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #0 of array tags': requires 'int', got 'string'
                   - Composition element #2: Failed
                     * Array 'tuple item #0 of array tags' must not contain less than 2 items
             MSG,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid value for 'tuple item #0 of array tags' declined by composition constraint
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tuple item #0 of array tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #0 of array tags': requires 'int', got 'string'
                   - Composition element #2: Failed
                     * Array 'tuple item #0 of array tags' must not contain less than 2 items
@@ -2283,7 +2333,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#1]
             MSG,
         );
@@ -2295,7 +2345,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#2]
             MSG,
         );
@@ -2316,24 +2366,24 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid value for 'tuple item #0 of array tags' declined by composition constraint
                   Requires to match one composition element but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tuple item #0 of array tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #0 of array tags': requires 'int', got 'string'
                   - Composition element #2: Failed
                     * Array 'tuple item #0 of array tags' must not contain less than 2 items
             MSG,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid value for 'tuple item #0 of array tags' declined by composition constraint
                   Requires to match one composition element but matched 0 elements
                   - Composition element #1: Failed
                     * Invalid tuple item in array 'tuple item #0 of array tags':
-                      - invalid tuple #1
+                      - invalid tuple #0
                         * Invalid type for 'tuple item #0 of array tuple item #0 of array tags': requires 'int', got 'string'
                   - Composition element #2: Failed
                     * Array 'tuple item #0 of array tags' must not contain less than 2 items
@@ -2378,7 +2428,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#2]
             MSG,
         );
@@ -2390,7 +2440,7 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#1]
             MSG,
         );
@@ -2418,22 +2468,22 @@ MSG,
             InvalidTupleException::class,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid value for 'tuple item #0 of array tags' declined by conditional composition constraint
                   - Condition: Valid
                   - Conditional branch failed:
                     * Invalid tuple item in array 'tuple item #0 of array tags':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Value for 'tuple item #1 of array tuple item #0 of array tags' must be "x", got 2
             MSG,
             <<<'MSG'
             Invalid tuple item in array 'tags':
-              - invalid tuple #1
+              - invalid tuple #0
                 * Invalid value for 'tuple item #0 of array tags' declined by conditional composition constraint
                   - Condition: Valid
                   - Conditional branch failed:
                     * Invalid tuple item in array 'tuple item #0 of array tags':
-                      - invalid tuple #2
+                      - invalid tuple #1
                         * Value for 'tuple item #1 of array tuple item #0 of array tags' must be "x", got 2
                 * Provided JSON for 'tuple item #0 of array tags' contains not allowed unevaluated items [#1]
             MSG,
@@ -2449,7 +2499,7 @@ MSG,
               - Condition: Valid
               - Conditional branch failed:
                 * Invalid tuple item in array 'tags':
-                  - invalid tuple #3
+                  - invalid tuple #2
                     * Value for 'tuple item #2 of array tags' must be 6, got 7
             MSG,
             <<<'MSG'
@@ -2457,7 +2507,7 @@ MSG,
               - Condition: Valid
               - Conditional branch failed:
                 * Invalid tuple item in array 'tags':
-                  - invalid tuple #3
+                  - invalid tuple #2
                     * Value for 'tuple item #2 of array tags' must be 6, got 7
             Provided JSON for 'tags' contains not allowed unevaluated items [#2]
             MSG,
@@ -2633,7 +2683,7 @@ MSG,
             $this->assertSame(
                 <<<'MSG'
                 Invalid tuple item in array 'tags':
-                  - invalid tuple #1
+                  - invalid tuple #0
                     * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
                 MSG,
                 $exception->getMessage(),

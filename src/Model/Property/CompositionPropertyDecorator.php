@@ -38,6 +38,10 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     private bool $alwaysTrueBranch = false;
 
+    private bool $alwaysFalseBranch = false;
+
+    private bool $vacuousBranch = false;
+
     private ?bool $filtersArrayItems = null;
 
     /**
@@ -65,6 +69,27 @@ class CompositionPropertyDecorator extends PropertyProxy
         $property->onResolve(function (): void {
             $this->resolve();
         });
+    }
+
+    /**
+     * Gives the branch its own copy of the property it wraps, so a change to the branch itself -
+     * e.g. retyping a number branch to integer once the composition narrowed its type - stays with
+     * the branch. In the drafts which ignore the siblings of a `$ref`, a `$ref` branch wraps the
+     * property of the referenced definition, which every other reference to the definition shares:
+     * the first reference gets the property itself, every later one a proxy of it. As the branch
+     * can't tell whether it holds a shared property, it always copies: a proxy is detached, any
+     * other property is cloned. Copying only proxies was rejected: the first reference to a
+     * definition would still change the definition for all others.
+     */
+    public function detachWrappedProperty(): void
+    {
+        $wrappedProperty = $this->getProperty();
+
+        $this->definitionsCollection = new ResolvedDefinitionsCollection(
+            [self::PROPERTY_KEY => $wrappedProperty instanceof PropertyProxy
+                ? $wrappedProperty->detach()
+                : clone $wrappedProperty],
+        );
     }
 
     /**
@@ -212,6 +237,35 @@ class CompositionPropertyDecorator extends PropertyProxy
     }
 
     /**
+     * The branch is the schema `false`: it accepts no value.
+     */
+    public function markAsAlwaysFalseBranch(): void
+    {
+        $this->alwaysFalseBranch = true;
+    }
+
+    public function isAlwaysFalseBranch(): bool
+    {
+        return $this->alwaysFalseBranch;
+    }
+
+    /**
+     * The schema of the branch, as the author wrote it, accepts every value: it is `true` or carries no validation
+     * keyword (a type passed down from the enclosing schema doesn't count). An always true branch (a literal `true`
+     * modeled without any validator) is vacuous as well, while a vacuous branch may hold validators, e.g. the type
+     * passed down.
+     */
+    public function markAsVacuousBranch(): void
+    {
+        $this->vacuousBranch = true;
+    }
+
+    public function isVacuousBranch(): bool
+    {
+        return $this->vacuousBranch;
+    }
+
+    /**
      * Return the branch-level JSON schema (the composition element schema, which may contain
      * additionalProperties constraints). This is distinct from getJsonSchema(), which proxies
      * to the inner wrapped property's schema via PropertyProxy.
@@ -245,12 +299,11 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     /**
      * Returns the declared property names as a PHP array literal ready for direct template
-     * embedding. var_export emits a syntactically-valid PHP literal regardless of which
-     * characters the names contain (quotes, backslashes, multibyte sequences).
+     * embedding, valid whatever characters the names contain (see RenderHelper::exportScalar()).
      */
     public function getBranchDeclaredPropertyNamesPhpLiteral(): string
     {
-        return var_export($this->getBranchDeclaredPropertyNames(), true);
+        return RenderHelper::varExportArray($this->getBranchDeclaredPropertyNames());
     }
 
     /**
@@ -490,7 +543,7 @@ class CompositionPropertyDecorator extends PropertyProxy
             $validator = $propertyValidator->getValidator();
 
             if ($validator instanceof AbstractUnevaluatedItemsValidator) {
-                return var_export($validator->getArrayPropertyName(), true);
+                return RenderHelper::exportScalar($validator->getArrayPropertyName());
             }
         }
 

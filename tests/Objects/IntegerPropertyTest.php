@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use Override;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Override;
 use stdClass;
 
 #[ApplicableDrafts]
@@ -115,9 +115,9 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
     }
 
     /**
-     * The integral float is held as int before the keywords validate it: the range of an integer, an integer variant
-     * of a type list and the int type derived from an enum or a const. A type list with integer and number holds a
-     * number as float.
+     * The integral float is held as int before the keywords validate it: the range of an integer and an integer
+     * variant of a type list. The int type derived from an enum or a const holds the allowed int an integral float
+     * equals. A type list with integer and number holds a number as provided.
      */
     public function testIntegralFloatIsValidatedAsInt(): void
     {
@@ -154,16 +154,15 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             $className,
             ['choice' => 3.0],
             ValidationException::class,
-            "Value for 'choice' must be one of [1,2,null], got 3",
+            "Value for 'choice' must be one of [1,2,null], got 3.0",
         );
     }
 
     /**
      * A property which holds integers and floats compares an integral float with the allowed values like the integer
-     * it equals: JSON Schema compares numbers by value. The property holds the number as before: derived from an enum
-     * of both types as it is provided, with a type list of integer and number as float. Comparing by the type was
-     * rejected: the float 1.0 didn't equal the allowed 1, and an allowed value noted as 1.0 didn't equal the provided
-     * 1 (held as float by the type list).
+     * it equals: JSON Schema compares numbers by value. A number equal to an allowed value of the other numeric type
+     * is held as the allowed value (see NumericLiteral). Comparing by the type was rejected: the float 1.0 didn't equal
+     * the allowed 1, and an allowed value noted as 1.0 didn't equal the provided 1.
      */
     public function testIntegralFloatEqualsAnAllowedIntOfAPropertyHoldingIntAndFloat(): void
     {
@@ -174,8 +173,8 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             'countOrNumberConst' => 1.0,
             'countOrNumberChoice' => 1,
         ]);
-        $this->assertSame(1.0, $object->getNumberChoice());
-        $this->assertSame(1.0, $object->getCountOrNumberConst());
+        $this->assertSame(1, $object->getNumberChoice());
+        $this->assertSame(1, $object->getCountOrNumberConst());
         $this->assertSame(1.0, $object->getCountOrNumberChoice());
 
         $object = new $className([
@@ -184,14 +183,14 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             'countOrNumberChoice' => 1.0,
         ]);
         $this->assertSame(2.5, $object->getNumberChoice());
-        $this->assertSame(1.0, $object->getCountOrNumberConst());
+        $this->assertSame(1, $object->getCountOrNumberConst());
         $this->assertSame(1.0, $object->getCountOrNumberChoice());
 
         $this->assertInstantiationFailsWithMessage(
             $className,
             ['numberChoice' => 2.0],
             ValidationException::class,
-            "Value for 'numberChoice' must be one of [1,2.5,null], got 2",
+            "Value for 'numberChoice' must be one of [1,2.5,null], got 2.0",
         );
         $this->assertInstantiationFailsWithMessage(
             $className,
@@ -217,6 +216,14 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             '-8 is multiple of -4' => [-4, -8],
             '0 is multiple of 0' => [0, 0],
             'Null is multiple of 2' => [2, null],
+            '3 is multiple of 0.5' => [0.5, 3],
+            '-6 is multiple of 1.5' => [1.5, -6],
+            // 0.1 has no exact float representation, fmod(3, 0.1) is about 0.0999
+            '3 is multiple of 0.1' => [0.1, 3],
+            '7 is multiple of 0.1' => [0.1, 7],
+            // an integral float divisor is the int of the same value, checked exactly with the modulo operator
+            '6 is multiple of 2.0' => [2.0, 6],
+            'PHP_INT_MAX is multiple of 7' => [7, PHP_INT_MAX],
         ];
     }
 
@@ -230,6 +237,12 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             '-8 is multiple of -3' => [-3, -8],
             '1 is multiple of 0' => [0, 1],
             '-1 is multiple of 0' => [0, -1],
+            '3 is multiple of 0.4' => [0.4, 3],
+            '4 is multiple of 1.5' => [1.5, 4],
+            '3 is multiple of 0.7' => [0.7, 3],
+            '7 is multiple of 2.0' => [2.0, 7],
+            // beyond 2^53 an int converted to float loses its last digits, the modulo operator keeps them
+            'PHP_INT_MAX - 1 is multiple of 7' => [7, PHP_INT_MAX - 1],
         ];
     }
 
