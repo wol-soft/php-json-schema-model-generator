@@ -1,0 +1,41 @@
+{
+  "type": "object",
+  "properties": {
+    "narrowedByPattern": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "narrowedByAllOf": {
+      "type": [
+        "number",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "narrowedByPattern",
+    "narrowedByAllOf"
+  ],
+  "patternProperties": {
+    "^narrowedByPattern$": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "narrowedByAllOf": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    }
+  ]
+}

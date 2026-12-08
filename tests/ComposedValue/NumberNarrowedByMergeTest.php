@@ -210,4 +210,50 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
             ERROR,
         );
     }
+
+    /**
+     * A nullable number narrowed by a nullable integer stays nullable. The merge replaces the type check of the number
+     * by the check of the narrowed type, which has to accept null explicitly where no implicit null lets it pass (a
+     * required property): an int-only check rejected the null both declarations allow.
+     */
+    public function testRequiredNullableNumberNarrowedToIntAcceptsNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'RequiredNullableNumberNarrowedToInt.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getNarrowedByPattern'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getNarrowedByAllOf'));
+
+        $object = new $className(['narrowedByPattern' => null, 'narrowedByAllOf' => null]);
+        $this->assertNull($object->getNarrowedByPattern());
+        $this->assertNull($object->getNarrowedByAllOf());
+
+        $object = new $className(['narrowedByPattern' => 8.0, 'narrowedByAllOf' => 8.0]);
+        $this->assertSame(8, $object->getNarrowedByPattern());
+        $this->assertSame(8, $object->getNarrowedByAllOf());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['narrowedByPattern' => 7.5, 'narrowedByAllOf' => 8],
+            ValidationException::class,
+            <<<'ERROR'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'narrowedByPattern' matching pattern '^narrowedByPattern$'
+                * Invalid type for 'pattern property': requires ['int', 'null'], got 'double'
+            ERROR,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['narrowedByPattern' => 8, 'narrowedByAllOf' => 7.5],
+            ValidationException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid type for 'narrowedByAllOf': requires ['int', 'null'], got 'double'
+            ERROR,
+        );
+    }
 }

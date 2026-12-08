@@ -587,12 +587,8 @@ class PropertyMerger
             }
         }
 
+        // Both callers run applyNarrowedType() first, which types $existing
         $narrowedType = $existing->getType();
-
-        if ($narrowedType === null) {
-            return;
-        }
-
         $typeNames = $narrowedType->getNames();
         $allowImplicitNull = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
             && !$existing->isRequired();
