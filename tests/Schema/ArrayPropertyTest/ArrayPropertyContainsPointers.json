@@ -14,6 +14,10 @@
       },
       "minContains": 2,
       "maxContains": 3
+    },
+    "never": {
+      "type": "array",
+      "contains": false
     }
   }
 }

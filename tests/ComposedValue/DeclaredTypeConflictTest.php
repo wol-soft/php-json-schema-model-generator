@@ -1381,7 +1381,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         $className = $this->generateClassFromFileTemplate(
             'PropertyLevelAnyOfReferenceChainThroughIdScope.json',
-            ["file://localhost$idScopeDirectory/anchor.json"],
+            [$this->getLocalFileUrl("$idScopeDirectory/anchor.json")],
             (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
         );
 

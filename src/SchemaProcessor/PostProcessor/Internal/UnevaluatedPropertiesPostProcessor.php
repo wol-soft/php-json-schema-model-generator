@@ -56,17 +56,6 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      */
     private int $slotKeyCounter = 0;
 
-    /**
-     * Object ids of composition validators already activated in the current property
-     * walk. Two branches referencing the same definition (`anyOf: [{$ref: "#/$defs/x"},
-     * {$ref: "#/$defs/x"}]`) share the property of the definition and with it the composition
-     * validators of the definition. Activating such a validator a second time would assign it
-     * a second slot key and emit its slot writes twice.
-     *
-     * @var array<int, true>
-     */
-    private array $activatedCompositions = [];
-
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
     {
         if (!$this->needsActivation($schema)) {
@@ -479,8 +468,6 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             return [false, false];
         }
 
-        $this->activatedCompositions = [];
-
         // Composition activation and sibling crediting of the property itself are only relevant when the property
         // carries an unevaluatedItems check that reads those annotations. A branch-only unevaluatedItems validates
         // within its own branch and needs no outer crediting, but it still evaluates the items of the contains and
@@ -536,7 +523,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * The walk needs no guard against a cycle: a composition which leads back to a schema on the way without
      * descending into the value is rejected when the schema is processed (CompositionCycleDetector). A guard on the
      * path was rejected: no schema the generator accepts can trigger it. A definition reached by two branches is
-     * walked twice, activateArrayComposition() activates each composition once.
+     * walked, and its compositions are activated, once per branch (see activateArrayComposition()).
      *
      * @return bool Whether a composition was activated: the model requires the field of the compositions then
      */
@@ -652,20 +639,16 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * validator gets its trackBranchMatches flag set so the contains template exports per-
      * index match results to the surrounding composition body.
      *
-     * The instance-level `$activatedCompositions` set activates a validator shared by two
-     * branches referencing the same definition once; activating it twice would double-emit slot
-     * writes and confuse the rebuild.
+     * Two branches referencing the same definition (`anyOf: [{$ref: "#/$defs/x"}, {$ref: "#/$defs/x"}]`) share the
+     * composition validators of the definition, such a validator is activated once per branch. The activation is
+     * repeatable: the flags are set again, and the slot key set last is the one the validator is rendered with
+     * wherever it occurs. Skipping a validator activated before was rejected: it only saves the repeated walk of its
+     * branches.
      */
     private function activateArrayComposition(
         AbstractComposedPropertyValidator $compositionValidator,
         PropertyInterface $parentProperty,
     ): void {
-        $compositionId = spl_object_id($compositionValidator);
-        if (isset($this->activatedCompositions[$compositionId])) {
-            return;
-        }
-        $this->activatedCompositions[$compositionId] = true;
-
         $compositionValidator->enableEvaluationTracking();
         $compositionValidator->setSlotKey($parentProperty->getName() . '_' . $this->slotKeyCounter++);
 

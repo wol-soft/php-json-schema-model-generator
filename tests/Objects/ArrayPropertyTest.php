@@ -831,7 +831,46 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 MaxContainsException::class,
                 '/properties/counted/maxContains',
             ],
+            // contains: false has no subschema to match, it is checked by a validator of its own
+            'contains: false' => [
+                ['never' => [1]],
+                ContainsException::class,
+                '/properties/never/contains',
+            ],
         ];
+    }
+
+    /**
+     * A `contains: false` next to a `$ref` to a definition which declares `contains: false` itself: two keywords fail,
+     * each is reported once. A validator of the definition is skipped if the property already holds it for the same
+     * keyword of the same schema, which is decided by the pointer of the keyword: without a pointer the validator of
+     * the definition was taken over twice and the array was rejected with three errors.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContainsFalseOfAReferenceAndOfItsSiblingAreReportedOnceEach(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ContainsFalseReferenceWithSibling.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $exception = $this->catchException(static fn() => new $className(['referenceAndSibling' => [1]]));
+
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame(
+            ['/$defs/never/contains', '/properties/referenceAndSibling/contains'],
+            array_map(
+                static fn(ValidationException $error): string => $error->getJsonPointer()->pointer,
+                $exception->getErrors(),
+            ),
+        );
+        $this->assertSame(
+            <<<'ERROR'
+            No item in array 'referenceAndSibling' matches the 'contains' constraint
+            No item in array 'referenceAndSibling' matches the 'contains' constraint
+            ERROR,
+            $exception->getMessage(),
+        );
     }
 
     #[DataProvider('invalidArrayContainsDataProvider')]

@@ -891,7 +891,7 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $className = $this->generateClassFromFileTemplate(
             'SameRelativeReferenceInDifferentIdScopes.json',
-            ["file://localhost$idScopeDirectory/anchor.json"],
+            [$this->getLocalFileUrl("$idScopeDirectory/anchor.json")],
         );
 
         $object = new $className([

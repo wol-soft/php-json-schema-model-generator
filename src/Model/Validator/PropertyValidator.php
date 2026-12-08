@@ -39,13 +39,10 @@ class PropertyValidator extends AbstractPropertyValidator
      * property which receives the keywords of both types (a type list, a property without a type, a `$ref` with a
      * sibling `type`) would check and report every violation twice. Keeping one validator per type was rejected: in
      * error collection mode `{"type": ["integer", "number"], "minimum": 2}` reported 1 as two identical errors.
+     * A validator without a pointer matches a held validator without a pointer by its check and exception class alone.
      */
     public function isDuplicateIn(PropertyInterface $property): bool
     {
-        if ($this->jsonPointer === '') {
-            return false;
-        }
-
         foreach ($property->getValidators() as $validator) {
             $heldValidator = $validator->getValidator();
 

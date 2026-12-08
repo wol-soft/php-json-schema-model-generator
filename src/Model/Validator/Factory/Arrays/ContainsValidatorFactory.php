@@ -57,11 +57,11 @@ class ContainsValidatorFactory extends AbstractValidatorFactory
                 );
 
                 $property->addValidator(
-                    new PropertyValidator(
+                    (new PropertyValidator(
                         $property,
                         'is_array($value)',
                         ContainsException::class,
-                    )
+                    ))->withJsonPointer($propertySchema->getPointer() . '/contains'),
                 );
                 return;
             }

@@ -189,6 +189,40 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
     }
 
     /**
+     * Two branches of a property reference the same definition, which holds a composition: the branches share the
+     * composition validator of the definition, which is activated for each of them. The properties declare no type, a
+     * declared type would be passed into the branches and turn each reference into a property of its own.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionOfADefinitionReferencedByTwoBranchesEvaluatesItemsForTheUnevaluatedItems(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'CompositionOfADefinitionReferencedByTwoBranches.json',
+            $configuration,
+        );
+
+        foreach (['twoReferences', 'twoReferencesInAllOf', 'nestedReferences'] as $propertyName) {
+            // the items keyword of the first branch of the definition evaluates every item
+            foreach ([[], ['a'], ['a', 'b']] as $items) {
+                $this->assertSame(
+                    $items,
+                    (new $className([$propertyName => $items]))->{'get' . ucfirst($propertyName)}(),
+                );
+            }
+
+            // the items keyword of the first branch rejects the integer, the minItems of the second branch evaluates
+            // no item
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['a', 1]],
+                $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+                "Provided JSON for '$propertyName' contains not allowed unevaluated items [#0, #1]",
+            );
+        }
+    }
+
+    /**
      * The items a branch evaluates are only credited for an array: a string is accepted by the items keyword of the
      * branch (the keyword applies to arrays only) and has no items to credit.
      */
