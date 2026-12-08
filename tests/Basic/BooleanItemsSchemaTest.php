@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
+use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
@@ -20,50 +21,31 @@ class BooleanItemsSchemaTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame([1, 'hello', true, null], $object->getItems());
     }
 
-    public function testItemsFalseAcceptsEmptyArray(): void
-    {
-        $className = $this->generateClassFromFile('FalseItems.json');
-
-        $object = new $className(['items' => []]);
-        $this->assertSame([], $object->getItems());
-    }
-
     /**
      * With implicit null the validators run for a property which isn't provided: the count of the items must only be
      * checked for an array.
      */
     #[DataProvider('implicitNullDataProvider')]
-    public function testItemsFalseAcceptsAMissingProperty(bool $implicitNull): void
+    public function testItemsFalseAcceptsAMissingPropertyAndAnEmptyArray(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile('FalseItems.json', implicitNull: $implicitNull);
 
         $this->assertNull((new $className([]))->getItems());
+        $this->assertSame([], (new $className(['items' => []]))->getItems());
     }
 
-    #[DataProvider('nonEmptyArrayDataProvider')]
-    public function testItemsFalseRejectsNonEmptyArray(
-        GeneratorConfiguration $configuration,
-        array $value,
-    ): void {
-        $this->expectValidationError(
-            $configuration,
-            "Array 'items' must not contain more than 0 items",
-        );
-
-        $className = $this->generateClassFromFile('FalseItems.json', $configuration);
-        new $className(['items' => $value]);
-    }
-
-    public static function nonEmptyArrayDataProvider(): array
+    #[DataProvider('validationMethodDataProvider')]
+    public function testItemsFalseRejectsNonEmptyArray(GeneratorConfiguration $configuration): void
     {
-        return self::combineDataProvider(
-            self::validationMethodDataProvider(),
-            [
-                'single integer item'  => [[42]],
-                'single string item'   => [['hello']],
-                'multiple items'       => [[1, 2, 3]],
-                'mixed items'          => [[true, null, 'x']],
-            ],
-        );
+        $className = $this->generateClassFromFile('FalseItems.json', $configuration);
+
+        foreach ([[42], ['hello'], [1, 2, 3], [true, null, 'x']] as $value) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['items' => $value],
+                $this->getExpectedExceptionClass($configuration, MaxItemsException::class),
+                "Array 'items' must not contain more than 0 items",
+            );
+        }
     }
 }

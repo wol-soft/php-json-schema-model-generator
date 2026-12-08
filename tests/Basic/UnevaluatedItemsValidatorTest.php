@@ -265,15 +265,22 @@ class UnevaluatedItemsValidatorTest extends AbstractPHPModelGeneratorTestCase
     /**
      * A sibling `contains` evaluates exactly the indices whose values satisfy its subschema.
      * Matched indices are credited to the accumulator; every other index remains unevaluated.
+     *
+     * The credits of a previous validation of an array property are not applied to the next one: contains credits
+     * the matched indices, a stale credit of index 0 would skip the check of the string at index 0 of the next value
+     * if unevaluatedItems: false doesn't reset the credits like the schema-form keyword does.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
     public function testSiblingContainsCreditsOnlyMatchingIndices(): void
     {
-        $className = $this->generateClassFromFile('SiblingContains.json');
+        $className = $this->generateClassFromFile(
+            'SiblingContains.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setImmutable(false),
+        );
 
         // The single element matches the contains subschema and is therefore evaluated.
-        $accepted = new $className(['tags' => [5]]);
-        $this->assertSame([5], $accepted->getTags());
+        $object = new $className(['tags' => [5]]);
+        $this->assertSame([5], $object->getTags());
 
         // Index 0 matches, index 1 does not — only the non-matching index is unevaluated.
         try {
@@ -286,6 +293,17 @@ class UnevaluatedItemsValidatorTest extends AbstractPHPModelGeneratorTestCase
             );
             $this->assertSame([1], $exception->getUnevaluatedItems());
         }
+
+        // The setter discards the credits of the previous value
+        $this->assertThrowsWithMessage(
+            static fn() => $object->setTags(['surplus', 6]),
+            UnevaluatedItemsException::class,
+            "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
+        );
+        $this->assertSame([5], $object->getTags());
+
+        $object->setTags([6, 7]);
+        $this->assertSame([6, 7], $object->getTags());
     }
 
     /**
@@ -1607,17 +1625,23 @@ MSG,
     /**
      * Immutable model with collected errors: all violations of all inner arrays are collected, the errors of one
      * inner array (a violated tuple and a violated unevaluatedItems schema) are reported for that inner array.
+     *
+     * The serialization of nested arrays whose unevaluatedItems declare no filter hands the items through unchanged.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
     public function testUnevaluatedItemsOfANestedArrayCollectErrorsPerInnerArray(): void
     {
         $className = $this->generateClassFromFile(
             'NestedArrayTupleUnevaluatedSchema.json',
-            (new GeneratorConfiguration())->setCollectErrors(true),
+            (new GeneratorConfiguration())->setCollectErrors(true)->setSerialization(true),
         );
 
         $object = new $className(['tags' => [[1, 'a', 'b'], [2, 'c']]]);
         $this->assertSame([[1, 'a', 'b'], [2, 'c']], $object->getTags());
+
+        $object = new $className(['tags' => [[1, 'a', 'b'], [2], []]]);
+        $this->assertSame(['tags' => [[1, 'a', 'b'], [2], []]], $object->toArray());
+        $this->assertSame(['tags' => [[1, 'a', 'b'], [2], []]], json_decode($object->toJSON(), true));
 
         // The evaluated indices of the first inner array don't count for the second inner array.
         $this->assertThrowsWithMessage(
@@ -1647,24 +1671,6 @@ MSG,
                     * Invalid type for 'unevaluated item': requires 'string', got 'integer'
             MSG,
         );
-    }
-
-    /**
-     * The serialization of a model with nested arrays whose unevaluatedItems declare no filter hands the items
-     * through unchanged.
-     */
-    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testSerializationOfNestedArraysWithUnevaluatedItems(): void
-    {
-        $className = $this->generateClassFromFile(
-            'NestedArrayTupleUnevaluatedSchema.json',
-            (new GeneratorConfiguration())->setSerialization(true),
-        );
-
-        $object = new $className(['tags' => [[1, 'a', 'b'], [2], []]]);
-
-        $this->assertSame(['tags' => [[1, 'a', 'b'], [2], []]], $object->toArray());
-        $this->assertSame(['tags' => [[1, 'a', 'b'], [2], []]], json_decode($object->toJSON(), true));
     }
 
     /**
@@ -2156,33 +2162,6 @@ MSG,
     }
 
     /**
-     * The credits of a previous validation of an array property are not applied to the next one: contains credits
-     * the matched indices, a stale credit of index 0 would skip the check of the string at index 0 of the next value
-     * if unevaluatedItems: false doesn't reset the credits like the schema-form keyword does.
-     */
-    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
-    public function testSetterDiscardsTheCreditsOfSiblingContainsForUnevaluatedItemsFalse(): void
-    {
-        $className = $this->generateClassFromFile(
-            'SiblingContains.json',
-            (new GeneratorConfiguration())->setCollectErrors(false)->setImmutable(false),
-        );
-
-        $object = new $className(['tags' => [5]]);
-        $this->assertSame([5], $object->getTags());
-
-        $this->assertThrowsWithMessage(
-            static fn() => $object->setTags(['surplus', 6]),
-            UnevaluatedItemsException::class,
-            "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
-        );
-        $this->assertSame([5], $object->getTags());
-
-        $object->setTags([6, 7]);
-        $this->assertSame([6, 7], $object->getTags());
-    }
-
-    /**
      * With collected errors every violation is reported by an ErrorRegistryException (the message of the collected
      * violations may differ from the message of the first violation), otherwise the exception of the first violation
      * is thrown.
@@ -2599,9 +2578,10 @@ MSG,
      * The branch is genuinely vacuous here — `additionalItems` alone constrains nothing — so the
      * vacuous-branch warning it triggers is correct and deliberately not asserted against.
      *
-     * Draft 2019-09 only: Draft 2020-12 has no `additionalItems` and rejects the keyword.
+     * Draft 2020-12 doesn't know `additionalItems` at all and ignores it with a warning, with the
+     * same outcome.
      */
-    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     public function testBranchAdditionalItemsWithoutTupleClaimsNoIndex(): void
     {
         $className = $this->generateClassFromFile('BranchAdditionalItemsWithoutTuple.json');
@@ -2860,6 +2840,37 @@ MSG,
 
         $instance = new $className(['tags' => []]);
         $this->assertSame(['tags' => []], $instance->meta()->rawInput());
+    }
+
+    /**
+     * A lone `additionalItems` evaluates no index: it only acts behind a tuple `items` of the same
+     * schema object (Draft 2019-09), and Draft 2020-12 doesn't know the keyword. Counting it as a
+     * keyword which claims indices made the down-propagation guard reject the branch's
+     * `unevaluatedItems` with an UnsupportedSchemaFeatureException, although there is nothing the
+     * branch could fail to see.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testLoneAdditionalItemsBesideBranchUnevaluatedItemsGenerates(): void
+    {
+        $className = $this->generateClassFromFile('AdditionalItemsBesideBranchUnevaluatedItems.json');
+
+        $instance = new $className(['tags' => ['a', 'b']]);
+        $this->assertSame(['tags' => ['a', 'b']], $instance->meta()->rawInput());
+
+        // The branch's unevaluatedItems sees every item as unevaluated
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tags' => ['a', 1]],
+            AllOfException::class,
+            <<<'MSG'
+            Invalid value for 'tags' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid unevaluated items in array 'tags':
+                  - invalid unevaluated item #1
+                    * Invalid type for 'unevaluated item': requires 'string', got 'integer'
+            MSG,
+        );
     }
 
     /**

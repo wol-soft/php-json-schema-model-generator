@@ -1,0 +1,85 @@
+{
+  "type": "object",
+  "definitions": {
+    "allOfNode": {
+      "type": "array",
+      "allOf": [
+        {
+          "items": {
+            "$ref": "#/definitions/allOfNode"
+          }
+        },
+        {
+          "maxItems": 2
+        }
+      ]
+    },
+    "anyOfNode": {
+      "type": "array",
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/definitions/anyOfNode"
+          }
+        },
+        {
+          "contains": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "oneOfNode": {
+      "type": "array",
+      "oneOf": [
+        {
+          "items": {
+            "$ref": "#/definitions/oneOfNode"
+          }
+        },
+        {
+          "minItems": 3
+        }
+      ]
+    },
+    "thenNode": {
+      "type": "array",
+      "if": {
+        "minItems": 1
+      },
+      "then": {
+        "items": {
+          "$ref": "#/definitions/thenNode"
+        }
+      }
+    },
+    "elseNode": {
+      "type": "array",
+      "if": {
+        "maxItems": 1
+      },
+      "else": {
+        "items": {
+          "$ref": "#/definitions/elseNode"
+        }
+      }
+    }
+  },
+  "properties": {
+    "allOfTree": {
+      "$ref": "#/definitions/allOfNode"
+    },
+    "anyOfTree": {
+      "$ref": "#/definitions/anyOfNode"
+    },
+    "oneOfTree": {
+      "$ref": "#/definitions/oneOfNode"
+    },
+    "thenTree": {
+      "$ref": "#/definitions/thenNode"
+    },
+    "elseTree": {
+      "$ref": "#/definitions/elseNode"
+    }
+  }
+}

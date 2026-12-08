@@ -80,7 +80,12 @@
 
     $value = $originalModelData;
 
-    {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and ifProperty.branchIsArrayKind() %}
+    {#
+        Gated like ComposedItem.phptpl by needsEvaluatedIndexAggregation(), not by branchIsArrayKind() alone: a part
+        which declares no array keyword itself but nests a composition (then: {allOf: [{prefixItems: [...]}]}) or a
+        conditional (then: {if: {contains: ...}}) credits the indices the nested composition evaluated.
+    #}
+    {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and ifProperty.needsEvaluatedIndexAggregation() %}
         if (!$ifException && is_array($originalModelData)) {
             {% if ifProperty.branchClaimsAllIndices() %}
                 $compositionEvaluatedIndices += array_fill_keys(array_keys($originalModelData), true);
@@ -95,6 +100,10 @@
             {% if ifProperty.branchHasContains() %}
                 $compositionEvaluatedIndices += $branchContainsMatches;
             {% endif %}
+            {% foreach ifProperty.getNestedCompositionSlotKeys() as nestedCompositionSlotKey %}
+                // A composition nested directly inside the condition tracked its claimed indices under its own slot
+                $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
+            {% endforeach %}
             {% if ifProperty.getEvaluatedItemsKey() %}
                 $compositionEvaluatedIndices += $branchEvaluatedItemIndices[{{ ifProperty.getEvaluatedItemsKey() }}] ?? [];
             {% endif %}
@@ -173,7 +182,7 @@
                 }
             {% endif %}
 
-            {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and thenProperty.branchIsArrayKind() %}
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and thenProperty.needsEvaluatedIndexAggregation() %}
                 if (!$thenException && is_array($originalModelData)) {
                     {% if thenProperty.branchClaimsAllIndices() %}
                         $compositionEvaluatedIndices += array_fill_keys(array_keys($originalModelData), true);
@@ -188,6 +197,11 @@
                     {% if thenProperty.branchHasContains() %}
                         $compositionEvaluatedIndices += $branchContainsMatches;
                     {% endif %}
+                    {% foreach thenProperty.getNestedCompositionSlotKeys() as nestedCompositionSlotKey %}
+                        // A composition nested directly inside the then branch tracked its claimed indices under its
+                        // own slot
+                        $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
+                    {% endforeach %}
                     {% if thenProperty.getEvaluatedItemsKey() %}
                         $compositionEvaluatedIndices += $branchEvaluatedItemIndices[{{ thenProperty.getEvaluatedItemsKey() }}] ?? [];
                     {% endif %}
@@ -269,7 +283,7 @@
                 }
             {% endif %}
 
-            {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and elseProperty.branchIsArrayKind() %}
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and elseProperty.needsEvaluatedIndexAggregation() %}
                 if (!$elseException && is_array($originalModelData)) {
                     {% if elseProperty.branchClaimsAllIndices() %}
                         $compositionEvaluatedIndices += array_fill_keys(array_keys($originalModelData), true);
@@ -284,6 +298,11 @@
                     {% if elseProperty.branchHasContains() %}
                         $compositionEvaluatedIndices += $branchContainsMatches;
                     {% endif %}
+                    {% foreach elseProperty.getNestedCompositionSlotKeys() as nestedCompositionSlotKey %}
+                        // A composition nested directly inside the else branch tracked its claimed indices under its
+                        // own slot
+                        $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
+                    {% endforeach %}
                     {% if elseProperty.getEvaluatedItemsKey() %}
                         $compositionEvaluatedIndices += $branchEvaluatedItemIndices[{{ elseProperty.getEvaluatedItemsKey() }}] ?? [];
                     {% endif %}

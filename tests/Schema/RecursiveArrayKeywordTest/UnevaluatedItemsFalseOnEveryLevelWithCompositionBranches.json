@@ -1,0 +1,111 @@
+{
+  "type": "object",
+  "definitions": {
+    "allOfNode": {
+      "type": "array",
+      "allOf": [
+        {
+          "items": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/allOfNode"
+            }
+          ]
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "anyOfNode": {
+      "type": "array",
+      "anyOf": [
+        {
+          "items": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/anyOfNode"
+            }
+          ]
+        },
+        {
+          "maxItems": 0
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "oneOfNode": {
+      "type": "array",
+      "oneOf": [
+        {
+          "items": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/definitions/oneOfNode"
+            }
+          ],
+          "minItems": 1
+        },
+        {
+          "maxItems": 0
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "thenNode": {
+      "type": "array",
+      "if": {
+        "minItems": 1
+      },
+      "then": {
+        "items": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/definitions/thenNode"
+          }
+        ]
+      },
+      "unevaluatedItems": false
+    },
+    "elseNode": {
+      "type": "array",
+      "if": {
+        "maxItems": 0
+      },
+      "else": {
+        "items": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/definitions/elseNode"
+          }
+        ]
+      },
+      "unevaluatedItems": false
+    }
+  },
+  "properties": {
+    "allOfTree": {
+      "$ref": "#/definitions/allOfNode"
+    },
+    "anyOfTree": {
+      "$ref": "#/definitions/anyOfNode"
+    },
+    "oneOfTree": {
+      "$ref": "#/definitions/oneOfNode"
+    },
+    "thenTree": {
+      "$ref": "#/definitions/thenNode"
+    },
+    "elseTree": {
+      "$ref": "#/definitions/elseNode"
+    }
+  }
+}

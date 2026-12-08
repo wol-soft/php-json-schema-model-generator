@@ -70,13 +70,15 @@ final class ArrayItemsCoverage
      * given draft. `contains` is not part of this list: it claims the indices it matched, which
      * only the instance can tell.
      *
+     * `additionalItems` is not part of it either: it claims indices only behind a tuple `items` of
+     * the same schema node, which is listed itself, and Draft 2020-12 doesn't know the keyword at
+     * all. Listing it made a lone `additionalItems` look like a keyword which claims indices.
+     *
      * @return string[]
      */
     public static function positionalKeywords(Draft $draft): array
     {
-        return self::registersPrefixItems($draft)
-            ? ['items', 'prefixItems', 'additionalItems']
-            : ['items', 'additionalItems'];
+        return self::registersPrefixItems($draft) ? ['items', 'prefixItems'] : ['items'];
     }
 
     /**

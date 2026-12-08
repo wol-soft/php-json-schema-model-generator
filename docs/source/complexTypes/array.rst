@@ -165,7 +165,7 @@ A tuple array defines the structure of each array item on its own. A tuple array
 
 .. warning::
 
-    The tuple form of ``items`` and the keyword ``additionalItems`` exist up to Draft 2019-09. Draft 2020-12 replaced them by ``prefixItems`` (the tuple) and ``items`` (the items behind the tuple), see `Tuple items in Draft 2020-12`_. A Draft 2020-12 schema which uses the tuple form of ``items`` or ``additionalItems`` is rejected with a *SchemaException*. Draft 2020-12 is also the dialect of a schema which declares no ``$schema``, so the examples of this section declare Draft 2019-09 in ``$schema``; written for Draft 2020-12 they use ``prefixItems`` and ``items``.
+    The tuple form of ``items`` and the keyword ``additionalItems`` exist up to Draft 2019-09. Draft 2020-12 replaced them by ``prefixItems`` (the tuple) and ``items`` (the items behind the tuple), see `Tuple items in Draft 2020-12`_. A Draft 2020-12 schema which uses the tuple form of ``items`` is rejected with a *SchemaException*. ``additionalItems`` is an unknown keyword in Draft 2020-12: it is ignored and a warning is logged, as a ``prefixItems`` tuple followed by ``additionalItems: false`` stays open (``items: false`` closes it). Draft 2020-12 is also the dialect of a schema which declares no ``$schema``, so the examples of this section declare Draft 2019-09 in ``$schema``; written for Draft 2020-12 they use ``prefixItems`` and ``items``.
 
 Items
 ^^^^^
@@ -566,10 +566,11 @@ other type passes through unchanged.
 
 .. note::
 
-    ``additionalItems`` only claims indices when a tuple sits in front of it. Declared on its own,
-    without a tuple-form ``items``/``prefixItems`` alongside it, the keyword has no effect and
-    claims nothing — so every index stays unevaluated. This holds identically whether the keyword
-    is declared directly on the array property or inside one of its composition branches.
+    ``additionalItems`` only claims indices when a tuple-form ``items`` sits in front of it.
+    Declared on its own, the keyword has no effect and claims nothing — so every index stays
+    unevaluated. Draft 2020-12 doesn't know the keyword at all, behind a ``prefixItems`` tuple the
+    role is taken by ``items``. This holds identically whether the keyword is declared directly on
+    the array property or inside one of its composition branches.
 
 Tuple items in Draft 2020-12
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

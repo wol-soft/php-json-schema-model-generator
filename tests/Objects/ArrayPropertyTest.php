@@ -792,52 +792,52 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     /**
      * Every validation exception carries the pointer to the schema keyword which rejected the value: the contains
      * keyword and the keywords which limit the amount of contained items are no exception.
-     *
-     * @param class-string<ValidationException> $exceptionClass
      */
-    #[DataProvider('containsPointerDataProvider')]
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testContainsExceptionsCarryThePointerOfTheKeyword(
-        array $input,
-        string $exceptionClass,
-        string $expectedPointer,
-    ): void {
+    public function testContainsExceptionsCarryThePointerOfTheKeyword(): void
+    {
         $className = $this->generateClassFromFile(
             'ArrayPropertyContainsPointers.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        $exception = $this->catchException(static fn() => new $className($input));
-
-        $this->assertInstanceOf($exceptionClass, $exception);
-        $this->assertSame($expectedPointer, $exception->getJsonPointer()->pointer);
-    }
-
-    public static function containsPointerDataProvider(): array
-    {
-        return [
+        $rejections = [
             'contains' => [
                 ['plain' => [1]],
                 ContainsException::class,
+                "No item in array 'plain' matches the 'contains' constraint",
                 '/properties/plain/contains',
             ],
             'minContains' => [
                 ['counted' => ['a']],
                 MinContainsException::class,
+                "Array 'counted' must not contain less than 2 items matching the contains constraint, 1 matching items"
+                    . ' provided',
                 '/properties/counted/minContains',
             ],
             'maxContains' => [
                 ['counted' => ['a', 'b', 'c', 'd']],
                 MaxContainsException::class,
+                "Array 'counted' must not contain more than 3 items matching the contains constraint, 4 matching items"
+                    . ' provided',
                 '/properties/counted/maxContains',
             ],
             // contains: false has no subschema to match, it is checked by a validator of its own
             'contains: false' => [
                 ['never' => [1]],
                 ContainsException::class,
+                "No item in array 'never' matches the 'contains' constraint",
                 '/properties/never/contains',
             ],
         ];
+
+        foreach ($rejections as [$input, $exceptionClass, $expectedMessage, $expectedPointer]) {
+            $exception = $this->catchException(static fn() => new $className($input));
+
+            $this->assertInstanceOf($exceptionClass, $exception);
+            $this->assertSame($expectedMessage, $exception->getMessage());
+            $this->assertSame($expectedPointer, $exception->getJsonPointer()->pointer);
+        }
     }
 
     /**

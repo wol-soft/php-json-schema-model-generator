@@ -121,51 +121,25 @@ class CompositionCycleTest extends AbstractPHPModelGeneratorTestCase
     /**
      * References which descend into the value (the items of an array, the properties of an object, the contained
      * item) validate a smaller value in each step, a schema which is shared by several compositions without leading
-     * back to itself is no cycle. Each schema is generated and a value which uses the recursion is validated.
+     * back to itself is no cycle. The schema is generated with one property per shape and a value which uses the
+     * recursion is validated for each of them.
      */
-    #[DataProvider('acceptedRecursionProvider')]
-    public function testReferenceWhichDoesNotLeadBackWithoutDescendingIntoTheValueIsAccepted(
-        string $schemaFile,
-        array $input,
-    ): void {
-        $className = $this->generateClassFromFile($schemaFile);
+    public function testReferenceWhichDoesNotLeadBackWithoutDescendingIntoTheValueIsAccepted(): void
+    {
+        $className = $this->generateClassFromFile('ReferencesWhichDescendIntoTheValueOrShareASchema.json');
+
+        $input = [
+            'itemsReferencingTheOwningSchema' => [[], [[]]],
+            'anyOfBranchWithItemsReferencingTheOwningSchema' => [[], [[]]],
+            'itemsComposedOfTheOwningSchema' => ['a', ['b', ['c']]],
+            'propertyComposedOfTheOwningSchema' => ['child' => ['child' => []]],
+            'containsComposedOfTheOwningSchema' => ['a'],
+            'allOfBranchesReferencingTheSameSchema' => 'x',
+            'compositionsSharingALeafSchema' => 'x',
+        ];
 
         $object = new $className($input);
 
         $this->assertSame($input, $object->meta()->rawInput());
-    }
-
-    public static function acceptedRecursionProvider(): array
-    {
-        return [
-            'items referencing the owning schema' => [
-                'ItemsReferencingTheOwningSchema.json',
-                ['value' => [[], [[]]]],
-            ],
-            'anyOf branch with items referencing the owning schema' => [
-                'AnyOfBranchWithItemsReferencingTheOwningSchema.json',
-                ['value' => [[], [[]]]],
-            ],
-            'items composed of the owning schema' => [
-                'ItemsComposedOfTheOwningSchema.json',
-                ['value' => ['a', ['b', ['c']]]],
-            ],
-            'property composed of the owning schema' => [
-                'PropertyComposedOfTheOwningSchema.json',
-                ['value' => ['child' => ['child' => []]]],
-            ],
-            'contains composed of the owning schema' => [
-                'ContainsComposedOfTheOwningSchema.json',
-                ['value' => ['a']],
-            ],
-            'allOf branches referencing the same schema' => [
-                'AllOfBranchesReferencingTheSameSchema.json',
-                ['value' => 'x'],
-            ],
-            'compositions sharing a leaf schema' => [
-                'CompositionsSharingALeafSchema.json',
-                ['value' => 'x'],
-            ],
-        ];
     }
 }

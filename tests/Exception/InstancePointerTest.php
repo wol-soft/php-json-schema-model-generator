@@ -37,12 +37,13 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
      * The keys of the invalid tuples and the pointers both address the 0-based index of the array (the message reports
-     * the first tuple item as "invalid tuple #0").
+     * the first tuple item as "invalid tuple #0"). Additional tuple items are reported at their index below the array.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodDataProvider')]
-    public function testTuplePositionsAreReportedAsZeroBasedPointers(GeneratorConfiguration $configuration): void
-    {
+    public function testTupleAndAdditionalItemPositionsAreReportedAsZeroBasedPointers(
+        GeneratorConfiguration $configuration,
+    ): void {
         $className = $this->generateClassFromFile('Tuples.json', $configuration);
 
         $exception = $this->getValidationException($className, ['pair' => [['a', 'x'], 'b']]);
@@ -77,14 +78,6 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
             TREE,
             $this->getValidationException($className, ['pair' => [['a', 1], 5]]),
         );
-    }
-
-    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
-    #[DataProvider('validationMethodDataProvider')]
-    public function testAdditionalTupleItemsAreReportedAtTheirIndexBelowTheArray(
-        GeneratorConfiguration $configuration,
-    ): void {
-        $className = $this->generateClassFromFile('Tuples.json', $configuration);
 
         $this->assertExceptionTree(
             <<<'TREE'
@@ -98,10 +91,11 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
     /**
      * The validators of the class of an object property run inside the generated class and receive the name of the
      * class as property name. The name is a label for the message text and no segment of the pointer: the exceptions
-     * are located at the object property.
+     * are located at the object property. The validators which are located at the object by their own (the pointers
+     * are resolved by the exceptions themselves) keep their pointers.
      */
     #[DataProvider('validationMethodDataProvider')]
-    public function testValidatorsOfTheClassOfAnObjectPropertyAreLocatedAtTheProperty(
+    public function testValidatorsOfAnObjectPropertyAreLocatedAtThePropertyOrAtItsValues(
         GeneratorConfiguration $configuration,
     ): void {
         $className = $this->generateClassFromFile('ObjectLevelValidators.json', $configuration);
@@ -163,18 +157,8 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
                 TREE,
             $this->getValidationException($className, ['conditional' => ['a' => 'x']]),
         );
-    }
 
-    /**
-     * The validators which are located at the object by their own (the pointers are resolved by the exceptions
-     * themselves) keep their pointers.
-     */
-    #[DataProvider('validationMethodDataProvider')]
-    public function testValidatorsOfTheValuesOfAnObjectPropertyAreLocatedAtTheValue(
-        GeneratorConfiguration $configuration,
-    ): void {
-        $className = $this->generateClassFromFile('ObjectLevelValidators.json', $configuration);
-
+        // The validators of the values of the object property
         $this->assertExceptionTree(
             <<<'TREE'
             NestedObjectException [/additionalSchema]

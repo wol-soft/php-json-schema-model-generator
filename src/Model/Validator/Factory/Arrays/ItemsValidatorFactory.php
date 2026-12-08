@@ -42,7 +42,7 @@ class ItemsValidatorFactory extends AbstractValidatorFactory
         $json = $propertySchema->getJson();
 
         if (!$this->supportTupleForm) {
-            $this->rejectTupleForm($property, $propertySchema);
+            $this->checkForTheTupleForm($schemaProcessor, $property, $propertySchema);
         }
 
         if (!isset($json[$this->key])) {
@@ -128,18 +128,28 @@ class ItemsValidatorFactory extends AbstractValidatorFactory
     }
 
     /**
-     * The tuple form doesn't exist in Draft 2020-12: its meta-schema requires `items` to be a schema and doesn't know
-     * `additionalItems`. The tuple is `prefixItems`, the items behind it are validated by `items`. Generating the
-     * 2019-09 meaning anyway was rejected: a 2020-12 schema the meta-schema calls invalid would generate silently, and
-     * `additionalItems`, an unknown keyword there, would be validated. Ignoring the keywords was rejected as well: a
-     * tuple the author wrote would silently validate nothing.
+     * The tuple form doesn't exist in Draft 2020-12: the tuple is `prefixItems`, the items behind it are validated by
+     * `items`.
+     *
+     * The tuple form of `items` is rejected: the meta-schema of 2020-12 requires `items` to be a schema, the schema is
+     * invalid. Generating the 2019-09 meaning anyway was rejected (a schema the meta-schema calls invalid would
+     * generate silently), ignoring the tuple as well (a tuple the author wrote would silently validate nothing).
+     *
+     * `additionalItems` is ignored with a warning: it is an unknown keyword in 2020-12, which the meta-schema allows
+     * and the spec ignores. Rejecting it was rejected, the schema is valid. Ignoring it silently was rejected as well:
+     * a schema migrated from 2019-09 which closes its `prefixItems` tuple with `additionalItems: false` would leave the
+     * tuple open without notice. Nothing reads the keyword in 2020-12: the tail keyword of `prefixItems` is `items`
+     * (see ArrayItemsCoverage), and the tuple form of `items` it could sit behind is rejected.
      *
      * An empty array is the empty schema (json_decode() can't tell `[]` from `{}`), not a tuple.
      *
      * @throws SchemaException
      */
-    private function rejectTupleForm(PropertyInterface $property, JsonSchema $propertySchema): void
-    {
+    private function checkForTheTupleForm(
+        SchemaProcessor $schemaProcessor,
+        PropertyInterface $property,
+        JsonSchema $propertySchema,
+    ): void {
         $json = $propertySchema->getJson();
         $items = $json[$this->key] ?? null;
 
@@ -156,15 +166,15 @@ class ItemsValidatorFactory extends AbstractValidatorFactory
         }
 
         if (array_key_exists('additionalItems', $json)) {
-            throw new SchemaException(
-                sprintf(
-                    "The keyword 'additionalItems' of property '%s' in file %s doesn't exist in Draft 2020-12: use "
-                        . "'items' for the items behind a 'prefixItems' tuple or declare Draft 2019-09 or earlier in "
-                        . "'\$schema'",
-                    $property->getName(),
-                    $propertySchema->getFile(),
-                ),
-                $propertySchema,
+            $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
+                "Property '{property}' at '{pointer}' in file {file} declares 'additionalItems', which doesn't exist "
+                    . "in Draft 2020-12 and is ignored: use 'items' for the items behind a 'prefixItems' tuple or "
+                    . "declare Draft 2019-09 or earlier in '\$schema'",
+                [
+                    'property' => $property->getName(),
+                    'pointer' => $propertySchema->getPointer(),
+                    'file' => $propertySchema->getFile(),
+                ],
             );
         }
     }

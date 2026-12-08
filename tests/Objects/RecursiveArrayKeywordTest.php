@@ -16,7 +16,6 @@ use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\JSONModelValidationException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
@@ -654,134 +653,122 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
-    public static function compositionBranchWithItemsReferencingTheOwningDefinitionProvider(): array
-    {
-        return self::combineDataProvider(
-            self::validationMethodDataProvider(),
-            [
-                'allOf' => [
-                    'AllOfBranchWithItemsReferencingTheOwningDefinition.json',
-                    [[], [[]], [[], []], [[[]], [[], []]]],
-                    [[[], [], []], [1], [[[], [], []]]],
-                    AllOfException::class,
-                    [[], [], []],
-                    <<<'MSG'
-                    Invalid value for 'tree' declined by composition constraint
-                      Requires to match all composition elements but matched 1 element
-                      - Composition element #1: Valid
-                      - Composition element #2: Failed
-                        * Array 'tree' must not contain more than 2 items
-                    MSG,
-                ],
-                'anyOf' => [
-                    'AnyOfBranchWithItemsReferencingTheOwningDefinition.json',
-                    [[], [[]], ['a'], [1, 'a'], [[], [[]], [[[]]]], [[1, 'a']]],
-                    [[1], [[1]], [[], [2]]],
-                    AnyOfException::class,
-                    [1],
-                    <<<'MSG'
-                    Invalid value for 'tree' declined by composition constraint
-                      Requires to match at least one composition element
-                      - Composition element #1: Failed
-                        * Invalid items in array 'tree':
-                          - invalid item #0
-                            * Invalid type for 'tree': requires 'array', got 'integer'
-                      - Composition element #2: Failed
-                        * No item in array 'tree' matches the 'contains' constraint
-                    MSG,
-                ],
-                'oneOf' => [
-                    'OneOfBranchWithItemsReferencingTheOwningDefinition.json',
-                    [[], [[]], [1, 2, 3], [[], [1], []]],
-                    [[1], [[], [], []], [[1, 2]]],
-                    OneOfException::class,
-                    [[], [], []],
-                    <<<'MSG'
-                    Invalid value for 'tree' declined by composition constraint
-                      Requires to match one composition element but matched 2 elements
-                      - Composition element #1: Valid
-                      - Composition element #2: Valid
-                    MSG,
-                ],
-                'then' => [
-                    'ThenBranchWithItemsReferencingTheOwningDefinition.json',
-                    [[], [[]], [[], [[]]], [[[[]]]]],
-                    [[1], [[1]], ['a']],
-                    ConditionalException::class,
-                    [1],
-                    <<<'MSG'
-                    Invalid value for 'tree' declined by conditional composition constraint
-                      - Condition: Valid
-                      - Conditional branch failed:
-                        * Invalid items in array 'tree':
-                          - invalid item #0
-                            * Invalid type for 'tree': requires 'array', got 'integer'
-                    MSG,
-                ],
-                'else' => [
-                    'ElseBranchWithItemsReferencingTheOwningDefinition.json',
-                    [[], [1], [[1]], [[], []], [[], [1]], [[1], [2]]],
-                    [[1, 2], [[], [1, 2]], [[[1, 2]], [3, 4]]],
-                    ConditionalException::class,
-                    [1, 2],
-                    <<<'MSG'
-                    Invalid value for 'tree' declined by conditional composition constraint
-                      - Condition: Failed
-                        * Array 'tree' must not contain more than 1 items
-                      - Conditional branch failed:
-                        * Invalid items in array 'tree':
-                          - invalid item #0
-                            * Invalid type for 'tree': requires 'array', got 'integer'
-                          - invalid item #1
-                            * Invalid type for 'tree': requires 'array', got 'integer'
-                    MSG,
-                ],
-            ],
-        );
-    }
-
     /**
      * A branch of every kind of composition validates the items against the definition which owns the composition.
      * The nested levels run the composition again, the value is rejected if a level violates it.
-     *
-     * @param array[] $validTrees
-     * @param array[] $invalidTrees
-     * @param class-string<ValidationException> $exceptionClass
      */
-    #[DataProvider('compositionBranchWithItemsReferencingTheOwningDefinitionProvider')]
+    #[DataProvider('validationMethodDataProvider')]
     public function testCompositionBranchWithItemsReferencingTheOwningDefinitionIsValidatedOnEveryLevel(
         GeneratorConfiguration $configuration,
-        string $schemaFile,
-        array $validTrees,
-        array $invalidTrees,
-        string $exceptionClass,
-        array $messageTree,
-        string $message,
     ): void {
-        $className = $this->generateClassFromFile($schemaFile, $configuration);
-
-        foreach ($validTrees as $tree) {
-            $object = new $className(['tree' => $tree]);
-            $this->assertSame($tree, $object->getTree());
-        }
-
-        $this->assertNull((new $className([]))->getTree());
-
-        foreach ($invalidTrees as $tree) {
-            try {
-                new $className(['tree' => $tree]);
-                $this->fail('Expected a violation for ' . json_encode($tree));
-            } catch (JSONModelValidationException $exception) {
-                $this->assertInstanceOf($this->getExpectedExceptionClass($configuration, $exceptionClass), $exception);
-            }
-        }
-
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['tree' => $messageTree],
-            $this->getExpectedExceptionClass($configuration, $exceptionClass),
-            $message,
+        $className = $this->generateClassFromFile(
+            'CompositionBranchesWithItemsReferencingTheOwningDefinition.json',
+            $configuration,
         );
+
+        $notProvided = new $className([]);
+
+        // property => [valid trees, invalid trees, exception class, tree of the message, message]
+        $compositions = [
+            'allOfTree' => [
+                [[], [[]], [[], []], [[[]], [[], []]]],
+                [[[], [], []], [1], [[[], [], []]]],
+                AllOfException::class,
+                [[], [], []],
+                <<<'MSG'
+                Invalid value for 'allOfTree' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Valid
+                  - Composition element #2: Failed
+                    * Array 'allOfTree' must not contain more than 2 items
+                MSG,
+            ],
+            'anyOfTree' => [
+                [[], [[]], ['a'], [1, 'a'], [[], [[]], [[[]]]], [[1, 'a']]],
+                [[1], [[1]], [[], [2]]],
+                AnyOfException::class,
+                [1],
+                <<<'MSG'
+                Invalid value for 'anyOfTree' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid items in array 'anyOfTree':
+                      - invalid item #0
+                        * Invalid type for 'anyOfTree': requires 'array', got 'integer'
+                  - Composition element #2: Failed
+                    * No item in array 'anyOfTree' matches the 'contains' constraint
+                MSG,
+            ],
+            'oneOfTree' => [
+                [[], [[]], [1, 2, 3], [[], [1], []]],
+                [[1], [[], [], []], [[1, 2]]],
+                OneOfException::class,
+                [[], [], []],
+                <<<'MSG'
+                Invalid value for 'oneOfTree' declined by composition constraint
+                  Requires to match one composition element but matched 2 elements
+                  - Composition element #1: Valid
+                  - Composition element #2: Valid
+                MSG,
+            ],
+            'thenTree' => [
+                [[], [[]], [[], [[]]], [[[[]]]]],
+                [[1], [[1]], ['a']],
+                ConditionalException::class,
+                [1],
+                <<<'MSG'
+                Invalid value for 'thenTree' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid items in array 'thenTree':
+                      - invalid item #0
+                        * Invalid type for 'thenTree': requires 'array', got 'integer'
+                MSG,
+            ],
+            'elseTree' => [
+                [[], [1], [[1]], [[], []], [[], [1]], [[1], [2]]],
+                [[1, 2], [[], [1, 2]], [[[1, 2]], [3, 4]]],
+                ConditionalException::class,
+                [1, 2],
+                <<<'MSG'
+                Invalid value for 'elseTree' declined by conditional composition constraint
+                  - Condition: Failed
+                    * Array 'elseTree' must not contain more than 1 items
+                  - Conditional branch failed:
+                    * Invalid items in array 'elseTree':
+                      - invalid item #0
+                        * Invalid type for 'elseTree': requires 'array', got 'integer'
+                      - invalid item #1
+                        * Invalid type for 'elseTree': requires 'array', got 'integer'
+                MSG,
+            ],
+        ];
+
+        foreach ($compositions as $property => [$validTrees, $invalidTrees, $exceptionClass, $messageTree, $message]) {
+            $expectedException = $this->getExpectedExceptionClass($configuration, $exceptionClass);
+            $this->assertNull($notProvided->{'get' . ucfirst($property)}());
+
+            foreach ($validTrees as $tree) {
+                $object = new $className([$property => $tree]);
+                $this->assertSame($tree, $object->{'get' . ucfirst($property)}());
+            }
+
+            foreach ($invalidTrees as $tree) {
+                try {
+                    new $className([$property => $tree]);
+                    $this->fail("Expected a violation of '$property' for " . json_encode($tree));
+                } catch (JSONModelValidationException $exception) {
+                    $this->assertInstanceOf($expectedException, $exception);
+                }
+            }
+
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => $messageTree],
+                $expectedException,
+                $message,
+            );
+        }
     }
 
     /**
@@ -857,140 +844,129 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
      * The same recursive tuple inside a branch of every kind of composition which declares the tuple. The
      * unevaluatedItems of every level sees the indices the active branch of that level evaluated, the branches of the
      * levels above and below don't interfere.
-     *
-     * @param class-string<ValidationException> $exceptionClass
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
-    #[DataProvider('recursiveTupleInCompositionBranchProvider')]
-    public function testUnevaluatedItemsFalseOfARecursiveTupleInACompositionBranchRejectsTheSurplusItemsOfEveryLevel(
-        string $schemaFile,
-        string $exceptionClass,
-        string $message,
-    ): void {
+    public function testUnevaluatedItemsFalseRejectsTheSurplusItemsOfRecursiveTuplesInCompositionBranches(): void
+    {
         $className = $this->generateClassFromFile(
-            $schemaFile,
+            'UnevaluatedItemsFalseOnEveryLevelWithCompositionBranches.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        foreach ([[], ['a'], ['a', []], ['a', ['b']], ['a', ['b', ['c', []]]]] as $tree) {
-            $object = new $className(['tree' => $tree]);
-            $this->assertSame($tree, $object->getTree());
-        }
-
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['tree' => ['a', [], 'x']],
-            UnevaluatedItemsException::class,
-            "Provided JSON for 'tree' contains not allowed unevaluated items [#2]",
-        );
-
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['tree' => ['a', ['b', ['c', [], 9]]]],
-            $exceptionClass,
-            $message,
-        );
-    }
-
-    public static function recursiveTupleInCompositionBranchProvider(): array
-    {
-        return [
-            'allOf' => [
-                'UnevaluatedItemsFalseOnEveryLevelWithAllOfBranch.json',
+        // property => [exception class, message of the surplus item three levels deep]
+        $compositions = [
+            'allOfTree' => [
                 AllOfException::class,
                 <<<'MSG'
-                Invalid value for 'tree' declined by composition constraint
+                Invalid value for 'allOfTree' declined by composition constraint
                   Requires to match all composition elements but matched 0 elements
                   - Composition element #1: Failed
-                    * Invalid tuple item in array 'tree':
+                    * Invalid tuple item in array 'allOfTree':
                       - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
+                        * Invalid value for 'tuple item #1 of array allOfTree' declined by composition constraint
                           Requires to match all composition elements but matched 0 elements
                           - Composition element #1: Failed
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
+                            * Invalid tuple item in array 'tuple item #1 of array allOfTree':
                               - invalid tuple #1
-                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
+                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array allOfTree' contains not allowed unevaluated items [#2]
                 MSG,
             ],
-            'anyOf' => [
-                'UnevaluatedItemsFalseOnEveryLevelWithAnyOfBranch.json',
+            'anyOfTree' => [
                 AnyOfException::class,
                 <<<'MSG'
-                Invalid value for 'tree' declined by composition constraint
+                Invalid value for 'anyOfTree' declined by composition constraint
                   Requires to match at least one composition element
                   - Composition element #1: Failed
-                    * Invalid tuple item in array 'tree':
+                    * Invalid tuple item in array 'anyOfTree':
                       - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
+                        * Invalid value for 'tuple item #1 of array anyOfTree' declined by composition constraint
                           Requires to match at least one composition element
                           - Composition element #1: Failed
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
+                            * Invalid tuple item in array 'tuple item #1 of array anyOfTree':
                               - invalid tuple #1
-                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
+                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array anyOfTree' contains not allowed unevaluated items [#2]
                           - Composition element #2: Failed
-                            * Array 'tuple item #1 of array tree' must not contain more than 0 items
+                            * Array 'tuple item #1 of array anyOfTree' must not contain more than 0 items
                   - Composition element #2: Failed
-                    * Array 'tree' must not contain more than 0 items
+                    * Array 'anyOfTree' must not contain more than 0 items
                 MSG,
             ],
-            'oneOf' => [
-                'UnevaluatedItemsFalseOnEveryLevelWithOneOfBranch.json',
+            'oneOfTree' => [
                 OneOfException::class,
                 <<<'MSG'
-                Invalid value for 'tree' declined by composition constraint
+                Invalid value for 'oneOfTree' declined by composition constraint
                   Requires to match one composition element but matched 0 elements
                   - Composition element #1: Failed
-                    * Invalid tuple item in array 'tree':
+                    * Invalid tuple item in array 'oneOfTree':
                       - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
+                        * Invalid value for 'tuple item #1 of array oneOfTree' declined by composition constraint
                           Requires to match one composition element but matched 0 elements
                           - Composition element #1: Failed
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
+                            * Invalid tuple item in array 'tuple item #1 of array oneOfTree':
                               - invalid tuple #1
-                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
+                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array oneOfTree' contains not allowed unevaluated items [#2]
                           - Composition element #2: Failed
-                            * Array 'tuple item #1 of array tree' must not contain more than 0 items
+                            * Array 'tuple item #1 of array oneOfTree' must not contain more than 0 items
                   - Composition element #2: Failed
-                    * Array 'tree' must not contain more than 0 items
+                    * Array 'oneOfTree' must not contain more than 0 items
                 MSG,
             ],
-            'then' => [
-                'UnevaluatedItemsFalseOnEveryLevelWithThenBranch.json',
+            'thenTree' => [
                 ConditionalException::class,
                 <<<'MSG'
-                Invalid value for 'tree' declined by conditional composition constraint
+                Invalid value for 'thenTree' declined by conditional composition constraint
                   - Condition: Valid
                   - Conditional branch failed:
-                    * Invalid tuple item in array 'tree':
+                    * Invalid tuple item in array 'thenTree':
                       - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
+                        * Invalid value for 'tuple item #1 of array thenTree' declined by conditional composition constraint
                           - Condition: Valid
                           - Conditional branch failed:
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
+                            * Invalid tuple item in array 'tuple item #1 of array thenTree':
                               - invalid tuple #1
-                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
+                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array thenTree' contains not allowed unevaluated items [#2]
                 MSG,
             ],
-            'else' => [
-                'UnevaluatedItemsFalseOnEveryLevelWithElseBranch.json',
+            'elseTree' => [
                 ConditionalException::class,
                 <<<'MSG'
-                Invalid value for 'tree' declined by conditional composition constraint
+                Invalid value for 'elseTree' declined by conditional composition constraint
                   - Condition: Failed
-                    * Array 'tree' must not contain more than 0 items
+                    * Array 'elseTree' must not contain more than 0 items
                   - Conditional branch failed:
-                    * Invalid tuple item in array 'tree':
+                    * Invalid tuple item in array 'elseTree':
                       - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
+                        * Invalid value for 'tuple item #1 of array elseTree' declined by conditional composition constraint
                           - Condition: Failed
-                            * Array 'tuple item #1 of array tree' must not contain more than 0 items
+                            * Array 'tuple item #1 of array elseTree' must not contain more than 0 items
                           - Conditional branch failed:
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
+                            * Invalid tuple item in array 'tuple item #1 of array elseTree':
                               - invalid tuple #1
-                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array tree' contains not allowed unevaluated items [#2]
+                                * Provided JSON for 'tuple item #1 of array tuple item #1 of array elseTree' contains not allowed unevaluated items [#2]
                 MSG,
             ],
         ];
+
+        foreach ($compositions as $property => [$exceptionClass, $message]) {
+            foreach ([[], ['a'], ['a', []], ['a', ['b']], ['a', ['b', ['c', []]]]] as $tree) {
+                $object = new $className([$property => $tree]);
+                $this->assertSame($tree, $object->{'get' . ucfirst($property)}());
+            }
+
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a', [], 'x']],
+                UnevaluatedItemsException::class,
+                "Provided JSON for '$property' contains not allowed unevaluated items [#2]",
+            );
+
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a', ['b', ['c', [], 9]]]],
+                $exceptionClass,
+                $message,
+            );
+        }
     }
 
     /**

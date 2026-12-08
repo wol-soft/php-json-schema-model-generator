@@ -416,8 +416,8 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     /**
      * True when the branch carries at least one array-side applicator (`items`, `prefixItems`
-     * where the draft registers it, `additionalItems`, `contains`, or an `unevaluatedItems: true`
-     * annotation) and no object-side applicators (`properties`, `additionalProperties`,
+     * where the draft registers it, `additionalItems` behind a tuple `items`, `contains`, or an
+     * `unevaluatedItems: true` annotation) and no object-side applicators (`properties`, `additionalProperties`,
      * `patternProperties`). Drives whether the composition template writes the branch's slot into
      * `_compositionAnnotated`.
      */

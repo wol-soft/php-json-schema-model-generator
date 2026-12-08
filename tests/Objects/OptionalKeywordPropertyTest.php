@@ -46,9 +46,13 @@ class OptionalKeywordPropertyTest extends AbstractPHPModelGeneratorTestCase
         'untypedUnevaluatedItems',
     ];
 
+    /**
+     * A property which isn't provided is skipped. A property which is provided as null is accepted with implicit null;
+     * without implicit null a typed property rejects null by its type, an untyped property accepts any value.
+     */
     #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodWithImplicitNullDataProvider')]
-    public function testKeywordsOfPropertiesWhichAreNotProvidedAreSkipped(
+    public function testKeywordsOfPropertiesWhichAreNotProvidedOrProvidedAsNullAreSkipped(
         GeneratorConfiguration $configuration,
         bool $implicitNull,
     ): void {
@@ -58,29 +62,14 @@ class OptionalKeywordPropertyTest extends AbstractPHPModelGeneratorTestCase
             implicitNull: $implicitNull,
         );
 
+        // Not provided
         $object = new $className([]);
 
         foreach ([...self::ARRAY_PROPERTIES, ...self::OBJECT_PROPERTIES, ...self::UNTYPED_PROPERTIES] as $property) {
             $this->assertNull($object->{'get' . ucfirst($property)}(), $property);
         }
-    }
 
-    /**
-     * A property which is provided as null is accepted with implicit null. Without implicit null a typed property
-     * rejects null by its type, an untyped property accepts any value.
-     */
-    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
-    #[DataProvider('validationMethodWithImplicitNullDataProvider')]
-    public function testKeywordsOfPropertiesWhichAreProvidedAsNullAreSkipped(
-        GeneratorConfiguration $configuration,
-        bool $implicitNull,
-    ): void {
-        $className = $this->generateClassFromFile(
-            'OptionalKeywordProperties.json',
-            $configuration,
-            implicitNull: $implicitNull,
-        );
-
+        // Provided as null
         foreach ([...self::UNTYPED_PROPERTIES, ...self::ARRAY_PROPERTIES, ...self::OBJECT_PROPERTIES] as $property) {
             $isTyped = !in_array($property, self::UNTYPED_PROPERTIES, true);
 

@@ -94,30 +94,34 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
      * and held as int. Rejecting it was rejected: data decoded from JSON which notes the number as `1.0` failed the
      * type check of every integer property.
      */
-    #[DataProvider('integralFloatDataProvider')]
-    public function testIntegralFloatIsAcceptedAsInt(float $input, int $expected): void
+    public function testIntegralFloatIsAcceptedAsInt(): void
     {
         $className = $this->generateClassFromFile('IntegerProperty.json');
 
-        $this->assertSame($expected, (new $className(['property' => $input]))->getProperty());
-    }
-
-    public static function integralFloatDataProvider(): array
-    {
-        return [
-            'one' => [1.0, 1],
-            'zero' => [0.0, 0],
-            'negative zero' => [-0.0, 0],
-            'negative' => [-3.0, -3],
+        // Pairs, not a map: a float array key is truncated to an int key, 0.0 and -0.0 would collapse
+        $integralFloats = [
+            [1.0, 1],
+            [0.0, 0],
+            [-0.0, 0],
+            [-3.0, -3],
             // the largest integer a float holds exactly
-            'two to the power of 53' => [9007199254740992.0, 9007199254740992],
+            [9007199254740992.0, 9007199254740992],
         ];
+
+        foreach ($integralFloats as [$input, $expected]) {
+            $this->assertSame($expected, (new $className(['property' => $input]))->getProperty());
+        }
     }
 
     /**
      * The integral float is held as int before the keywords validate it: the range of an integer and a type list
      * with integer but without number. The int type derived from an enum or a const holds an integral float as the
      * int as well. A type list with integer and number holds a number as provided.
+     *
+     * A property which holds integers and floats compares an integral float with the allowed values like the integer
+     * it equals: JSON Schema compares numbers by value. The number is held as provided, also when it equals an allowed
+     * value of the other numeric type. Comparing by the type was rejected: the float 1.0 didn't equal the allowed 1,
+     * and an allowed value noted as 1.0 didn't equal the provided 1.
      */
     public function testIntegralFloatIsValidatedAsInt(): void
     {
@@ -157,18 +161,8 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             ValidationException::class,
             "Value for 'choice' must be one of [1,2,null], got 3",
         );
-    }
 
-    /**
-     * A property which holds integers and floats compares an integral float with the allowed values like the integer
-     * it equals: JSON Schema compares numbers by value. The number is held as provided, also when it equals an allowed
-     * value of the other numeric type. Comparing by the type was rejected: the float 1.0 didn't equal the allowed 1,
-     * and an allowed value noted as 1.0 didn't equal the provided 1.
-     */
-    public function testIntegralFloatEqualsAnAllowedIntOfAPropertyHoldingIntAndFloat(): void
-    {
-        $className = $this->generateClassFromFile('IntegralFloats.json');
-
+        // A property holding integers and floats
         $object = new $className([
             'numberChoice' => 1.0,
             'countOrNumberConst' => 1.0,

@@ -1,7 +1,21 @@
 {
   "type": "object",
   "properties": {
-    "tags": {
+    "thenTags": {
+      "type": "array",
+      "if": {
+        "minItems": 3
+      },
+      "then": {
+        "contains": {
+          "type": "string"
+        },
+        "unevaluatedItems": false,
+        "maxItems": 3
+      },
+      "unevaluatedItems": false
+    },
+    "elseTags": {
       "type": "array",
       "if": {
         "minItems": 3

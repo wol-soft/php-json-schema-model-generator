@@ -11,7 +11,6 @@ use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\SchemaException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
@@ -520,158 +519,160 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
         $this->assertSame(['first' => ['20201010'], 'second' => ['20201212']], $object->toArray());
     }
 
-    public static function recursiveBranchProvider(): array
-    {
-        return [
-            'allOf' => [
-                'RecursiveAllOfBranchItemFilter.json',
-                AllOfException::class,
-                <<<'MSG'
-                Invalid value for 'tree' declined by composition constraint
-                  Requires to match all composition elements but matched 0 elements
-                  - Composition element #1: Failed
-                    * Invalid tuple item in array 'tree':
-                      - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
-                          Requires to match all composition elements but matched 0 elements
-                          - Composition element #1: Failed
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #0
-                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
-                MSG,
-            ],
-            'anyOf' => [
-                'RecursiveAnyOfBranchItemFilter.json',
-                AnyOfException::class,
-                <<<'MSG'
-                Invalid value for 'tree' declined by composition constraint
-                  Requires to match at least one composition element
-                  - Composition element #1: Failed
-                    * Invalid tuple item in array 'tree':
-                      - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
-                          Requires to match at least one composition element
-                          - Composition element #1: Failed
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #0
-                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
-                          - Composition element #2: Failed
-                            * Array 'tuple item #1 of array tree' must not contain more than 0 items
-                  - Composition element #2: Failed
-                    * Array 'tree' must not contain more than 0 items
-                MSG,
-            ],
-            'oneOf' => [
-                'RecursiveOneOfBranchItemFilter.json',
-                OneOfException::class,
-                <<<'MSG'
-                Invalid value for 'tree' declined by composition constraint
-                  Requires to match one composition element but matched 0 elements
-                  - Composition element #1: Failed
-                    * Invalid tuple item in array 'tree':
-                      - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by composition constraint
-                          Requires to match one composition element but matched 0 elements
-                          - Composition element #1: Failed
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #0
-                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
-                          - Composition element #2: Failed
-                            * Array 'tuple item #1 of array tree' must not contain more than 0 items
-                  - Composition element #2: Failed
-                    * Array 'tree' must not contain more than 0 items
-                MSG,
-            ],
-            'then' => [
-                'RecursiveThenBranchItemFilter.json',
-                ConditionalException::class,
-                <<<'MSG'
-                Invalid value for 'tree' declined by conditional composition constraint
-                  - Condition: Valid
-                  - Conditional branch failed:
-                    * Invalid tuple item in array 'tree':
-                      - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
-                          - Condition: Valid
-                          - Conditional branch failed:
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #0
-                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
-                MSG,
-            ],
-            'else' => [
-                'RecursiveElseBranchItemFilter.json',
-                ConditionalException::class,
-                <<<'MSG'
-                Invalid value for 'tree' declined by conditional composition constraint
-                  - Condition: Failed
-                    * Array 'tree' must not contain more than 0 items
-                  - Conditional branch failed:
-                    * Invalid tuple item in array 'tree':
-                      - invalid tuple #1
-                        * Invalid value for 'tuple item #1 of array tree' declined by conditional composition constraint
-                          - Condition: Failed
-                            * Array 'tuple item #1 of array tree' must not contain more than 0 items
-                          - Conditional branch failed:
-                            * Invalid tuple item in array 'tuple item #1 of array tree':
-                              - invalid tuple #0
-                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array tree' denied by filter 'dateTime': Invalid Date Time value "bad"
-                MSG,
-            ],
-        ];
-    }
-
     /**
-     * The definition refers to itself through the tuple of a branch which filters the first index. The filter is
-     * declared once and applies to every level of the tree: the transformed items are persisted on every level, an
-     * already transformed item is accepted and the serialization applies the serializer of the filter to every level.
-     * A branch which doesn't match leaves the items as provided.
-     *
-     * @param class-string<ValidationException> $expectedException
+     * The definition refers to itself through the tuple of a branch which filters the first index, one property per
+     * kind of composition. The filter is declared once and applies to every level of the tree: the transformed items
+     * are persisted on every level, an already transformed item is accepted and the serialization applies the
+     * serializer of the filter to every level. A branch which doesn't match leaves the items as provided.
      */
     #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
-    #[DataProvider('recursiveBranchProvider')]
-    public function testRecursiveBranchWithAnItemFilterPersistsTransformedItemsOnEveryLevelAndSerializes(
-        string $schemaFile,
-        string $expectedException,
-        string $expectedMessage,
-    ): void {
+    public function testRecursiveBranchWithAnItemFilterPersistsTransformedItemsOnEveryLevelAndSerializes(): void
+    {
         $className = $this->generateClassFromFile(
-            $schemaFile,
+            'RecursiveBranchesWithAnItemFilter.json',
             (new GeneratorConfiguration())->setCollectErrors(false)->setImmutable(false)->setSerialization(true),
         );
 
-        $empty = new $className(['tree' => []]);
-        $this->assertSame([], $empty->getTree());
-        $this->assertSame(['tree' => []], $empty->toArray());
+        $properties = ['allOfTree', 'anyOfTree', 'oneOfTree', 'thenTree', 'elseTree'];
 
-        $object = new $className(['tree' => ['2020-10-10', ['2020-11-11', ['2020-12-12', []]]]]);
-        $this->assertEquals(
-            [new DateTime('2020-10-10'), [new DateTime('2020-11-11'), [new DateTime('2020-12-12'), []]]],
-            $object->getTree(),
-        );
-        $this->assertSame(['tree' => ['20201010', ['20201111', ['20201212', []]]]], $object->toArray());
+        $empty = new $className(array_fill_keys($properties, []));
+        $this->assertSame(array_fill_keys($properties, []), $empty->toArray());
+
+        $object = new $className(array_fill_keys($properties, ['2020-10-10', ['2020-11-11', ['2020-12-12', []]]]));
         $this->assertSame(
-            ['2020-10-10', ['2020-11-11', ['2020-12-12', []]]],
-            $object->meta()->rawInput()['tree'],
+            array_fill_keys($properties, ['20201010', ['20201111', ['20201212', []]]]),
+            $object->toArray(),
         );
 
         // transformed items are accepted on every level, also mixed with raw items
-        $transformed = new $className(['tree' => [new DateTime('2020-10-10'), ['2020-11-11', []]]]);
-        $this->assertEquals([new DateTime('2020-10-10'), [new DateTime('2020-11-11'), []]], $transformed->getTree());
-        $this->assertSame(['tree' => ['20201010', ['20201111', []]]], $transformed->toArray());
+        $transformed = new $className(array_fill_keys($properties, [new DateTime('2020-10-10'), ['2020-11-11', []]]));
+        $this->assertSame(array_fill_keys($properties, ['20201010', ['20201111', []]]), $transformed->toArray());
 
-        // the setter runs the same validation as the constructor
-        $object->setTree(['2021-01-01', [new DateTime('2021-02-02')]]);
-        $this->assertEquals([new DateTime('2021-01-01'), [new DateTime('2021-02-02')]], $object->getTree());
-        $this->assertSame(['tree' => ['20210101', ['20210202']]], $object->toArray());
+        foreach ($properties as $property) {
+            $getter = 'get' . ucfirst($property);
 
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['tree' => ['2020-10-10', ['bad']]],
-            $expectedException,
-            $expectedMessage,
-        );
+            $this->assertSame([], $empty->$getter());
+            $this->assertEquals(
+                [new DateTime('2020-10-10'), [new DateTime('2020-11-11'), [new DateTime('2020-12-12'), []]]],
+                $object->$getter(),
+            );
+            $this->assertSame(
+                ['2020-10-10', ['2020-11-11', ['2020-12-12', []]]],
+                $object->meta()->rawInput()[$property],
+            );
+            $this->assertEquals(
+                [new DateTime('2020-10-10'), [new DateTime('2020-11-11'), []]],
+                $transformed->$getter(),
+            );
+
+            // the setter runs the same validation as the constructor
+            $object->{'set' . ucfirst($property)}(['2021-01-01', [new DateTime('2021-02-02')]]);
+            $this->assertEquals([new DateTime('2021-01-01'), [new DateTime('2021-02-02')]], $object->$getter());
+            $this->assertSame(['20210101', ['20210202']], $object->toArray()[$property]);
+        }
+
+        // property => [exception class, message of the invalid item on the second level]
+        $compositions = [
+            'allOfTree' => [
+                AllOfException::class,
+                <<<'MSG'
+                Invalid value for 'allOfTree' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid tuple item in array 'allOfTree':
+                      - invalid tuple #1
+                        * Invalid value for 'tuple item #1 of array allOfTree' declined by composition constraint
+                          Requires to match all composition elements but matched 0 elements
+                          - Composition element #1: Failed
+                            * Invalid tuple item in array 'tuple item #1 of array allOfTree':
+                              - invalid tuple #0
+                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array allOfTree' denied by filter 'dateTime': Invalid Date Time value "bad"
+                MSG,
+            ],
+            'anyOfTree' => [
+                AnyOfException::class,
+                <<<'MSG'
+                Invalid value for 'anyOfTree' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid tuple item in array 'anyOfTree':
+                      - invalid tuple #1
+                        * Invalid value for 'tuple item #1 of array anyOfTree' declined by composition constraint
+                          Requires to match at least one composition element
+                          - Composition element #1: Failed
+                            * Invalid tuple item in array 'tuple item #1 of array anyOfTree':
+                              - invalid tuple #0
+                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array anyOfTree' denied by filter 'dateTime': Invalid Date Time value "bad"
+                          - Composition element #2: Failed
+                            * Array 'tuple item #1 of array anyOfTree' must not contain more than 0 items
+                  - Composition element #2: Failed
+                    * Array 'anyOfTree' must not contain more than 0 items
+                MSG,
+            ],
+            'oneOfTree' => [
+                OneOfException::class,
+                <<<'MSG'
+                Invalid value for 'oneOfTree' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid tuple item in array 'oneOfTree':
+                      - invalid tuple #1
+                        * Invalid value for 'tuple item #1 of array oneOfTree' declined by composition constraint
+                          Requires to match one composition element but matched 0 elements
+                          - Composition element #1: Failed
+                            * Invalid tuple item in array 'tuple item #1 of array oneOfTree':
+                              - invalid tuple #0
+                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array oneOfTree' denied by filter 'dateTime': Invalid Date Time value "bad"
+                          - Composition element #2: Failed
+                            * Array 'tuple item #1 of array oneOfTree' must not contain more than 0 items
+                  - Composition element #2: Failed
+                    * Array 'oneOfTree' must not contain more than 0 items
+                MSG,
+            ],
+            'thenTree' => [
+                ConditionalException::class,
+                <<<'MSG'
+                Invalid value for 'thenTree' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid tuple item in array 'thenTree':
+                      - invalid tuple #1
+                        * Invalid value for 'tuple item #1 of array thenTree' declined by conditional composition constraint
+                          - Condition: Valid
+                          - Conditional branch failed:
+                            * Invalid tuple item in array 'tuple item #1 of array thenTree':
+                              - invalid tuple #0
+                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array thenTree' denied by filter 'dateTime': Invalid Date Time value "bad"
+                MSG,
+            ],
+            'elseTree' => [
+                ConditionalException::class,
+                <<<'MSG'
+                Invalid value for 'elseTree' declined by conditional composition constraint
+                  - Condition: Failed
+                    * Array 'elseTree' must not contain more than 0 items
+                  - Conditional branch failed:
+                    * Invalid tuple item in array 'elseTree':
+                      - invalid tuple #1
+                        * Invalid value for 'tuple item #1 of array elseTree' declined by conditional composition constraint
+                          - Condition: Failed
+                            * Array 'tuple item #1 of array elseTree' must not contain more than 0 items
+                          - Conditional branch failed:
+                            * Invalid tuple item in array 'tuple item #1 of array elseTree':
+                              - invalid tuple #0
+                                * Invalid value for property 'tuple item #0 of array tuple item #1 of array elseTree' denied by filter 'dateTime': Invalid Date Time value "bad"
+                MSG,
+            ],
+        ];
+
+        foreach ($compositions as $property => [$expectedException, $expectedMessage]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['2020-10-10', ['bad']]],
+                $expectedException,
+                $expectedMessage,
+            );
+        }
     }
 
     // -------------------------------------------------------------------------

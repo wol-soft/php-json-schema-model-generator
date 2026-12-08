@@ -523,6 +523,10 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
     #[DataProvider('validationMethodDataProvider')]
     public function testConstOfAnObjectSchemaValidatesTheDataOfTheObject(GeneratorConfiguration $configuration): void
     {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new PopulatePostProcessor());
+        };
+
         $configuration = (clone $configuration)->setImmutable(false);
         $className = $this->generateClassFromFile('RootConst.json', $configuration);
 
@@ -558,6 +562,23 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             $exception->getMessage(),
         );
         $this->assertSame('y', $object->getX());
+
+        // the object level validation also runs for the other ways to update an object
+        $this->assertSame($object, $object->populate(['n' => 1]));
+        $this->assertSame($object, $object->populate(['x' => 'y']));
+
+        $exception = $this->catchException(static fn() => $object->populate(['n' => 2]));
+        $this->assertInstanceOf(
+            $this->getExpectedExceptionClass($configuration, InvalidConstException::class),
+            $exception,
+        );
+        $this->assertMessageMatchesTemplate(
+            <<<'MSG'
+            Value for '%class%' must be {"n":1,"x":"y"}, got {"x":"y","n":2}
+            MSG,
+            $exception->getMessage(),
+        );
+        $this->assertSame(1, $object->getN());
     }
 
     /**
@@ -785,39 +806,6 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
                 * Value for 'additional property' must be {"x":"y"}, got {"x":"q"}
             MSG,
         );
-    }
-
-    /**
-     * The object level validation of an enum and a const also runs for the other ways to update an object.
-     *
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    public function testConstOfAnObjectSchemaValidatesTheDataOfAPopulatedObject(): void
-    {
-        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
-            $generator->addPostProcessor(new PopulatePostProcessor());
-        };
-
-        $className = $this->generateClassFromFile(
-            'RootConst.json',
-            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
-        );
-
-        $object = new $className(['x' => 'y', 'n' => 1]);
-        $this->assertSame($object, $object->populate(['n' => 1]));
-        $this->assertSame($object, $object->populate(['x' => 'y']));
-
-        $exception = $this->catchException(static fn() => $object->populate(['n' => 2]));
-        $this->assertInstanceOf(InvalidConstException::class, $exception);
-        $this->assertMessageMatchesTemplate(
-            <<<'MSG'
-            Value for '%class%' must be {"n":1,"x":"y"}, got {"x":"y","n":2}
-            MSG,
-            $exception->getMessage(),
-        );
-        $this->assertSame(1, $object->getN());
     }
 
     /**

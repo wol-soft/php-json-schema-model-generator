@@ -344,80 +344,75 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
      * A then or else branch which fails evaluates nothing for the enclosing array. The failing conditional is
      * reported, the unevaluatedItems of the enclosing array still validates the value if the errors are collected:
      * the items matched by the contains of the failed branch are reported as unevaluated.
-     *
-     * @return array<string, array{0: string, 1: array<int, mixed>, 2: array<int, mixed>, 3: string, 4: string}>
-     */
-    public static function failedConditionalBranchProvider(): array
-    {
-        return [
-            'then branch' => [
-                'OuterUnevaluatedItemsFalseWithThenBranchWhichHasContainsAndUnevaluatedItemsFalse.json',
-                // the then branch matches all items and evaluates them
-                ['a', 'b', 'c'],
-                // the then branch fails on maxItems after its contains matched every item
-                ['a', 'b', 'c', 'd'],
-                <<<'MSG'
-                Invalid value for 'tags' declined by conditional composition constraint
-                  - Condition: Valid
-                  - Conditional branch failed:
-                    * Array 'tags' must not contain more than 3 items
-                MSG,
-                "Provided JSON for 'tags' contains not allowed unevaluated items [#0, #1, #2, #3]",
-            ],
-            'else branch' => [
-                'OuterUnevaluatedItemsFalseWithElseBranchWhichHasContainsAndUnevaluatedItemsFalse.json',
-                // the condition fails and the else branch matches both items and evaluates them
-                [1, 2],
-                // the else branch fails on minItems after its contains matched the item
-                [1],
-                <<<'MSG'
-                Invalid value for 'tags' declined by conditional composition constraint
-                  - Condition: Failed
-                    * Array 'tags' must not contain less than 3 items
-                  - Conditional branch failed:
-                    * Array 'tags' must not contain less than 2 items
-                MSG,
-                "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
-            ],
-        ];
-    }
-
-    /**
-     * @param array<int, mixed> $validTags
-     * @param array<int, mixed> $invalidTags
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
-    #[DataProvider('failedConditionalBranchProvider')]
-    public function testFailedThenAndElseBranchesCreditNothingToTheUnevaluatedItemsOfTheEnclosingArray(
-        string $schemaFile,
-        array $validTags,
-        array $invalidTags,
-        string $conditionalMessage,
-        string $unevaluatedItemsMessage,
-    ): void {
+    public function testFailedThenAndElseBranchesCreditNothingToTheUnevaluatedItemsOfTheEnclosingArray(): void
+    {
+        $schemaFile = 'OuterUnevaluatedItemsFalseWithConditionalBranchesWhichHaveContainsAndUnevaluatedItemsFalse.json';
+
         // the unevaluatedItems of the enclosing array is only validated after the failed conditional if the errors
         // are collected
         $className = $this->generateClassFromFile($schemaFile, new GeneratorConfiguration());
-
-        $this->assertSame($validTags, (new $className(['tags' => $validTags]))->getTags());
-
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['tags' => $invalidTags],
-            ErrorRegistryException::class,
-            $conditionalMessage . "\n" . $unevaluatedItemsMessage,
-        );
-
         $directClassName = $this->generateClassFromFile(
             $schemaFile,
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
+        // the then branch matches all items and evaluates them
+        $this->assertSame(['a', 'b', 'c'], (new $className(['thenTags' => ['a', 'b', 'c']]))->getThenTags());
+        // the condition fails and the else branch matches both items and evaluates them
+        $this->assertSame([1, 2], (new $className(['elseTags' => [1, 2]]))->getElseTags());
+
+        // the then branch fails on maxItems after its contains matched every item
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['thenTags' => ['a', 'b', 'c', 'd']],
+            ErrorRegistryException::class,
+            <<<'MSG'
+            Invalid value for 'thenTags' declined by conditional composition constraint
+              - Condition: Valid
+              - Conditional branch failed:
+                * Array 'thenTags' must not contain more than 3 items
+            Provided JSON for 'thenTags' contains not allowed unevaluated items [#0, #1, #2, #3]
+            MSG,
+        );
         $this->assertInstantiationFailsWithMessage(
             $directClassName,
-            ['tags' => $invalidTags],
+            ['thenTags' => ['a', 'b', 'c', 'd']],
             ConditionalException::class,
-            $conditionalMessage,
+            <<<'MSG'
+            Invalid value for 'thenTags' declined by conditional composition constraint
+              - Condition: Valid
+              - Conditional branch failed:
+                * Array 'thenTags' must not contain more than 3 items
+            MSG,
+        );
+
+        // the else branch fails on minItems after its contains matched the item
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['elseTags' => [1]],
+            ErrorRegistryException::class,
+            <<<'MSG'
+            Invalid value for 'elseTags' declined by conditional composition constraint
+              - Condition: Failed
+                * Array 'elseTags' must not contain less than 3 items
+              - Conditional branch failed:
+                * Array 'elseTags' must not contain less than 2 items
+            Provided JSON for 'elseTags' contains not allowed unevaluated items [#0]
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $directClassName,
+            ['elseTags' => [1]],
+            ConditionalException::class,
+            <<<'MSG'
+            Invalid value for 'elseTags' declined by conditional composition constraint
+              - Condition: Failed
+                * Array 'elseTags' must not contain less than 3 items
+              - Conditional branch failed:
+                * Array 'elseTags' must not contain less than 2 items
+            MSG,
         );
     }
 
@@ -691,6 +686,98 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
             ['tags' => ['a', 1]],
             $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
             "Provided JSON for 'tags' contains not allowed unevaluated items [#0, #1]",
+        );
+    }
+
+    /**
+     * A composition nested in the condition, the then or the else branch of a conditional evaluates items for the
+     * enclosing array like a composition nested in an allOf / anyOf / oneOf branch: the items count if the nested
+     * composition and every schema around it up to the enclosing array succeed. A then / else branch with nothing but
+     * a composition (or a condition with nothing but a composition) credited no item at all, so a nested `if` inside
+     * a `then` (the official suite case "unevaluatedItems and contains interact to control item dependency
+     * relationship") rejected the items its condition matched.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionNestedInAConditionalEvaluatesItemsForTheEnclosingArray(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'CompositionsNestedInConditionalsWithOuterUnevaluatedItemsFalse.json',
+            $configuration,
+        );
+
+        $object = new $className([
+            'allOfInThen' => ['a'],
+            'anyOfInElse' => ['a'],
+            'allOfInCondition' => ['a'],
+            'ifInThen' => ['a', 'b', 'a'],
+            'ifInElse' => ['b'],
+            'allOfInFailingThen' => ['a'],
+        ]);
+        $this->assertSame(['a'], $object->getAllOfInThen());
+        $this->assertSame(['a'], $object->getAnyOfInElse());
+        $this->assertSame(['a'], $object->getAllOfInCondition());
+        $this->assertSame(['a', 'b', 'a'], $object->getIfInThen());
+        $this->assertSame(['b'], $object->getIfInElse());
+        $this->assertSame(['a'], $object->getAllOfInFailingThen());
+
+        // the condition passes in both cases, the else branch with the nested composition isn't applied
+        $this->assertSame(['a'], (new $className(['ifInElse' => ['a']]))->getIfInElse());
+
+        foreach (
+            [
+                // the tuple of the composition nested in the then branch evaluates the first item only
+                ['allOfInThen', ['a', 'b'], '#1'],
+                // the condition passes, the else branch isn't applied, minItems evaluates nothing
+                ['anyOfInElse', ['a', 'b'], '#0, #1'],
+                // the condition fails: the tuple of its nested composition evaluates nothing
+                ['allOfInCondition', ['b'], '#0'],
+                // the condition passes and evaluates the first item only
+                ['allOfInCondition', ['a', 'b'], '#1'],
+                // no item matches the condition of the nested if
+                ['ifInThen', ['a', 'c'], '#1'],
+                // the outer condition fails, there is no else branch
+                ['ifInThen', ['b'], '#0'],
+                // the outer condition passes and evaluates 'a', the else branch with the nested if isn't applied
+                ['ifInElse', ['a', 'b'], '#1'],
+                // the then branch fails on maxItems: the items its nested composition evaluated don't count, the
+                // anyOf succeeds by its second branch which evaluates nothing
+                ['allOfInFailingThen', ['a', 'b'], '#0, #1'],
+            ] as [$property, $items, $unevaluatedItems]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => $items],
+                $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+                "Provided JSON for '$property' contains not allowed unevaluated items [$unevaluatedItems]",
+            );
+        }
+    }
+
+    /**
+     * The Draft 2019-09 counterpart of the composition nested in a then branch, evaluating its items by the tuple
+     * form of `items`.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTupleOfACompositionNestedInAThenBranchEvaluatesItemsForTheEnclosingArray(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TupleInAllOfNestedInThenWithOuterUnevaluatedItemsFalse.json',
+            $configuration,
+        );
+
+        foreach ([[], ['a']] as $tags) {
+            $this->assertSame($tags, (new $className(['tags' => $tags]))->getTags());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tags' => ['a', 'b']],
+            $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+            "Provided JSON for 'tags' contains not allowed unevaluated items [#1]",
         );
     }
 }

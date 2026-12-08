@@ -86,8 +86,8 @@ class AutoDetectedDraftSubschemaTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Declaring Draft 2019-09 in `$schema` keeps the tuple form and `additionalItems`, the way the rejection in Draft
-     * 2020-12 points to.
+     * Declaring Draft 2019-09 in `$schema` keeps the tuple form and `additionalItems`, the way the rejection of the
+     * tuple form and the warning about `additionalItems` in Draft 2020-12 point to.
      */
     public function testDeclaredDraft2019KeepsTheTupleForm(): void
     {

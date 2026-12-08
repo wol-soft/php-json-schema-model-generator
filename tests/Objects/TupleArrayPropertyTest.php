@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\Objects;
 use DateTime;
 use PHPModelGenerator\Exception\Arrays\AdditionalTupleItemsException;
 use PHPModelGenerator\Exception\Arrays\InvalidAdditionalTupleItemsException;
+use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
@@ -17,11 +18,12 @@ use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use stdClass;
-use Throwable;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
+use Throwable;
 
 #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
 class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -475,41 +477,23 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    #[DataProvider('validRecursiveTupleDataProvider')]
-    public function testValidRecursiveTuple(array $input): void
+    public function testRecursiveTuple(): void
     {
         $className = $this->generateClassFromFile('RecursiveTupleArray.json');
 
-        $object = new $className(['property' => $input]);
-
-        $this->assertSame($input, $object->getProperty());
-    }
-
-    public static function validRecursiveTupleDataProvider(): array
-    {
-        return [
-            'string' => [['abc', 'def']],
-            'one level nested' => [['abc', ['abc', 'def']]],
-            'two level nested' => [['abc', ['abc', ['abc', 'def']]]],
+        $validTuples = [
+            ['abc', 'def'],
+            // one level nested
+            ['abc', ['abc', 'def']],
+            // two levels nested
+            ['abc', ['abc', ['abc', 'def']]],
         ];
-    }
 
-    #[DataProvider('invalidRecursiveTupleDataProvider')]
-    public function testInvalidRecursiveTuple(array $input, string $message): void
-    {
-        $className = $this->generateClassFromFile('RecursiveTupleArray.json');
+        foreach ($validTuples as $input) {
+            $this->assertSame($input, (new $className(['property' => $input]))->getProperty());
+        }
 
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['property' => $input],
-            InvalidTupleException::class,
-            $message,
-        );
-    }
-
-    public static function invalidRecursiveTupleDataProvider(): array
-    {
-        return [
+        $invalidTuples = [
             'invalid first tuple' => [
                 [1, 'def'],
                 <<<ERROR
@@ -575,17 +559,29 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 ERROR,
             ],
         ];
+
+        foreach ($invalidTuples as [$input, $message]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['property' => $input],
+                InvalidTupleException::class,
+                $message,
+            );
+        }
     }
 
     /**
      * A tuple item which references the array owning the tuple: the validation of the tuple calls itself for the
-     * nested array. The generator must terminate and every level of the nesting is validated.
+     * nested array. The generator must terminate and every level of the nesting is validated, also by the setter.
      */
     #[DataProvider('validationMethodDataProvider')]
     public function testTupleArrayWhichReferencesItselfIsValidatedOnEveryLevel(
         GeneratorConfiguration $configuration,
     ): void {
-        $className = $this->generateClassFromFile('RecursiveTupleArrayDirectReference.json', $configuration);
+        $className = $this->generateClassFromFile(
+            'RecursiveTupleArrayDirectReference.json',
+            $configuration->setImmutable(false),
+        );
 
         foreach (
             [
@@ -660,15 +656,8 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                         * Invalid type for 'tuple item #0 of array tuple item #1 of array tree': requires 'string', got 'integer'
             MSG,
         );
-    }
 
-    public function testSetterOfAPropertyWithATupleArrayWhichReferencesItselfRejectsInvalidValues(): void
-    {
-        $className = $this->generateClassFromFile(
-            'RecursiveTupleArrayDirectReference.json',
-            (new GeneratorConfiguration())->setImmutable(false),
-        );
-
+        // The setter
         $object = new $className(['tree' => ['a', ['b']]]);
 
         $object->setTree(['c', ['d', ['e']]]);
@@ -676,7 +665,10 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $exception = $this->catchException(static fn() => $object->setTree(['c', ['d', [1]]]));
 
-        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertInstanceOf(
+            $this->getExpectedExceptionClass($configuration, InvalidTupleException::class),
+            $exception,
+        );
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'tree':
@@ -1158,11 +1150,13 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     /**
      * A boolean schema is a valid entry of a tuple-form `items` list: `true` accepts every value at the index (also
      * null), `false` rejects every value at the index. An array which is shorter than the index has no value there.
+     * The exception of a `false` index points into the schema at the index, the setter validates the boolean schemas
+     * as well.
      */
     #[DataProvider('validationMethodDataProvider')]
     public function testBooleanSchemasInTupleItemsAtEveryPosition(GeneratorConfiguration $configuration): void
     {
-        $className = $this->generateClassFromFile('BooleanSchemasInTuple.json', $configuration);
+        $className = $this->generateClassFromFile('BooleanSchemasInTuple.json', $configuration->setImmutable(false));
         $expectedException = $this->getExpectedExceptionClass($configuration, InvalidTupleException::class);
 
         foreach (
@@ -1279,40 +1273,24 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 * Value for 'tuple item #2 of array lastFalse' is not allowed
             MSG,
         );
-    }
 
-    /**
-     * The exception of a `false` index points into the schema at the index.
-     */
-    public function testBooleanSchemaFalseInTupleItemsPointsToTheIndex(): void
-    {
-        $className = $this->generateClassFromFile(
-            'BooleanSchemasInTuple.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
-        );
+        // The pointers of the direct exception (a collected error is wrapped into the error registry)
+        if (!$configuration->collectErrors()) {
+            $exception = $this->catchException(static fn() => new $className(['middleFalse' => ['a', 1, 2]]));
 
-        $exception = $this->catchException(static fn() => new $className(['middleFalse' => ['a', 1, 2]]));
+            $this->assertInstanceOf(InvalidTupleException::class, $exception);
+            $this->assertSame('/properties/middleFalse/items', $exception->getJsonPointer()->pointer);
+            $this->assertSame(['tuple item #1 of array middleFalse'], array_map(
+                static fn(Throwable $tupleException): string => $tupleException->getPropertyName(),
+                $exception->getInvalidTuples()[1],
+            ));
+            $this->assertSame(
+                '/properties/middleFalse/items/1',
+                $exception->getInvalidTuples()[1][0]->getJsonPointer()->pointer,
+            );
+        }
 
-        $this->assertInstanceOf(InvalidTupleException::class, $exception);
-        $this->assertSame('/properties/middleFalse/items', $exception->getJsonPointer()->pointer);
-        $this->assertSame(['tuple item #1 of array middleFalse'], array_map(
-            static fn(Throwable $tupleException): string => $tupleException->getPropertyName(),
-            $exception->getInvalidTuples()[1],
-        ));
-        $this->assertSame(
-            '/properties/middleFalse/items/1',
-            $exception->getInvalidTuples()[1][0]->getJsonPointer()->pointer,
-        );
-    }
-
-    #[DataProvider('validationMethodDataProvider')]
-    public function testSetterValidatesBooleanSchemasInTupleItems(GeneratorConfiguration $configuration): void
-    {
-        $className = $this->generateClassFromFile(
-            'BooleanSchemasInTuple.json',
-            (clone $configuration)->setImmutable(false),
-        );
-
+        // The setter
         $object = new $className(['middleTrue' => ['a', 1, 2], 'middleFalse' => ['a']]);
 
         $object->setMiddleTrue(['b', null, 3]);
@@ -1323,7 +1301,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $exception = $this->catchException(static fn() => $object->setMiddleFalse(['b', 1]));
 
-        $this->assertInstanceOf($this->getExpectedExceptionClass($configuration, InvalidTupleException::class), $exception);
+        $this->assertInstanceOf($expectedException, $exception);
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'middleFalse':
@@ -1336,7 +1314,7 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $exception = $this->catchException(static fn() => $object->setMiddleTrue(['b', true, 'x']));
 
-        $this->assertInstanceOf($this->getExpectedExceptionClass($configuration, InvalidTupleException::class), $exception);
+        $this->assertInstanceOf($expectedException, $exception);
         $this->assertSame(
             <<<'MSG'
             Invalid tuple item in array 'middleTrue':
@@ -1483,7 +1461,9 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             implicitNull: $implicitNull,
         );
 
-        foreach ([[], ['slot' => null], ['slot' => 'abc'], ['slot' => 12], ['slot' => ['a']], ['slot' => ['a', 1, 2]]] as $input) {
+        $inputs = [[], ['slot' => null], ['slot' => 'abc'], ['slot' => 12], ['slot' => ['a']], ['slot' => ['a', 1, 2]]];
+
+        foreach ($inputs as $input) {
             $object = new $className($input);
             $this->assertSame($input['slot'] ?? null, $object->getSlot());
         }
@@ -1561,19 +1541,20 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Draft 2020-12 has no tuple form: its meta-schema requires `items` to be a schema and doesn't know
-     * `additionalItems`. Generating the meaning of Draft 2019-09 was rejected (a schema the meta-schema of 2020-12
-     * calls invalid would generate silently), ignoring the keywords as well (a tuple would silently validate
-     * nothing). `additionalItems` is rejected also next to an items schema and without items.
+     * Draft 2020-12 has no tuple form: its meta-schema requires `items` to be a schema. Generating the meaning of
+     * Draft 2019-09 was rejected (a schema the meta-schema of 2020-12 calls invalid would generate silently),
+     * ignoring the tuple as well (a tuple would silently validate nothing). An `additionalItems` next to the tuple
+     * doesn't change that, the tuple is rejected before the keyword is looked at.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
     #[DataProvider('tupleFormInDraft2020DataProvider')]
-    public function testTupleFormIsRejectedInDraft2020(string $file, string $expectedMessage): void
+    public function testTupleFormIsRejectedInDraft2020(string $file): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            '/^' . str_replace(preg_quote('%file%', '/'), '.*\.json', preg_quote($expectedMessage, '/'))
-                . ' at line \d+, column \d+$/',
+            "/^The tuple form of 'items' of property 'property' in file .*\.json doesn't exist in Draft 2020-12: use "
+                . "'prefixItems' for the tuple or declare Draft 2019-09 or earlier in '\\\$schema' at line \d+, "
+                . 'column \d+$/',
         );
 
         $this->generateClassFromFile($file);
@@ -1581,22 +1562,101 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 
     public static function tupleFormInDraft2020DataProvider(): array
     {
-        $tupleMessage = "The tuple form of 'items' of property 'property' in file %file% doesn't exist in Draft "
-            . "2020-12: use 'prefixItems' for the tuple or declare Draft 2019-09 or earlier in '\$schema'";
-        $additionalItemsMessage = "The keyword 'additionalItems' of property 'property' in file %file% doesn't exist "
-            . "in Draft 2020-12: use 'items' for the items behind a 'prefixItems' tuple or declare Draft 2019-09 or "
-            . "earlier in '\$schema'";
-
         return [
-            'tuple' => ['TupleArray.json', $tupleMessage],
-            // the tuple is reported before the additionalItems next to it
-            'tuple with additionalItems' => ['TupleArraySchemaAdditionalItems.json', $tupleMessage],
-            'additionalItems next to an items schema' => [
-                'AdditionalItemsNextToAnItemsSchema.json',
-                $additionalItemsMessage,
-            ],
-            'additionalItems without items' => ['AdditionalItemsWithoutItems.json', $additionalItemsMessage],
+            'tuple' => ['TupleArray.json'],
+            'tuple with additionalItems' => ['TupleArraySchemaAdditionalItems.json'],
         ];
+    }
+
+    /**
+     * `additionalItems` doesn't exist in Draft 2020-12, the spec ignores an unknown keyword. Rejecting the keyword
+     * was rejected: the meta-schema of 2020-12 allows unknown keywords, the schema is valid. Ignoring it silently was
+     * rejected as well: a schema migrated from Draft 2019-09 which closes its `prefixItems` tuple with
+     * `additionalItems: false` would leave the tuple open without notice. The keyword is ignored with a warning.
+     *
+     * Ignored means it validates nothing (next to a tuple, next to an items schema, alone) and evaluates nothing: an
+     * item behind the tuple stays unevaluated for unevaluatedItems also with `additionalItems: true`. The `prefixItems`
+     * and `items` next to it keep validating.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testAdditionalItemsIsIgnoredWithAWarningInDraft2020(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'IgnoredAdditionalItems.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $warningContexts = array_column(
+            array_filter(
+                $recordingLogger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning' && $entry['message'] ===
+                    "Property '{property}' at '{pointer}' in file {file} declares 'additionalItems', which doesn't "
+                    . "exist in Draft 2020-12 and is ignored: use 'items' for the items behind a 'prefixItems' tuple "
+                    . "or declare Draft 2019-09 or earlier in '\$schema'",
+            ),
+            'context',
+        );
+
+        $this->assertSame(
+            ['besidePrefixItems', 'besideItemsSchema', 'withoutItems', 'besideUnevaluatedItemsFalse'],
+            array_column($warningContexts, 'property'),
+        );
+        $this->assertSame(
+            [
+                '/properties/besidePrefixItems',
+                '/properties/besideItemsSchema',
+                '/properties/withoutItems',
+                '/properties/besideUnevaluatedItemsFalse',
+            ],
+            array_column($warningContexts, 'pointer'),
+        );
+
+        foreach ($warningContexts as $warningContext) {
+            $this->assertSchemaFileOfThisTest($warningContext['file']);
+        }
+
+        $object = new $className([
+            'besidePrefixItems' => [1, 'a', 'b'],
+            'besideItemsSchema' => ['a', 'b'],
+            'withoutItems' => [1, 2],
+            'besideUnevaluatedItemsFalse' => [1],
+        ]);
+
+        $this->assertSame([1, 'a', 'b'], $object->getBesidePrefixItems());
+        $this->assertSame(['a', 'b'], $object->getBesideItemsSchema());
+        $this->assertSame([1, 2], $object->getWithoutItems());
+        $this->assertSame([1], $object->getBesideUnevaluatedItemsFalse());
+
+        // The tuple and the items schema next to the ignored keyword keep validating
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['besidePrefixItems' => ['a']],
+            InvalidTupleException::class,
+            <<<'MSG'
+            Invalid tuple item in array 'besidePrefixItems':
+              - invalid tuple #0
+                * Invalid type for 'tuple item #0 of array besidePrefixItems': requires 'int', got 'string'
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['besideItemsSchema' => ['a', 1]],
+            InvalidItemException::class,
+            <<<'MSG'
+            Invalid items in array 'besideItemsSchema':
+              - invalid item #1
+                * Invalid type for 'besideItemsSchema': requires 'string', got 'integer'
+            MSG,
+        );
+
+        $this->expectException(UnevaluatedItemsException::class);
+        $this->expectExceptionMessage(
+            "Provided JSON for 'besideUnevaluatedItemsFalse' contains not allowed unevaluated items [#1]",
+        );
+
+        new $className(['besideUnevaluatedItemsFalse' => [1, 'a']]);
     }
 
     /**

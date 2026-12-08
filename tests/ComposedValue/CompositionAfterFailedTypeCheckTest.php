@@ -30,27 +30,16 @@ class CompositionAfterFailedTypeCheckTest extends AbstractPHPModelGeneratorTestC
     ];
 
     /**
-     * @param array<string, mixed> $input
+     * Only the compositions are skipped for a value of a wrong type. Stopping the validation of the property after the
+     * failed type check was rejected: enum and const are violated by the value independent of the type check, their
+     * errors are part of the report.
      */
-    #[DataProvider('wrongTypeDataProvider')]
-    public function testOnlyTheTypeErrorIsReportedForAValueOfAWrongType(
-        array $input,
-        string $expectedMessage,
-    ): void {
+    public function testOnlyTheTypeErrorIsReportedForAValueOfAWrongType(): void
+    {
         $configuration = (new GeneratorConfiguration())->setCollectErrors(true);
         $className = $this->generateClassFromFile('CompositionsOnTypedProperties.json', $configuration);
 
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            array_merge(self::VALID_INPUT, $input),
-            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
-            $expectedMessage,
-        );
-    }
-
-    public static function wrongTypeDataProvider(): array
-    {
-        return [
+        $wrongTypes = [
             'allOf' => [
                 ['allOfString' => 5],
                 "Invalid type for 'allOfString': requires 'string', got 'integer'",
@@ -83,30 +72,25 @@ class CompositionAfterFailedTypeCheckTest extends AbstractPHPModelGeneratorTestC
                 Invalid type for 'conditionalString': requires 'string', got 'boolean'
                 MSG,
             ],
+            'enum and const' => [
+                ['enumString' => 5, 'constString' => 5],
+                <<<'MSG'
+                Invalid type for 'enumString': requires 'string', got 'integer'
+                Value for 'enumString' must be one of ["a","b",null], got 5
+                Invalid type for 'constString': requires 'string', got 'integer'
+                Value for 'constString' must be "x", got 5
+                MSG,
+            ],
         ];
-    }
 
-    /**
-     * Only the compositions are skipped for a value of a wrong type. Stopping the validation of the property after the
-     * failed type check was rejected: enum and const are violated by the value independent of the type check, their
-     * errors are part of the report.
-     */
-    public function testKeywordsWhichDoNotDependOnTheTypeAreStillReportedForAValueOfAWrongType(): void
-    {
-        $configuration = (new GeneratorConfiguration())->setCollectErrors(true);
-        $className = $this->generateClassFromFile('CompositionsOnTypedProperties.json', $configuration);
-
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            array_merge(self::VALID_INPUT, ['enumString' => 5, 'constString' => 5]),
-            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
-            <<<'MSG'
-            Invalid type for 'enumString': requires 'string', got 'integer'
-            Value for 'enumString' must be one of ["a","b",null], got 5
-            Invalid type for 'constString': requires 'string', got 'integer'
-            Value for 'constString' must be "x", got 5
-            MSG,
-        );
+        foreach ($wrongTypes as [$input, $expectedMessage]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                array_merge(self::VALID_INPUT, $input),
+                $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+                $expectedMessage,
+            );
+        }
     }
 
     /**

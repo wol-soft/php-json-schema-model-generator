@@ -56,13 +56,34 @@ class SharedDefinitionPropertyNameTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * The tuples with a schema for the additional items are required, the other properties are optional.
+     *
+     * The items of the record lists are objects. The properties referencing the definition are no copies of each
+     * other: the class of the items is generated once and processing the definition for each of the properties is no
+     * reason for a notice about a duplicated signature.
      */
     #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodDataProvider')]
     public function testArrayKeywordsReportTheNameOfTheReferencingProperty(GeneratorConfiguration $configuration): void
     {
-        $className = $this->generateClassFromFile('ArrayKeywords.json', $configuration);
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile('ArrayKeywords.json', $configuration->setLogger($recordingLogger));
         $requiredInput = ['schemaTailA' => ['a'], 'schemaTailB' => ['a']];
+
+        $duplicateEntries = array_filter(
+            $recordingLogger->getEntries(),
+            static fn(array $entry): bool => str_starts_with($entry['message'], 'Duplicated signature'),
+        );
+        $this->assertSame([], $duplicateEntries);
+
+        $object = new $className($requiredInput + [
+            'recordListA' => [['value' => 1]],
+            'recordListB' => [['value' => 2]],
+        ]);
+
+        $this->assertSame(1, $object->getRecordListA()[0]->getValue());
+        $this->assertSame(2, $object->getRecordListB()[0]->getValue());
+        $this->assertSame($object->getRecordListA()[0]::class, $object->getRecordListB()[0]::class);
 
         foreach (self::REFERENCES as $reference) {
             $object = new $className($requiredInput + [
@@ -811,39 +832,6 @@ class SharedDefinitionPropertyNameTest extends AbstractPHPModelGeneratorTestCase
                 "Value for '$name' must be {\"value\":\"x\"}, got {\"value\":\"y\"}",
             );
         }
-    }
-
-    /**
-     * The items of the array are objects. The properties referencing the definition are no copies of each other: the
-     * class of the items is generated once and processing the definition for each of the properties is no reason for
-     * a notice about a duplicated signature.
-     */
-    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testDefinitionsReferencedByDifferentlyNamedPropertiesAreNoDuplicatedSchemas(): void
-    {
-        $recordingLogger = new RecordingLogger();
-
-        $className = $this->generateClassFromFile(
-            'ArrayKeywords.json',
-            (new GeneratorConfiguration())->setLogger($recordingLogger),
-        );
-
-        $duplicateEntries = array_filter(
-            $recordingLogger->getEntries(),
-            static fn(array $entry): bool => str_starts_with($entry['message'], 'Duplicated signature'),
-        );
-        $this->assertSame([], $duplicateEntries);
-
-        $object = new $className([
-            'schemaTailA' => ['a'],
-            'schemaTailB' => ['a'],
-            'recordListA' => [['value' => 1]],
-            'recordListB' => [['value' => 2]],
-        ]);
-
-        $this->assertSame(1, $object->getRecordListA()[0]->getValue());
-        $this->assertSame(2, $object->getRecordListB()[0]->getValue());
-        $this->assertSame($object->getRecordListA()[0]::class, $object->getRecordListB()[0]::class);
     }
 
     #[DataProvider('validationMethodDataProvider')]

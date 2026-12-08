@@ -190,66 +190,28 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
+     * An optional property with `not: {type: null}` is valid when it isn't provided and accepts every value but null.
      */
     #[DataProvider('validationMethodDataProvider')]
-    public function testNotProvidedOptionalNotNullPropertyIsValid(GeneratorConfiguration $configuration): void
+    public function testOptionalNotNullProperty(GeneratorConfiguration $configuration): void
     {
         $className = $this->generateClassFromFile('NotNull.json', $configuration);
 
-        $object = new $className([]);
-        $this->assertNull($object->getProperty());
-    }
+        $this->assertNull((new $className([]))->getProperty());
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    #[DataProvider('validationMethodDataProvider')]
-    public function testInvalidProvidedOptionalNotNullPropertyThrowsAnException(
-        GeneratorConfiguration $configuration,
-    ): void {
-        $this->expectValidationError(
-            $configuration,
-            "Invalid value for 'property' declined by composition constraint",
-        );
+        foreach ([0, 0.92, true, [], new stdClass(), ''] as $propertyValue) {
+            $this->assertSame($propertyValue, (new $className(['property' => $propertyValue]))->getProperty());
+        }
 
-        $className = $this->generateClassFromFile('NotNull.json', $configuration);
-
-        new $className(['property' => null]);
-    }
-
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    #[DataProvider('validNotNullPropertyDataProvider')]
-    public function testValidProvidedOptionalNotNullPropertyIsValid(
-        GeneratorConfiguration $configuration,
-        mixed $propertyValue,
-    ): void {
-        $className = $this->generateClassFromFile('NotNull.json', $configuration);
-
-        $object = new $className(['property' => $propertyValue]);
-        $this->assertSame($propertyValue, $object->getProperty());
-    }
-
-    public static function validNotNullPropertyDataProvider(): array
-    {
-        return self::combineDataProvider(
-            self::validationMethodDataProvider(),
-            [
-                'int' => [0],
-                'float' => [0.92],
-                'bool' => [true],
-                'array' => [[]],
-                'object' => [new stdClass()],
-                'string' => [''],
-            ],
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => null],
+            $this->getExpectedExceptionClass($configuration, NotException::class),
+            <<<'MSG'
+            Invalid value for 'property' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
         );
     }
 
