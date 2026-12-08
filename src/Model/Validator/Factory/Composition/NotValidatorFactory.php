@@ -98,7 +98,7 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
 
         foreach ($compositionProperties as $compositionProperty) {
             $compositionProperty->onResolve(
-                static fn() => (new NumberRetyper($schemaProcessor, $schema))->retypeForIntegerSchemas(
+                static fn() => (new NumberRetyper($schemaProcessor))->retypeForIntegerSchemas(
                     $property,
                     $compositionProperties,
                     self::acceptsEveryInteger($compositionProperty),

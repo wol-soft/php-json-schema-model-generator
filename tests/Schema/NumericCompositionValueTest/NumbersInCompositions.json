@@ -1,0 +1,109 @@
+{
+  "type": "object",
+  "properties": {
+    "rangedIntegerBranch": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer",
+          "maximum": 3
+        },
+        {
+          "type": "number",
+          "minimum": 10
+        }
+      ]
+    },
+    "multipleOfIntegerBranch": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer",
+          "multipleOf": 2
+        },
+        {
+          "type": "number",
+          "minimum": 100
+        }
+      ]
+    },
+    "nestedIntegerBranch": {
+      "type": "number",
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "multiTypeBranch": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": [
+            "integer",
+            "string"
+          ]
+        },
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "integerOrFraction": {
+      "type": "number",
+      "oneOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "number",
+          "not": {
+            "multipleOf": 1
+          }
+        }
+      ]
+    },
+    "typeListThenInteger": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "if": {
+        "minimum": 0
+      },
+      "then": {
+        "type": "integer"
+      }
+    },
+    "numberNarrowedToInteger": {
+      "type": "number",
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "integerWithNumberBranch": {
+      "type": "integer",
+      "anyOf": [
+        {
+          "type": "number",
+          "minimum": 1
+        }
+      ]
+    },
+    "integerItems": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    }
+  }
+}

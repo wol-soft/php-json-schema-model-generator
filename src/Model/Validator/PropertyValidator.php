@@ -32,4 +32,33 @@ class PropertyValidator extends AbstractPropertyValidator
     {
         return $this->providedValueCode;
     }
+
+    /**
+     * Whether $property already holds a validator which checks the same keyword of the same schema the same way. The
+     * draft registers the range keywords for `integer` and for `number`, which judge a number by its value, so a
+     * property which receives the keywords of both types (a type list, a property without a type, a `$ref` with a
+     * sibling `type`) would check and report every violation twice. Keeping one validator per type was rejected: in
+     * error collection mode `{"type": ["integer", "number"], "minimum": 2}` reported 1 as two identical errors.
+     */
+    public function isDuplicateIn(PropertyInterface $property): bool
+    {
+        if ($this->jsonPointer === '') {
+            return false;
+        }
+
+        foreach ($property->getValidators() as $validator) {
+            $heldValidator = $validator->getValidator();
+
+            if (
+                $heldValidator::class === static::class
+                && $heldValidator->getJsonPointer() === $this->jsonPointer
+                && $heldValidator->getCheck() === $this->check
+                && $heldValidator->getExceptionClass() === $this->exceptionClass
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

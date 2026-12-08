@@ -60,6 +60,7 @@ class FilterValidator extends PropertyTemplateValidator
                     : '',
                 'filterClass' => $this->filter->getFilter()[0],
                 'filterMethod' => $this->filter->getFilter()[1],
+                'filterInput' => '$value',
                 'filterOptions' => RenderHelper::varExportArray($this->filterOptions),
                 'filterValueValidator' => new PropertyValidator(
                     $property,
@@ -83,6 +84,19 @@ class FilterValidator extends PropertyTemplateValidator
         $clone = parent::withJsonPointer($jsonPointer);
         $clone->templateValues['filterValueValidator'] = $clone->templateValues['filterValueValidator']
             ->withJsonPointer($jsonPointer);
+
+        return $clone;
+    }
+
+    /**
+     * Returns a copy which hands the filter the value of $inputConversion, an expression of `$value`, instead of the
+     * validated value itself. Only the filter call receives the converted value: the validators before the filter
+     * validate the value as provided, and a failing filter reports it as provided.
+     */
+    public function withInputConversion(string $inputConversion): static
+    {
+        $clone = clone $this;
+        $clone->templateValues['filterInput'] = $inputConversion;
 
         return $clone;
     }

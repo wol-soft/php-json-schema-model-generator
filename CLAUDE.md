@@ -147,7 +147,7 @@ The Draft system defines per-type modifier and validator registrations:
 - **`DraftInterface`** / **`DraftBuilder`** / **`Draft`** — Draft definition, builder, and built (immutable) registry
 - **`Draft_07.php`** — The JSON Schema Draft 7 definition; registers all types, modifiers, and validator factories
 - **`Element/Type`** — One entry per JSON Schema type; holds an ordered list of `ModifierInterface` instances
-- **`Modifier/`** — `TypeCheckModifier`, `ConstModifier`, `NumberModifier`, `NullModifier`, `ObjectType/ObjectModifier`, `DefaultValueModifier`, `DefaultArrayToEmptyArrayModifier`; each implements `ModifierInterface::modify()`
+- **`Modifier/`** — `TypeCheckModifier`, `ConstModifier`, `NumericCastModifier`, `NullModifier`, `MediaStringModifier`, `ObjectType/ObjectModifier`, `DefaultValueModifier`, `DefaultArrayToEmptyArrayModifier`; each implements `ModifierInterface::modify()`
 - **`Model/Validator/Factory/`** — `AbstractValidatorFactory` subclasses keyed to schema keywords (e.g. `MinLengthPropertyValidatorFactory` for `minLength`); run as modifiers when a matching key exists in the schema
 
 `PropertyFactory::applyDraftModifiers` resolves `getCoveredTypes($type)` (which always includes `'any'`) and runs every modifier for each covered type in order.
@@ -155,11 +155,12 @@ The Draft system defines per-type modifier and validator registrations:
 ### Property Processors (`src/PropertyProcessor/`)
 
 - `NumberRetyper` — the single place which retypes a `number` narrowed to `int` or `int | float` (by its
-  compositions or by a merge in `PropertyMerger`): removes the int-to-float cast, rebuilds the type check and the
-  range keywords for the int via the draft's `integer` modifiers, rebuilds enum/const comparisons and restores an
-  integer default
+  compositions or by a merge in `PropertyMerger`): replaces the `float` type check by an `int` (or `int | float`)
+  check and restores an integer default. Nothing else depends on the numeric type: `NumericCastDecorator` casts a
+  number to the type the property has when the code is rendered (`int` only: integral float to int, `float` only: int
+  to float, both: no cast), and the type checks, range keywords and enum/const comparisons judge a number by its value
 - `Filter/` — Custom filter processing
-- `Decorator/` — Property decorators (ObjectInstantiation, PropertyTransfer, IntToFloatCast, etc.)
+- `Decorator/` — Property decorators (ObjectInstantiation, PropertyTransfer, NumericCast, etc.)
 
 ### Post Processors (`src/SchemaProcessor/PostProcessor/`)
 

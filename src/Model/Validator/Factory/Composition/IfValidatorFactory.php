@@ -172,8 +172,7 @@ class IfValidatorFactory
                 $property,
             ): void {
                 if (++$resolvedConditionalSchemas === count($conditionalSchemas)) {
-                    (new NumberRetyper($schemaProcessor, $schema))
-                        ->retypeForIntegerSchemas($property, $conditionalSchemas);
+                    (new NumberRetyper($schemaProcessor))->retypeForIntegerSchemas($property, $conditionalSchemas);
                 }
             });
         }

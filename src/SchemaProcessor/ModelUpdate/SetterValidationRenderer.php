@@ -10,7 +10,6 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ObjectUpdateDependency;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\NumericLiteralNormalizationDecorator;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -99,26 +98,6 @@ class SetterValidationRenderer
     }
 
     /**
-     * A setter applies the value normalization of the numeric enum / const literals like the constructor does (see
-     * NumericLiteralNormalizationDecorator): the parameter type of the setter doesn't convert 1.0 to 1 for an
-     * `int | float` parameter, so the value would miss the literal it equals. The other property decorators stay
-     * constructor-only: they convert raw input (e.g. instantiate an object) the setter receives converted already. The
-     * null of an array defaulting to the empty array is converted by renderPropertyValidation() instead.
-     */
-    private function renderNumericLiteralNormalization(PropertyInterface $property): string
-    {
-        $normalizedValue = '$value';
-
-        foreach ($property->getDecorators() as $decorator) {
-            if ($decorator instanceof NumericLiteralNormalizationDecorator) {
-                $normalizedValue = $decorator->decorate($normalizedValue, $property, true);
-            }
-        }
-
-        return $normalizedValue === '$value' ? '' : "\$value = $normalizedValue;";
-    }
-
-    /**
      * A null provided to the setter of an array which defaults to the empty array becomes the empty array without being
      * validated, like a null provided to the constructor (see RenderHelper::getEmptyArrayFallbackCondition()). The
      * object validation of the update still validates the provided null like the constructor does.
@@ -146,7 +125,6 @@ class SetterValidationRenderer
             $compositionCode,
             $hookCode,
             $dependencyCode,
-            $this->renderNumericLiteralNormalization($property),
             $this->renderPropertyValidation($property),
             $postCompositionCode,
             $this->generatorConfiguration->collectErrors()

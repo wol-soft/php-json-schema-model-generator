@@ -12,7 +12,9 @@ namespace PHPModelGenerator\Tests\Fixtures;
  * Structures are equal if they hold the same keys with equal values, independent of the order of the keys of an
  * object (the order of a list matters). A number inside of a structure equals a number of the other type with the
  * same value (1 and 1.0), while 0, false, null, "" and "0" are all different from each other. A scalar which is not
- * part of a structure is compared with its type, the type of the property decides how a number is represented.
+ * part of a structure is compared with its type, so the enum values 1 and 1.0 are told apart while the code is
+ * generated. The checks embedded into the generated code compare such a number by its value as well (see
+ * JsonValueCheckTest).
  */
 final class JsonValueEqualityCases
 {

@@ -30,13 +30,6 @@ class ConstModifier implements ModifierInterface
             return;
         }
 
-        // The number of a const is compared like JSON Schema compares numbers (see NumericLiteral): for a property
-        // whose type check admits a single numeric type the literal is converted to it, so `{"type": "number",
-        // "const": 5}` compares (and is typed) as the float 5.0 its cast value is. Typing it by the int literal was
-        // rejected: the cast value 5.0 never matched the int, so the property rejected every value.
-        NumericLiteral::registerNormalization($property, [$json['const']]);
-        [$comparedConst] = NumericLiteral::comparedLiterals($property, [$json['const']]);
-
         // The type is derived from the const only for a property which holds the provided value as it is:
         // - An array defaulting to the empty array holds an array whatever its const is: the generated class stores
         //   the empty array for null and for a not provided value, and every other value has passed the array type
@@ -45,20 +38,19 @@ class ConstModifier implements ModifierInterface
         // - A property which holds the model of a nested class holds the model, the const compares the provided data.
         //   Typing it by the const was rejected: the getter of an object const returned the model but was typed array.
         // - The schema of a class (the root of a schema file) is held by no property.
+        // A number is typed in the numeric type the property holds it in: `{"type": "number", "const": 5}` holds 5.0.
         if (
             !$property instanceof BaseProperty
             && !DefaultArrayToEmptyArrayDecorator::isAppliedTo($property)
             && !ObjectInstantiationDecorator::isAppliedTo($property)
         ) {
-            $property->setType(
-                new PropertyType(TypeConverter::gettypeToInternal(gettype($comparedConst))),
-            );
+            $heldConst = NumericLiteral::inNumericTypeOf($property, $json['const']);
+            $property->setType(new PropertyType(TypeConverter::gettypeToInternal(gettype($heldConst))));
         }
 
         $validator = (new ConstValidator(
             $property,
             $json['const'],
-            $comparedConst,
             $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed() && !$property->isRequired(),
         ))->withJsonPointer($propertySchema->getPointer() . '/const');
 

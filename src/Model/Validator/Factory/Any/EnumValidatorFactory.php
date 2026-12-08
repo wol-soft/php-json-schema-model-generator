@@ -90,14 +90,8 @@ class EnumValidatorFactory extends AbstractValidatorFactory
             $allowedValues[] = null;
         }
 
-        NumericLiteral::registerNormalization($property, $allowedValues);
-
-        $validator = (new EnumValidator(
-            $property,
-            $allowedValues,
-            NumericLiteral::comparedLiterals($property, $allowedValues),
-            $implicitNullAdded,
-        ))->withJsonPointer($propertySchema->getPointer() . '/enum');
+        $validator = (new EnumValidator($property, $allowedValues, $implicitNullAdded))
+            ->withJsonPointer($propertySchema->getPointer() . '/enum');
 
         // The enum of the schema of a class (the root of a schema file) constrains the object itself. No property of
         // a class holds the object, so the validator is rendered with the validators of the object. It compares the

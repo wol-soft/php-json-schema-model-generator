@@ -94,6 +94,14 @@ class TypeCheck
      * value. Without the carve-out, `{}` is wrongly rejected as "not an object" whenever the
      * property's other candidate type isn't "array" too (pairing with "array" masks the gap,
      * since `[]` then legitimately matches that candidate anyway).
+     *
+     * "int" and "float" judge a number by its value, like JSON Schema does: "int" (`integer`) accepts an integral
+     * float within the int range as well (an integer from Draft 6 on), "float" (`number`) accepts every int. A property
+     * stores a number in its own PHP type before the check runs (see NumericCastDecorator), so these only matter for a
+     * schema which validates the value without storing it (a composition branch), which gets the number in the form
+     * the property stores. Checking the PHP type was rejected: an `integer` branch rejected the 5.0 an `int | float`
+     * property holds, so the branches had to cast the value, and the composition stored the cast value. The int range
+     * is kept, a float beyond it is no integer the generated class can hold as an int.
      */
     public static function buildNegatedJsonSchemaTypeCheck(
         string $typeName,
@@ -101,6 +109,17 @@ class TypeCheck
     ): string {
         if ($typeName === 'array') {
             return '!(is_array($value) && array_is_list($value))';
+        }
+
+        // A conjunction of negated terms, like the checks of a type list, so buildPassingCondition() negates it term by
+        // term
+        if ($typeName === 'int') {
+            return '!is_int($value) && !(is_float($value) && floor($value) === $value'
+                . ' && $value >= -9.2233720368547758E+18 && $value < 9.2233720368547758E+18)';
+        }
+
+        if ($typeName === 'float') {
+            return '!is_int($value) && !is_float($value)';
         }
 
         if ($typeName === 'object' && $treatObjectAsUninstantiatedShape) {

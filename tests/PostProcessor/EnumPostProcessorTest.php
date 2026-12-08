@@ -302,7 +302,12 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
      *   isn't provided stays null like a property without a default. Mapping it was rejected: null names no case, and
      *   the generation crashed.
      * - An enum listing an int and a float of the same value (equalNumbers) keeps both as cases and is reported with a
-     *   warning, as JSON Schema counts them as one value.
+     *   warning, as JSON Schema counts them as one value. A provided number is the case of the identical value.
+     * - A number without an identical enum value is the case of the enum value of the same number, in the constructor
+     *   and in the setter: 1.0 of an int | float property for the enum value 1 (mixedNumbers,
+     *   intOrNumberWithIntegerValues), the float 1.0 a number property casts the input 1 to (numberWithIntegerValue,
+     *   numberWithIntegerValues). An enum of ints stays backed by int also for a property which holds floats. Matching
+     *   the numbers by value in the from() of the enum was rejected: the from() of an int-backed enum rejects a float.
      * - A default applied by a matching pattern property is mapped to its case like a default of the property itself
      *   (stringWithPatternPropertyDefault). Looking the default up in the schema of the property was rejected: the
      *   property declares none, so the default was reported as violating the enum.
@@ -314,15 +319,19 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $recordingLogger = new RecordingLogger();
         $className = $this->generateClassFromFile(
             'EnumNumbersAndDefaults.json',
-            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false)->setLogger($recordingLogger),
         );
 
         $defaultObject = new $className();
 
         // integerWithIntegralFloat
         $this->assertSame('One', $defaultObject->getIntegerWithIntegralFloat()->name);
-        $this->assertSame(1, (new $className(['integerWithIntegralFloat' => 1]))->getIntegerWithIntegralFloat()->value);
-        $this->assertSame(2, (new $className(['integerWithIntegralFloat' => 2]))->getIntegerWithIntegralFloat()->value);
+        foreach ([[1, 1], [1.0, 1], [2, 2]] as [$providedValue, $caseValue]) {
+            $this->assertSame(
+                $caseValue,
+                (new $className(['integerWithIntegralFloat' => $providedValue]))->getIntegerWithIntegralFloat()->value,
+            );
+        }
         $this->assertSame(
             ['One' => 1, 'Two' => 2],
             $this->getEnumCases($this->getReturnType($className, 'getIntegerWithIntegralFloat')->getName()),
@@ -333,6 +342,10 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(
             'Low',
             (new $className(['numberWithIntegerDefault' => 1.5]))->getNumberWithIntegerDefault()->name,
+        );
+        $this->assertSame(
+            'High',
+            (new $className(['numberWithIntegerDefault' => 2]))->getNumberWithIntegerDefault()->name,
         );
 
         // stringWithNullDefault
@@ -347,9 +360,9 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $patternPropertyObject = new $className(['stringWithPatternPropertyDefault' => 'first']);
         $this->assertSame('First', $patternPropertyObject->getStringWithPatternPropertyDefault()->name);
 
-        // equalNumbers: a provided 1.0 is normalized to the int 1 of the enum and is the case backed by the int
+        // equalNumbers: the property holds ints and floats, so a number is the case of the identical value
         $this->assertSame('One', (new $className(['equalNumbers' => 1]))->getEqualNumbers()->name);
-        $this->assertSame('One', (new $className(['equalNumbers' => 1.0]))->getEqualNumbers()->name);
+        $this->assertSame('OneFloat', (new $className(['equalNumbers' => 1.0]))->getEqualNumbers()->name);
         $this->assertSame(
             ['One' => 1, 'OneFloat' => 1.0, 'Two' => 2],
             $this->getEnumCases($this->getReturnType($className, 'getEqualNumbers')->getName()),
@@ -368,6 +381,45 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
                 static fn(array $entry): bool => $entry['level'] === 'warning',
             ),
         );
+
+        // mixedNumbers and numberWithIntegerValue: a number without an identical case value is the case of the equal
+        // number of the other PHP type
+        foreach (['mixedNumbers', 'numberWithIntegerValue'] as $property) {
+            foreach ([1, 1.0] as $providedValue) {
+                $this->assertSame(
+                    'One',
+                    (new $className([$property => $providedValue]))->{'get' . ucfirst($property)}()->name,
+                );
+            }
+
+            $this->assertSame(
+                'TwoAndAHalf',
+                (new $className([$property => 2.5]))->{'get' . ucfirst($property)}()->name,
+            );
+        }
+
+        // numberWithIntegerValues and intOrNumberWithIntegerValues: an enum of ints is backed by int, so a property
+        // which holds a float hands the int of the same value to the enum
+        foreach (['numberWithIntegerValues', 'intOrNumberWithIntegerValues'] as $property) {
+            foreach ([1, 1.0] as $providedValue) {
+                $enumCase = (new $className([$property => $providedValue]))->{'get' . ucfirst($property)}();
+
+                $this->assertSame('One', $enumCase->name);
+                $this->assertSame(1, $enumCase->value);
+            }
+        }
+
+        // a setter hands the enum value of the same number to the enum like the constructor
+        $updatedObject = new $className();
+        $updatedObject->setMixedNumbers(1.0);
+        $updatedObject->setNumberWithIntegerValues(1);
+        $updatedObject->setIntOrNumberWithIntegerValues(1.0);
+        $updatedObject->setEqualNumbers(2.0);
+
+        $this->assertSame('One', $updatedObject->getMixedNumbers()->name);
+        $this->assertSame(1, $updatedObject->getNumberWithIntegerValues()->value);
+        $this->assertSame(1, $updatedObject->getIntOrNumberWithIntegerValues()->value);
+        $this->assertSame('Two', $updatedObject->getEqualNumbers()->name);
     }
 
     /**

@@ -16,9 +16,8 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
 use PHPModelGenerator\Draft\Modifier\ConstModifier;
 use PHPModelGenerator\Draft\Modifier\DefaultValueModifier;
-use PHPModelGenerator\Draft\Modifier\IntegralFloatToIntModifier;
-use PHPModelGenerator\Draft\Modifier\IntToFloatModifier;
 use PHPModelGenerator\Draft\Modifier\NullModifier;
+use PHPModelGenerator\Draft\Modifier\NumericCastModifier;
 use PHPModelGenerator\Draft\Modifier\ObjectType\ObjectModifier;
 use PHPModelGenerator\Model\Validator\Factory\Any\EnumValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Any\FilterValidatorFactory;
@@ -72,20 +71,20 @@ class Draft_07 implements DraftInterface
                 ->addValidator('maxLength', new MaxLengthValidatorFactory())
                 ->addValidator('format', new FormatValidatorFactory())
                 ->addModifier(new MediaStringModifier()))
+            // The range keywords judge a number by its value (an int and a float alike), so a schema which only
+            // validates the value (a composition branch) applies them to the number in the form the property stores.
             ->addType((new Type('integer'))
-                ->addValidator('minimum', new MinimumValidatorFactory('is_int'))
-                ->addValidator('maximum', new MaximumValidatorFactory('is_int'))
-                ->addValidator('exclusiveMinimum', new ExclusiveMinimumValidatorFactory('is_int'))
-                ->addValidator('exclusiveMaximum', new ExclusiveMaximumValidatorFactory('is_int'))
-                ->addValidator('multipleOf', new MultipleOfPropertyValidatorFactory('is_int', true))
-                ->addModifier(new IntegralFloatToIntModifier()))
+                ->addValidator('minimum', new MinimumValidatorFactory())
+                ->addValidator('maximum', new MaximumValidatorFactory())
+                ->addValidator('exclusiveMinimum', new ExclusiveMinimumValidatorFactory())
+                ->addValidator('exclusiveMaximum', new ExclusiveMaximumValidatorFactory())
+                ->addValidator('multipleOf', new MultipleOfPropertyValidatorFactory()))
             ->addType((new Type('number'))
-                ->addValidator('minimum', new MinimumValidatorFactory('is_float'))
-                ->addValidator('maximum', new MaximumValidatorFactory('is_float'))
-                ->addValidator('exclusiveMinimum', new ExclusiveMinimumValidatorFactory('is_float'))
-                ->addValidator('exclusiveMaximum', new ExclusiveMaximumValidatorFactory('is_float'))
-                ->addValidator('multipleOf', new MultipleOfPropertyValidatorFactory('is_float', false))
-                ->addModifier(new IntToFloatModifier()))
+                ->addValidator('minimum', new MinimumValidatorFactory())
+                ->addValidator('maximum', new MaximumValidatorFactory())
+                ->addValidator('exclusiveMinimum', new ExclusiveMinimumValidatorFactory())
+                ->addValidator('exclusiveMaximum', new ExclusiveMaximumValidatorFactory())
+                ->addValidator('multipleOf', new MultipleOfPropertyValidatorFactory()))
             ->addType(new Type('boolean'))
             ->addType((new Type('null'))
                 ->addModifier(new NullModifier()))
@@ -98,6 +97,7 @@ class Draft_07 implements DraftInterface
                 ->addValidator('if', new IfValidatorFactory())
                 ->addValidator('filter', new FilterValidatorFactory())
                 ->addModifier(new DefaultValueModifier())
-                ->addModifier(new ConstModifier()));
+                ->addModifier(new ConstModifier())
+                ->addModifier(new NumericCastModifier()));
     }
 }

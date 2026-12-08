@@ -32,8 +32,6 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntegralFloatToIntCastDecorator;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
@@ -42,7 +40,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
-use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
 use PHPModelGenerator\Utils\TypeIntersection;
@@ -793,19 +790,11 @@ class PropertyFactory
         // Transfer any validators from the $ref'd definition that PropertyMerger's constraint
         // reapplication didn't already cover (e.g. enum, const, or filter validators on the
         // referenced definition). TypeCheck validators are skipped (PropertyMerger already added
-        // one with the effective type). Type-specific validators transferred here may duplicate
-        // those PropertyMerger added, but the duplicates are harmless: the ones with wrong
-        // type-check functions (e.g. is_float on a narrowed int property) silently skip at
-        // runtime because the type-guard condition never matches.
-        // Decorators are intentionally NOT transferred: type-conversion decorators on the ref
-        // property (e.g. IntToFloatCastDecorator on a number $ref) target the produced type, not
-        // the narrowed effective type. Transferring them would corrupt the value before the
-        // effective-type TypeCheck can inspect it.
+        // one with the effective type), and so are the validators PropertyMerger already rebuilt
+        // from the definition (see transferProducedValidators()).
+        // Decorators are intentionally NOT transferred: the target property carries its own
+        // decorators, built for its own type (e.g. the numeric cast decides by the effective type).
         $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: true);
-
-        // The transferred enum / const validators compare the numbers of the referenced definition in the type it
-        // held (e.g. the float of a number), which the effective type may have narrowed (to int).
-        NumericLiteral::rebuildLiteralValidators($targetProperty);
     }
 
     /**
@@ -828,10 +817,6 @@ class PropertyFactory
         (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge($targetProperty, $refProperty, true);
 
         $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
-
-        // The transferred enum / const validators compare the numbers of the definition in no type, the siblings may
-        // have typed them (a number holds floats).
-        NumericLiteral::rebuildLiteralValidators($targetProperty);
     }
 
     /**
@@ -1036,9 +1021,13 @@ class PropertyFactory
      * all validators including TypeCheck are transferred (used for truly-untyped ref
      * properties where no separate type resolution step ran).
      *
-     * Decorators are deliberately excluded here: type-conversion decorators on the ref
-     * property (e.g. IntToFloatCastDecorator on a number $ref) target the produced type and
-     * must not be applied after the type has been narrowed to a different effective type.
+     * Decorators are deliberately excluded here: the decorators of the ref property were built
+     * for the produced type, the target property carries its own.
+     *
+     * A validator the target property already holds for the same keyword of the same schema is
+     * skipped: the reapplied type-specific constraints of the definition (see PropertyMerger)
+     * check a number by its value like the ones of the definition, so both would report every
+     * violation.
      *
      * The validators are bound to $targetProperty, like a PropertyProxy binds the validators of
      * the definition to itself. Transferring them as they are was rejected: the property of a
@@ -1057,8 +1046,14 @@ class PropertyFactory
                 continue;
             }
 
+            $validator = $validator->withProperty($targetProperty);
+
+            if ($validator instanceof PropertyValidator && $validator->isDuplicateIn($targetProperty)) {
+                continue;
+            }
+
             $targetProperty->addValidator(
-                $validator->withProperty($targetProperty),
+                $validator,
                 $validatorWrapper->getPriority(),
                 $validatorWrapper->getSourceKey(),
             );
@@ -1423,8 +1418,8 @@ class PropertyFactory
             foreach ($type->getModifiers() as $modifier) {
                 // Only the keyword-keyed validator factories are safe to run untyped. The remaining
                 // modifiers are type-shaping and NOT keyword-gated: TypeCheckModifier would impose a
-                // type constraint, IntToFloatModifier would cast every int, NullModifier would force
-                // null — none may run on a property that accepts any type.
+                // type constraint, NullModifier would force null — none may run on a property that
+                // accepts any type.
                 if (!$modifier instanceof AbstractValidatorFactory) {
                     continue;
                 }
@@ -1599,8 +1594,6 @@ class PropertyFactory
             || isset($json['allOf'])
             || isset($json['if']);
 
-        $holdsIntOrFloat = in_array('integer', $types, true) && in_array('number', $types, true);
-
         foreach ($types as $type) {
             $this->checkType($type, $schema);
 
@@ -1645,7 +1638,6 @@ class PropertyFactory
                 $totalSubCount,
                 $type,
                 $hasSchemaLevelComposition,
-                $holdsIntOrFloat,
                 &$collectedTypes,
                 &$typeHints,
                 &$resolvedSubCount,
@@ -1655,6 +1647,11 @@ class PropertyFactory
 
                     if ($validator instanceof TypeCheckInterface) {
                         array_push($collectedTypes, ...$validator->getTypes());
+                        continue;
+                    }
+
+                    // `integer` and `number` register the same range keywords
+                    if ($validator instanceof PropertyValidator && $validator->isDuplicateIn($property)) {
                         continue;
                     }
 
@@ -1672,21 +1669,6 @@ class PropertyFactory
                     $subProperty->filterDecorators(
                         static fn(PropertyDecoratorInterface $decorator): bool =>
                             !($decorator instanceof ObjectInstantiationDecorator),
-                    );
-                }
-
-                // Next to `integer` and `number` the property holds int | float, every number is kept as provided,
-                // like a `number` retyped to int | float by its compositions. The range keywords of both variants are
-                // guarded by their type, so each applies to its own kind of number.
-                // - Keeping the cast of the number variant was rejected: it stored 1.0 for the input 1 behind an
-                //   int | float type hint.
-                // - Keeping the cast of an integral float to int of the integer variant was rejected: it changed the
-                //   type of a value the number variant accepts as it is.
-                if ($holdsIntOrFloat) {
-                    $subProperty->filterDecorators(
-                        static fn(PropertyDecoratorInterface $decorator): bool =>
-                            !($decorator instanceof IntToFloatCastDecorator
-                                || $decorator instanceof IntegralFloatToIntCastDecorator),
                     );
                 }
 

@@ -34,19 +34,49 @@ class JsonValueCheckTest extends TestCase
         $this->assertSame(!$expected, $this->evaluate(JsonValueCheck::notEqualTo($allowed), $provided));
     }
 
+    /**
+     * The checks compare a number by its value also when it isn't part of a structure, unlike JsonValue: it tells the
+     * enum values 1 and 1.0 apart while the code is generated (e.g. to report them as the same number). A number only
+     * equals a number of the other type which holds exactly its value: beyond 2^53 a float and an int which PHP
+     * compares as equal (`==`) are different numbers, and no int equals a float beyond the int range.
+     */
     public static function equalityCasesDataProvider(): array
     {
-        return JsonValueEqualityCases::cases();
+        return array_replace(
+            JsonValueEqualityCases::cases(),
+            [
+                'integer and float with the same value' => [1, 1.0, true],
+                'float and integer with the same value' => [1.0, 1, true],
+                'integer beyond the float precision and the float of the next integer' => [
+                    9007199254740993,
+                    9007199254740992.0,
+                    false,
+                ],
+                'float and the integer beyond the float precision next to it' => [
+                    9007199254740992.0,
+                    9007199254740993,
+                    false,
+                ],
+                'float beyond the int range and the largest integer' => [9223372036854775808.0, PHP_INT_MAX, false],
+                'largest integer and the float beyond the int range' => [PHP_INT_MAX, 9223372036854775808.0, false],
+            ],
+        );
     }
 
+    /**
+     * Every number is listed in each PHP form which holds exactly its value, so the strict comparison compares it by
+     * its value
+     */
     public function testNotOneOfOfScalarsIsAStrictMembershipCheck(): void
     {
         $this->assertSame(
-            '!in_array($value, [\'a\', 1, true, null], true)',
+            '!in_array($value, [\'a\', 1, 1.0, true, null], true)',
             JsonValueCheck::notOneOf(['a', 1, true, null]),
         );
         $this->assertSame('$value !== \'a\'', JsonValueCheck::notEqualTo('a'));
         $this->assertSame('$value !== null', JsonValueCheck::notEqualTo(null));
+        $this->assertSame('!in_array($value, [1, 1.0], true)', JsonValueCheck::notEqualTo(1));
+        $this->assertSame('$value !== 2.5', JsonValueCheck::notEqualTo(2.5));
     }
 
     public function testStructuresAreComparedByTheJsonValueOfTheProductionLibrary(): void

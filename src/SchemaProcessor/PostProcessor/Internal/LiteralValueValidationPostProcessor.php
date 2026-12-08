@@ -563,17 +563,9 @@ class LiteralValueValidationPostProcessor extends PostProcessor
      */
     private function evaluateSchemaValue(PropertyInterface $property, mixed $value): ValueEvaluation
     {
-        $representations = [$value];
-
-        if (is_int($value)) {
-            $representations[] = (float) $value;
-        } elseif (is_float($value) && NumericLiteral::toInteger($value) !== null) {
-            $representations[] = NumericLiteral::toInteger($value);
-        }
-
         $firstEvaluation = null;
 
-        foreach ($representations as $representation) {
+        foreach (NumericLiteral::withEqualNumbers([$value]) as $representation) {
             $evaluation = $this->evaluator->evaluate($property, $representation);
 
             if (!$evaluation->isViolated()) {

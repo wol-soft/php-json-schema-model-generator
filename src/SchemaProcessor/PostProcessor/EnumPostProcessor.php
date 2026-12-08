@@ -203,6 +203,7 @@ class EnumPostProcessor extends PostProcessor
             // enum-backed class; conceptually it's part of the enum keyword's contract.
             $property->getJsonSchema()->getPointer() . '/enum',
         );
+        $this->convertNumbersToCaseValues($property, $values);
 
         $schema->addUsedClass($fqcn);
         $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
@@ -241,6 +242,64 @@ class EnumPostProcessor extends PostProcessor
             },
             0,
         );
+    }
+
+    /**
+     * JSON Schema compares numbers by their value, while the enum maps a value to its case strictly (the `===` of the
+     * from() of an enum without backing, the typed from() of a backed enum). A property may hold a number in the other
+     * PHP type than the enum value it equals: an `int | float` property stores the input 1.0 as provided, a `number`
+     * casts the input 1 to the float 1.0. Such a number is handed to the enum as the enum value it equals. A number
+     * identical to an enum value is handed over as it is, as an enum may hold both 1 and 1.0.
+     *
+     * Matching the numbers by value in the from() of the enum was rejected: a backed enum can't override from(), and
+     * the from() of an int-backed enum rejects a float. Backing an enum of ints only if the property holds ints only
+     * was rejected as well: the same enum values generated a backed enum for one property and an enum without backing
+     * for another. Converting the number with a decorator of the property was rejected: a setter validates the value
+     * without the decorators of the property.
+     */
+    private function convertNumbersToCaseValues(PropertyInterface $property, array $values): void
+    {
+        $arms = [];
+
+        foreach ($values as $value) {
+            foreach (NumericLiteral::withEqualNumbers([$value]) as $equalNumber) {
+                if (!in_array($equalNumber, $values, true)) {
+                    $arms[] = sprintf(
+                        '$value === %s => %s',
+                        RenderHelper::varExportArray($equalNumber),
+                        RenderHelper::varExportArray($value),
+                    );
+                }
+            }
+        }
+
+        if ($arms === []) {
+            return;
+        }
+
+        $conversion = sprintf(
+            '(static fn(mixed $value): mixed => match (true) { %s, default => $value })($value)',
+            implode(', ', array_unique($arms)),
+        );
+
+        foreach ($property->getValidators() as $wrapped) {
+            $validator = $wrapped->getValidator();
+
+            if (
+                !$validator instanceof FilterValidator
+                || $validator->getFilter()->getToken() !== $this->enumFilterToken
+            ) {
+                continue;
+            }
+
+            // every filter of a property has a priority of its own, so the converting filter keeps its position
+            $property->filterValidators(static fn(Validator $candidate): bool => $candidate !== $wrapped);
+            $property->addValidator(
+                $validator->withInputConversion($conversion),
+                $wrapped->getPriority(),
+                $wrapped->getSourceKey(),
+            );
+        }
     }
 
     /**

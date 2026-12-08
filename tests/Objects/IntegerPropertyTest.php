@@ -115,9 +115,9 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
     }
 
     /**
-     * The integral float is held as int before the keywords validate it: the range of an integer and an integer
-     * variant of a type list. The int type derived from an enum or a const holds the allowed int an integral float
-     * equals. A type list with integer and number holds a number as provided.
+     * The integral float is held as int before the keywords validate it: the range of an integer and a type list
+     * with integer but without number. The int type derived from an enum or a const holds an integral float as the
+     * int as well. A type list with integer and number holds a number as provided.
      */
     public function testIntegralFloatIsValidatedAsInt(): void
     {
@@ -150,19 +150,20 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             ValidationException::class,
             "Invalid type for 'countOrString': requires ['int', 'string'], got 'double'",
         );
+        // The enum is compared after the cast, so the message names the int.
         $this->assertInstantiationFailsWithMessage(
             $className,
             ['choice' => 3.0],
             ValidationException::class,
-            "Value for 'choice' must be one of [1,2,null], got 3.0",
+            "Value for 'choice' must be one of [1,2,null], got 3",
         );
     }
 
     /**
      * A property which holds integers and floats compares an integral float with the allowed values like the integer
-     * it equals: JSON Schema compares numbers by value. A number equal to an allowed value of the other numeric type
-     * is held as the allowed value (see NumericLiteral). Comparing by the type was rejected: the float 1.0 didn't equal
-     * the allowed 1, and an allowed value noted as 1.0 didn't equal the provided 1.
+     * it equals: JSON Schema compares numbers by value. The number is held as provided, also when it equals an allowed
+     * value of the other numeric type. Comparing by the type was rejected: the float 1.0 didn't equal the allowed 1,
+     * and an allowed value noted as 1.0 didn't equal the provided 1.
      */
     public function testIntegralFloatEqualsAnAllowedIntOfAPropertyHoldingIntAndFloat(): void
     {
@@ -173,9 +174,10 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             'countOrNumberConst' => 1.0,
             'countOrNumberChoice' => 1,
         ]);
-        $this->assertSame(1, $object->getNumberChoice());
+        $this->assertSame(1.0, $object->getNumberChoice());
+        // The const narrows the type list to int.
         $this->assertSame(1, $object->getCountOrNumberConst());
-        $this->assertSame(1.0, $object->getCountOrNumberChoice());
+        $this->assertSame(1, $object->getCountOrNumberChoice());
 
         $object = new $className([
             'numberChoice' => 2.5,

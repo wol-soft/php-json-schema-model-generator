@@ -58,7 +58,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         (new BranchTypeConflictChecker($schemaProcessor->getGeneratorConfiguration()))
             ->assertSatisfiable($property, $compositionProperties, $this->key);
         (new CompositionTypeTransfer())->transfer($property, $compositionProperties, $this->key === 'allOf');
-        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($property, $compositionProperties);
+        (new NumberRetyper($schemaProcessor))->retypeForNarrowedType($property);
     }
 
     /**

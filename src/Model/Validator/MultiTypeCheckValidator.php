@@ -30,6 +30,11 @@ class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInte
             $allowImplicitNull = false;
         }
 
+        // The check of `number` accepts every int, so next to it the check of `integer` adds nothing
+        $checkedTypes = in_array('float', $this->types, true)
+            ? array_filter($this->types, static fn(string $type): bool => $type !== 'int')
+            : $this->types;
+
         parent::__construct(
             $property,
             join(
@@ -41,7 +46,7 @@ class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInte
                             $property,
                             $allowedType === 'object' && $treatObjectAsUninstantiatedShape,
                         )->getCheck(),
-                    $this->types,
+                    $checkedTypes,
                 )
             ) . ($allowImplicitNull ? ' && $value !== null' : ''),
             InvalidTypeException::class,

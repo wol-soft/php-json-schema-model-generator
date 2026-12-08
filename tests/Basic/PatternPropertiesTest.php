@@ -12,6 +12,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PatternPropertiesAccessorPostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
@@ -265,6 +266,41 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className(['alpha' => 42]);
         $this->assertSame(42, $object->getAlpha());
+    }
+
+    /**
+     * A pattern property narrowing a declared type list replaces the type check of the property by the check of the
+     * narrowed type. Only removing the type check of the declared list was rejected: the property itself accepted
+     * every type then, so the enum value 5 of alpha, which the string property can never accept, wasn't reported. The
+     * rebuilt check of beta keeps the null both declarations allow.
+     */
+    public function testDeclaredTypeListNarrowedByPatternIsTypeCheckedAsTheNarrowedType(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'DeclaredTypeListNarrowedByPattern.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $recordingLogger->getEntries(),
+                'warning',
+                "Enum value {value} of property '{property}' in file {file} violates {violation} and can never be"
+                    . ' accepted',
+                ['value' => '5', 'property' => 'alpha', 'violation' => "'type' 'string'"],
+            ),
+            'Expected the enum value 5 of the narrowed property to be reported',
+        );
+
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getAlpha'));
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getBeta'));
+
+        $object = new $className(['alpha' => 'a', 'beta' => null]);
+        $this->assertSame('a', $object->getAlpha());
+        $this->assertNull($object->getBeta());
+        $this->assertSame('b', (new $className(['beta' => 'b']))->getBeta());
     }
 
     public function testCompositionPropertyConflictingWithPatternThrowsSchemaException(): void

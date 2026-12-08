@@ -505,14 +505,16 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['property' => ['a', 1]],
             $this->getExpectedExceptionClass($configuration, MinContainsException::class),
-            "Array 'property' must not contain less than 2 items matching the contains constraint, 1 matching items provided",
+            "Array 'property' must not contain less than 2 items matching the contains constraint,"
+                . ' 1 matching items provided',
         );
 
         $this->assertInstantiationFailsWithMessage(
             $className,
             ['property' => [1, 2, 3, 4]],
             $this->getExpectedExceptionClass($configuration, MaxContainsException::class),
-            "Array 'property' must not contain more than 3 items matching the contains constraint, 4 matching items provided",
+            "Array 'property' must not contain more than 3 items matching the contains constraint,"
+                . ' 4 matching items provided',
         );
     }
 
@@ -552,10 +554,9 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
      * modifiers (enum, const, filter, default) to the object variant as well was rejected: the multi-type property
      * applies them itself and took over the validators of the object variant, so every violation was reported twice.
      *
-     * The value normalization of a numeric enum literal (objectOrNumberEnum, see NumericLiteralEqualityTest) is
-     * applied to the value the property holds, here the instance of the nested object built from an array input. The
-     * input is evaluated once: repeating it in every arm of the normalization was rejected, the nested object was built
-     * once per arm, and an invalid one was reported once per arm.
+     * objectOrNumberEnum holds ints and floats, so it stores a number as provided: 1.0 is accepted as the enum value 1
+     * by its value and stays the float (see NumericLiteralEqualityTest). An invalid nested object built from an array
+     * input is reported once.
      */
     public function testEnumAndConstOfAMultiTypePropertyWithAnObjectTypeAreCheckedOnce(): void
     {
@@ -579,7 +580,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
             );
         }
 
-        $this->assertSame(1, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
+        $this->assertSame(1.0, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
 
         try {
             new $className(['objectOrNumberEnum' => ['name' => 5]]);

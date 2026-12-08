@@ -11,10 +11,11 @@ use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
  * of the validated property ($value) with the allowed values like JsonValue (production library) does while the code
  * is generated.
  *
- * Scalars are compared with a strict comparison against the literals as NumericLiteral::comparedLiterals() provides
- * them. As soon as a structure (an array or an object, which both are arrays in the decoded JSON) is allowed the check
- * calls JsonValue: it compares the values recursively and replaces the model an object property holds by the data it
- * was set up with.
+ * Scalars are compared with a strict comparison against the literals, every number listed in each PHP form which holds
+ * exactly its value (see NumericLiteral::withEqualNumbers()), so 1.0 matches the literal 1 like JSON Schema compares
+ * numbers. As soon as a structure (an array or an object, which both are arrays in the decoded JSON) is allowed the
+ * check calls JsonValue: it compares the values recursively and replaces the model an object property holds by the
+ * data it was set up with.
  *
  * Rendering the comparison into the generated code (a closure per check) was rejected: every check with a structure
  * carried a copy of the comparison, and the rules existed twice (generation time and generated code) and had to be
@@ -28,6 +29,8 @@ final class JsonValueCheck
      */
     public static function notOneOf(array $allowedValues): string
     {
+        $allowedValues = NumericLiteral::withEqualNumbers($allowedValues);
+
         if (!self::containsStructure($allowedValues)) {
             return sprintf('!in_array($value, %s, true)', RenderHelper::varExportArray($allowedValues));
         }
@@ -45,7 +48,7 @@ final class JsonValueCheck
      */
     public static function notEqualTo(mixed $expected): string
     {
-        if (!is_array($expected)) {
+        if (count(NumericLiteral::withEqualNumbers([$expected])) === 1 && !is_array($expected)) {
             return '$value !== ' . RenderHelper::varExportArray($expected);
         }
 
