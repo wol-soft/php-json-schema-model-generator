@@ -22,6 +22,13 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
     private string $ownerName;
     private string $ownerMethodName;
 
+    /**
+     * The schema which reserved the name of the method. Null only for a validator which names its method after the
+     * method of another validator, it overrides getMethodNameIn() and getMethod() (see
+     * FilterPreTransformGuardValidator).
+     */
+    private ?Schema $reservingSchema;
+
     public function __construct(
         protected readonly GeneratorConfiguration $generatorConfiguration,
         PropertyInterface $property,
@@ -39,11 +46,14 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         // Two validators of the same kind on the same attribute with identical schema JSON (two
         // compositions on one property, identical anyOf branches, ...) hash to the same name, and
         // a class registers each name once - the second validator would silently reuse the first
-        // one's method body. The class-scoped reservation separates them deterministically.
+        // one's method body. The class-scoped reservation separates them deterministically, the
+        // class rendering the validator separates the names reserved by different schemas (see
+        // getMethodNameIn()).
         // Rejected: mixing spl_object_id() into the hash - it separates them too, but the id shifts
         // whenever an unrelated schema was processed earlier in the run, renaming the extracted
         // methods of classes that did not change.
         $this->extractedMethodName = $schema?->reserveMethodName($methodName) ?? $methodName;
+        $this->reservingSchema = $schema;
         $this->ownerName = $property->getName();
         $this->ownerMethodName = $this->extractedMethodName;
 
@@ -74,17 +84,33 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         return $clone;
     }
 
-    public function getMethod(): MethodInterface
+    /**
+     * The name of the method in the class which renders the validator. The validators of a definition of another file
+     * are rendered into a class of another schema than the schema which reserved the name (see
+     * Schema::claimMethodName()).
+     */
+    public function getMethodNameIn(Schema $schema): string
     {
-        return new class ($this, $this->generatorConfiguration) implements MethodInterface {
+        return $schema->claimMethodName($this->extractedMethodName, $this->reservingSchema);
+    }
+
+    /**
+     * The method of the validator in the class of the schema, named by getMethodNameIn()
+     */
+    public function getMethod(Schema $schema): MethodInterface
+    {
+        return new class ($this, $this->getMethodNameIn($schema), $this->generatorConfiguration) implements
+            MethodInterface
+        {
             public function __construct(
                 private readonly ExtractedMethodValidator $validator,
+                private readonly string $methodName,
                 private readonly GeneratorConfiguration $generatorConfiguration,
             ) {}
 
             public function getCode(): string
             {
-                return $this->validator->renderExtractedMethod($this->generatorConfiguration);
+                return $this->validator->renderExtractedMethod($this->methodName, $this->generatorConfiguration);
             }
         };
     }
@@ -92,7 +118,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
     /**
      * @throws RenderException
      */
-    public function renderExtractedMethod(GeneratorConfiguration $generatorConfiguration): string
+    public function renderExtractedMethod(string $methodName, GeneratorConfiguration $generatorConfiguration): string
     {
         $renderHelper = new RenderHelper($generatorConfiguration);
 
@@ -100,7 +126,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
             return $this->getRenderer()->renderTemplate(
                 DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ExtractedMethod.phptpl',
                 [
-                    'methodName' => $this->getExtractedMethodName(),
+                    'methodName' => $methodName,
                     'setUp' => $this->getValidatorSetUp(),
                     'check' => $this->getCheck(),
                     'errorHandling' => $renderHelper->validationError($this),
@@ -110,7 +136,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         } catch (PHPMicroTemplateException $exception) {
             // @codeCoverageIgnoreStart
             throw new RenderException(
-                "Can't render extracted method {$this->getExtractedMethodName()}",
+                "Can't render extracted method $methodName",
                 0,
                 $exception,
             );

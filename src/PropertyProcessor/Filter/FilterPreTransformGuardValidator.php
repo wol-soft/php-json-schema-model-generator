@@ -28,7 +28,6 @@ final class FilterPreTransformGuardValidator extends ExtractedMethodValidator
         private readonly string $skipCheck,
     ) {
         parent::__construct($generatorConfiguration, $property, '', [], '', []);
-        $this->renameExtractedMethod('filterPreTransformGuard_' . $inner->getExtractedMethodName());
         $this->isResolved = true;
     }
 
@@ -51,14 +50,22 @@ final class FilterPreTransformGuardValidator extends ExtractedMethodValidator
         parent::setScope($schema);
         $this->inner->setScope($schema);
 
-        if (!$schema->hasMethod($this->inner->getExtractedMethodName())) {
-            $schema->addMethod($this->inner->getExtractedMethodName(), $this->inner->getMethod());
+        $innerMethodName = $this->inner->getMethodNameIn($schema);
+
+        if (!$schema->hasMethod($innerMethodName)) {
+            $schema->addMethod($innerMethodName, $this->inner->getMethod($schema));
         }
     }
 
     /**
-     * Returns the wrapped input-space composition validator.
+     * The guard has no name of its own: it is named after the method of the wrapped validator in the class, which is
+     * unique in the class (see Schema::claimMethodName()).
      */
+    public function getMethodNameIn(Schema $schema): string
+    {
+        return 'filterPreTransformGuard_' . $this->inner->getMethodNameIn($schema);
+    }
+
     public function getInnerValidator(): AbstractComposedPropertyValidator
     {
         return $this->inner;
@@ -68,15 +75,22 @@ final class FilterPreTransformGuardValidator extends ExtractedMethodValidator
      * Returns a method that short-circuits when the value is already in the filter's
      * output type-space, and otherwise delegates to the wrapped composition validator.
      */
-    public function getMethod(): MethodInterface
+    public function getMethod(Schema $schema): MethodInterface
     {
-        return new class ($this) implements MethodInterface {
-            public function __construct(private readonly FilterPreTransformGuardValidator $validator)
-            {}
+        return new class (
+            $this,
+            $this->getMethodNameIn($schema),
+            $this->inner->getMethodNameIn($schema),
+        ) implements MethodInterface {
+            public function __construct(
+                private readonly FilterPreTransformGuardValidator $validator,
+                private readonly string $guardMethodName,
+                private readonly string $innerMethodName,
+            ) {}
 
             public function getCode(): string
             {
-                return $this->validator->renderGuardMethod();
+                return $this->validator->renderGuardMethod($this->guardMethodName, $this->innerMethodName);
             }
         };
     }
@@ -84,14 +98,14 @@ final class FilterPreTransformGuardValidator extends ExtractedMethodValidator
     /**
      * @throws RenderException
      */
-    public function renderGuardMethod(): string
+    public function renderGuardMethod(string $guardMethodName, string $innerMethodName): string
     {
         try {
             return $this->getRenderer()->renderTemplate(
                 DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'FilterPreTransformGuard.phptpl',
                 [
-                    'guardMethodName' => $this->getExtractedMethodName(),
-                    'innerMethodName' => $this->inner->getExtractedMethodName(),
+                    'guardMethodName' => $guardMethodName,
+                    'innerMethodName' => $innerMethodName,
                     'skipCheck' => $this->skipCheck,
                     'viewHelper' => new RenderHelper($this->generatorConfiguration),
                 ],
@@ -99,7 +113,7 @@ final class FilterPreTransformGuardValidator extends ExtractedMethodValidator
         } catch (PHPMicroTemplateException $exception) {
             // @codeCoverageIgnoreStart
             throw new RenderException(
-                "Can't render filter pre-transform guard {$this->getExtractedMethodName()}",
+                "Can't render filter pre-transform guard $guardMethodName",
                 0,
                 $exception,
             );

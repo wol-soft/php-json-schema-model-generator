@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "element": {
+      "type": "integer"
+    },
+    "containing": {
+      "type": "array",
+      "contains": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/element"
+        }
+      ]
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "composed": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/element"
+        }
+      ]
+    }
+  }
+}

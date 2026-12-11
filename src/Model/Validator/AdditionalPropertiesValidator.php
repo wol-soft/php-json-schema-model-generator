@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
@@ -99,7 +100,8 @@ class AdditionalPropertiesValidator extends PropertyTemplateValidator implements
             ['&$invalidProperties'],
         );
 
-        $this->templateValues['validationMethod'] = $schema->reserveMethodName(
+        $this->templateValues['validationMethod'] = ReservedMethodName::reserve(
+            $schema,
             RenderHelper::extractedMethodNameCandidate($this->property, static::EXTRACTED_VALIDATION_KIND),
         );
     }

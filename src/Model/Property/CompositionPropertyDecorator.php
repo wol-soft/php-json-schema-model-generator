@@ -534,10 +534,11 @@ class CompositionPropertyDecorator extends PropertyProxy
      * or a composition nested in it carries an unevaluatedItems keyword.
      *
      * Such a branch is validated in an evaluation scope of its own, see ComposedItem.phptpl: it starts without any
-     * evaluated index, and the indices it recorded are only handed to the enclosing array if the branch and the
-     * composition as a whole succeed. Scoping only a branch with an unevaluatedItems keyword of its own was rejected:
-     * a composition nested in a branch hands its indices over when it succeeds, a branch which fails afterwards
-     * (another keyword of the branch rejects the value) would leave them behind for the enclosing array.
+     * evaluated index, and the indices it recorded are only handed to the enclosing array if the branch succeeds, also
+     * if the composition as a whole fails. Scoping only a branch with an unevaluatedItems keyword of its own was
+     * rejected: a composition nested in a branch hands the indices of its succeeding branches over, a branch which
+     * fails afterwards (another keyword of the branch rejects the value) would leave them behind for the enclosing
+     * array.
      */
     public function tracksEvaluatedItems(): bool
     {

@@ -9,6 +9,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\PropertyValidationMethod;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\ExtractedMethodValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
@@ -304,11 +305,13 @@ class RenderHelper
             return self::indent($code, $indentLevel);
         }
 
-        if (!$schema->hasMethod($validator->getExtractedMethodName())) {
-            $schema->addMethod($validator->getExtractedMethodName(), $validator->getMethod());
+        $methodName = $validator->getMethodNameIn($schema);
+
+        if (!$schema->hasMethod($methodName)) {
+            $schema->addMethod($methodName, $validator->getMethod($schema));
         }
 
-        return "\$this->{$validator->getExtractedMethodName()}(\$value, \$modelData);";
+        return "\$this->$methodName(\$value, \$modelData);";
     }
 
     /**
@@ -428,18 +431,21 @@ class RenderHelper
      * Extracting only the elements which are part of a reference cycle was rejected: the cycle is only known once every
      * reference is resolved and the rendering would need a global state tracking the properties being rendered.
      *
-     * @param string $methodName Reserved by the validator of the container (see extractedMethodNameCandidate()), all
-     *                           clones of the validator bound to other properties call the same method.
+     * @param ReservedMethodName $method Reserved by the validator of the container (see
+     *                                   extractedMethodNameCandidate()), all clones of the validator bound to other
+     *                                   properties call the same method.
      */
     public function renderExtractedValidators(
         PropertyInterface $property,
         Schema $schema,
-        string $methodName,
+        ReservedMethodName $method,
         int $indentLevel = 0,
     ): string {
         if (!$property->getOrderedValidators()) {
             return '';
         }
+
+        $methodName = $method->getNameIn($schema);
 
         if (!$schema->hasMethod($methodName)) {
             $schema->addMethod(
@@ -454,7 +460,9 @@ class RenderHelper
     /**
      * The name of a method extracted for the validator of the property: derived from the attribute and the schema of
      * the property only, so it is stable between generation runs. The caller reserves the name in the schema which
-     * receives the method (Schema::reserveMethodName()) as validators of identical properties share the candidate.
+     * creates the validator (Schema::reserveMethodName()) as validators of identical properties share the candidate.
+     * The class which renders the validator claims the name (Schema::claimMethodName()): the validators of identical
+     * definitions of different files share the candidate as well.
      *
      * Mixing the identity of the validator or of the property into the name was rejected: it shifts with unrelated
      * schemas processed earlier in the run and renames the methods of classes which did not change.

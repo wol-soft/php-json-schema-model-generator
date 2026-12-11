@@ -208,8 +208,8 @@ A recursive reference validates a smaller value in each step: the items of an ar
 ``additionalProperties``, ...). A schema which leads back to itself through references and compositions
 (``allOf``, ``anyOf``, ``oneOf``, ``not``, ``if`` / ``then`` / ``else``) alone asks the very same value to satisfy
 the schema again. The validation of such a schema could never finish, as every composition validates all of its
-branches. The generator rejects the schema with a ``SchemaException`` instead of generating a model which exhausts
-the memory:
+branches. If the way back leads through a composition, the generator rejects the schema with a ``SchemaException``
+instead of generating a model which exhausts the memory:
 
 .. code-block:: json
 
@@ -240,6 +240,10 @@ references on the way back to it):
     Composition of property 'example' in file /path/to/schema.json references itself without descending into the value: '#/definitions/node' -> '#/definitions/node'
 
 The same applies if the way back leads through several definitions, files or compositions (``'#/definitions/first' -> '#/definitions/second' -> '#/definitions/first'``). A reference inside of ``items``, ``properties`` or ``contains`` is no cycle. The exception is thrown as it is, also if the composition is reached through a reference to a definition.
+
+.. warning::
+
+    A cycle of references without any composition (a definition ``first`` which is ``{"$ref": "#/definitions/second"}``, and ``second`` which is ``{"$ref": "#/definitions/first"}``) is not detected yet: the generation exhausts the memory.
 
 Base Reference
 --------------

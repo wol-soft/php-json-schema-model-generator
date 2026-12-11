@@ -425,7 +425,8 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             // successfully evaluated, shaped as [propertyName => [index => true]]. A composition
             // branch and an array which is an element of another array evaluate in an evaluation
             // scope of their own (see ComposedItem.phptpl and RenderHelper::renderValidators()), the
-            // indices of a branch reach the entry of the array once its composition succeeded.
+            // indices of a branch which succeeded reach the entry of the array, also if its
+            // composition fails.
             // Transient: every chain run overwrites it; never registered with the rollback registry,
             // never snapshotted across setter calls.
             $schema->addProperty(

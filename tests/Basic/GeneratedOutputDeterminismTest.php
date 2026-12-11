@@ -156,6 +156,53 @@ class GeneratedOutputDeterminismTest extends TestCase
         );
     }
 
+    /**
+     * A class renders methods whose names were reserved by other classes (the validators of a definition of another
+     * file). Each schema reserves its names on its own, so the methods of two schemas may share a name. The class
+     * keeps the name for the first schema which claims it and gives every other schema the next name which is
+     * neither reserved by the class itself nor claimed by another schema.
+     */
+    public function testMethodNamesReservedByOtherSchemasAreClaimedUnderAFreeNameOfTheRenderingClass(): void
+    {
+        $renderingSchema = $this->createSchema();
+        $firstReservingSchema = $this->createSchema();
+        $secondReservingSchema = $this->createSchema();
+
+        $renderingSchema->reserveMethodName('_validateTags_ArrayItem_abc');
+        $renderingSchema->reserveMethodName('_validateTags_ArrayItem_abc');
+
+        // the names reserved by the class itself are kept
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_2',
+            $renderingSchema->claimMethodName('_validateTags_ArrayItem_abc_2', $renderingSchema),
+        );
+
+        // a name reserved by the class itself is never given to another schema
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_3',
+            $renderingSchema->claimMethodName('_validateTags_ArrayItem_abc', $firstReservingSchema),
+        );
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_4',
+            $renderingSchema->claimMethodName('_validateTags_ArrayItem_abc', $secondReservingSchema),
+        );
+        // a schema claiming the same name again gets the same method
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_3',
+            $renderingSchema->claimMethodName('_validateTags_ArrayItem_abc', $firstReservingSchema),
+        );
+
+        // the first schema claiming a free name keeps it
+        $this->assertSame(
+            '_validateTags_ArrayItem_other',
+            $renderingSchema->claimMethodName('_validateTags_ArrayItem_other', $secondReservingSchema),
+        );
+        $this->assertSame(
+            '_validateTags_ArrayItem_other_2',
+            $renderingSchema->claimMethodName('_validateTags_ArrayItem_other', $firstReservingSchema),
+        );
+    }
+
     private function createSchema(): Schema
     {
         return new Schema(

@@ -80,7 +80,7 @@
                     {% if publishesFilteredValues %}
                         $evaluatedComponents[] = $validatorComponentIndex;
                     {% endif %}
-                    {{ viewHelper.indent(renderComposedItemBody(compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                    {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
                 {% else %}
                     // check if the state of the validator is already known.
                     // If none of the properties affected by the validator are changed the validator must not be re-evaluated
@@ -142,7 +142,7 @@
                         {% if publishesFilteredValues %}
                             $evaluatedComponents[] = $validatorComponentIndex;
                         {% endif %}
-                        {{ viewHelper.indent(renderComposedItemBody(compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
+                        {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
                     }
                 {% endif %}
             {% else %}
@@ -152,7 +152,7 @@
                 {% if publishesFilteredValues %}
                     $evaluatedComponents[] = $validatorComponentIndex;
                 {% endif %}
-                {{ viewHelper.indent(renderComposedItemBody(compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
             {% endif %}
 
             {% if compositionValidator.hasItemFilteringBranches() and compositionProperty.filtersArrayItems() %}

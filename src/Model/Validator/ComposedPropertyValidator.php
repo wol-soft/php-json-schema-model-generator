@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -41,22 +42,26 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
                 // each indent the rendered result to their own real depth. Rendered once per composition
                 // property, so it must be a closure invoked from inside the {% foreach %} loop rather than a
                 // value precomputed here.
+                // The template hands over the schema whose class renders the composition (see setScope()): the
+                // branches add the methods of their validators to it. The schema the validator was created for
+                // was rejected: the composition of a definition of another file is created for the schema of that
+                // file, the methods of its branches ended up in a class which never calls them. Reading the scope
+                // of the validator in here was rejected as well: the closure is bound to the validator which
+                // created it, the validator which is rendered may be a clone of it (see withProperty()).
                 'renderComposedItemBody' => function (
+                    Schema $renderingSchema,
                     $compositionProperty,
                     $isMutableBaseValidator,
                     $hasModifiedValuesMethod,
                     $modifiedValuesMethod,
                     $postPropose,
                     $filterSourceMap,
-                ) use (
-                    $schema,
-                    $generatorConfiguration,
-                ): string {
+                ) use ($generatorConfiguration): string {
                     return $this->getRenderer()->renderTemplate(
                         DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ComposedItemBody.phptpl',
                         [
                             'compositionProperty' => $compositionProperty,
-                            'schema' => $schema,
+                            'schema' => $renderingSchema,
                             'generatorConfiguration' => $generatorConfiguration,
                             'viewHelper' => new RenderHelper($generatorConfiguration),
                             'isMutableBaseValidator' => $isMutableBaseValidator,

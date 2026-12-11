@@ -26,7 +26,7 @@ use PHPModelGenerator\Model\Validator\UnevaluatedPropertiesValidator;
  * of the enclosing property or a name shared with its siblings. Each validation of such an element has to start without
  * any evaluated index and must hand the indices of the enclosing arrays back untouched (see
  * RenderHelper::renderValidators()). The same holds for a branch of a composition, whose indices only count if the
- * composition succeeds (see CompositionPropertyDecorator::tracksEvaluatedItems()).
+ * branch succeeds (see CompositionPropertyDecorator::tracksEvaluatedItems()).
  */
 final class EvaluatedItemsScope
 {

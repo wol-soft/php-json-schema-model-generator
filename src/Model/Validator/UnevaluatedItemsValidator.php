@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Exception\Arrays\InvalidUnevaluatedItemsException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
@@ -64,7 +65,8 @@ class UnevaluatedItemsValidator extends AbstractUnevaluatedItemsValidator
             [
                 'schema' => $schema,
                 'validationProperty' => $this->validationProperty,
-                'validationMethod' => $schema->reserveMethodName(
+                'validationMethod' => ReservedMethodName::reserve(
+                    $schema,
                     RenderHelper::extractedMethodNameCandidate($property, 'UnevaluatedItem'),
                 ),
                 'generatorConfiguration' => $schemaProcessor->getGeneratorConfiguration(),

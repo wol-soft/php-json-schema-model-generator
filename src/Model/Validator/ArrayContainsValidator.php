@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Exception\Arrays\ContainsException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -44,7 +45,8 @@ class ArrayContainsValidator extends PropertyTemplateValidator
                 'trackBranchMatches' => false,
                 'trackEvaluatedItems' => false,
                 'trackEvaluatedItemsPropertyLiteral' => '',
-                'validationMethod' => $schema->reserveMethodName(
+                'validationMethod' => ReservedMethodName::reserve(
+                    $schema,
                     RenderHelper::extractedMethodNameCandidate($property, 'ContainedItem'),
                 ),
                 'capturedVariables' => '',

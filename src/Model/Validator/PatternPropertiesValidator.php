@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
@@ -59,7 +60,8 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
             [$this->pattern, '&$invalidProperties'],
         );
 
-        $this->templateValues['validationMethod'] = $schema->reserveMethodName(
+        $this->templateValues['validationMethod'] = ReservedMethodName::reserve(
+            $schema,
             RenderHelper::extractedMethodNameCandidate($this->property, 'PatternProperty'),
         );
     }
