@@ -13,26 +13,24 @@ use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 
 /**
  * A `number` property merged with an `integer` declaration of the same property (an allOf branch of the object, the
- * sibling of a `$ref`) is narrowed to an int property. It is retyped like a number narrowed by its own composition
- * (NumberRetyper): the int-to-float cast is removed, the type check and the range keywords of the number are rebuilt
- * for the int, and an integer default stays the int the schema declares.
+ * sibling of a `$ref`, a matching pattern property) is narrowed to an int property. It gets the type check of the int,
+ * casts an integral float to the int, and an integer default stays the int the schema declares (NumberRetyper). The
+ * range keywords and the enum / const of the number judge a number by its value, so they apply to the int as they
+ * are.
  */
 #[ApplicableDrafts]
 class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
-     * ranged: the minimum and multipleOf of the number keep applying to the int. Only removing the cast (and the type
-     * check) was rejected: the number keywords are guarded by is_float, so they silently stopped applying and 3 and 7
-     * were accepted.
+     * ranged: the minimum and multipleOf of the number keep applying to the int, so 3 and 7 are rejected.
      *
      * defaulted: the default 6, cast to the float 6.0 for the number, is the int 6 of the int property. Keeping the
      * float made the getter of the int property throw a TypeError whenever the property was absent.
      *
      * integerWithNumberBranch: an integer merged with a number keeps its int and gets the multipleOf of the number.
      *
-     * enumerated / constant: the enum and const built for the float the number held are built again for the int, so
-     * they compare the int 1 (5) with the int literal. floatDefaulted: the integral float default 5.0 of the number is
-     * the int 5 of the int property.
+     * enumerated / constant: the enum and const compare the int 1 (5) with the literal by its value.
+     * floatDefaulted: the integral float default 5.0 of the number is the int 5 of the int property.
      */
     public function testNumberNarrowedToIntByAnAllOfBranchIsRetyped(): void
     {
@@ -99,9 +97,7 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
      * Comparing the rendered defaults was rejected: '5' and '5.0' failed the generation with "Conflicting default
      * values" although both declarations state the same value.
      *
-     * enumerated / constant: the enum and const of the definition were built for the float the number held. They are
-     * built again for the int, so they compare the int 1 with the int literal. Keeping them built for the float was
-     * rejected: they compared the int with the float (1.0, 5.0) and rejected every value.
+     * enumerated / constant: the enum and const of the definition compare the int 1 with the literal by its value.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     public function testNumberNarrowedToIntByAReferenceSiblingIsRetyped(): void
@@ -158,9 +154,9 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * A pattern property matching a declared property applies to it like an allOf branch, so its `integer` narrows the
-     * number like the merges above. Only removing the cast was rejected (it was all a pattern property did): the range
-     * keywords guarded by is_float stopped applying (3 was accepted), and the enum literals the number cast to float
-     * no longer matched the int (1 was rejected as not one of [1, 2.5]).
+     * number like the merges above. The property gets the type check of the int: a pattern property has no schema of
+     * the property to rebuild the type-specific keywords from, so leaving the type check to that rebuild was rejected,
+     * the property accepted every value itself.
      *
      * The enum value 2.5 can never be accepted by the int property. It is reported as the values are validated once the
      * pattern property narrowed the type: validating them before was rejected, against the number 2.5 looked valid.
@@ -200,6 +196,64 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
             ['ranged' => 7],
             ValidationException::class,
             "Value for 'ranged' must be a multiple of 2",
+        );
+        $this->assertSame(8, (new $className(['ranged' => 8.0]))->getRanged());
+        // the pattern property validates the object before the property validates itself
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['ranged' => 7.5],
+            ValidationException::class,
+            <<<'ERROR'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'ranged' matching pattern '^(ranged|enumerated|defaulted)$'
+                * Invalid type for 'pattern property': requires 'int', got 'double'
+            ERROR,
+        );
+    }
+
+    /**
+     * A nullable number narrowed by a nullable integer stays nullable. The merge replaces the type check of the number
+     * by the check of the narrowed type, which has to accept null explicitly where no implicit null lets it pass (a
+     * required property): an int-only check rejected the null both declarations allow.
+     */
+    public function testRequiredNullableNumberNarrowedToIntAcceptsNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'RequiredNullableNumberNarrowedToInt.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getNarrowedByPattern'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getNarrowedByAllOf'));
+
+        $object = new $className(['narrowedByPattern' => null, 'narrowedByAllOf' => null]);
+        $this->assertNull($object->getNarrowedByPattern());
+        $this->assertNull($object->getNarrowedByAllOf());
+
+        $object = new $className(['narrowedByPattern' => 8.0, 'narrowedByAllOf' => 8.0]);
+        $this->assertSame(8, $object->getNarrowedByPattern());
+        $this->assertSame(8, $object->getNarrowedByAllOf());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['narrowedByPattern' => 7.5, 'narrowedByAllOf' => 8],
+            ValidationException::class,
+            <<<'ERROR'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'narrowedByPattern' matching pattern '^narrowedByPattern$'
+                * Invalid type for 'pattern property': requires ['int', 'null'], got 'double'
+            ERROR,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['narrowedByPattern' => 8, 'narrowedByAllOf' => 7.5],
+            ValidationException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid type for 'narrowedByAllOf': requires ['int', 'null'], got 'double'
+            ERROR,
         );
     }
 }

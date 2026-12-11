@@ -79,10 +79,121 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
         return [
             'bool' => [true],
             'float' => [0.92],
+            // an integral float which doesn't fit into an int
+            'float beyond the int range' => [1.0E19],
+            'infinity' => [INF],
+            'not a number' => [NAN],
             'array' => [[]],
             'object' => [new stdClass()],
             'string' => ['1']
         ];
+    }
+
+    /**
+     * An integral float is an integer (Draft 6 on, an integer is a number with a zero fractional part): it is accepted
+     * and held as int. Rejecting it was rejected: data decoded from JSON which notes the number as `1.0` failed the
+     * type check of every integer property.
+     */
+    public function testIntegralFloatIsAcceptedAsInt(): void
+    {
+        $className = $this->generateClassFromFile('IntegerProperty.json');
+
+        // Pairs, not a map: a float array key is truncated to an int key, 0.0 and -0.0 would collapse
+        $integralFloats = [
+            [1.0, 1],
+            [0.0, 0],
+            [-0.0, 0],
+            [-3.0, -3],
+            // the largest integer a float holds exactly
+            [9007199254740992.0, 9007199254740992],
+        ];
+
+        foreach ($integralFloats as [$input, $expected]) {
+            $this->assertSame($expected, (new $className(['property' => $input]))->getProperty());
+        }
+    }
+
+    /**
+     * The integral float is held as int before the keywords validate it: the range of an integer and a type list
+     * with integer but without number. The int type derived from an enum or a const holds an integral float as the
+     * int as well. A type list with integer and number holds a number as provided.
+     *
+     * A property which holds integers and floats compares an integral float with the allowed values like the integer
+     * it equals: JSON Schema compares numbers by value. The number is held as provided, also when it equals an allowed
+     * value of the other numeric type. Comparing by the type was rejected: the float 1.0 didn't equal the allowed 1,
+     * and an allowed value noted as 1.0 didn't equal the provided 1.
+     */
+    public function testIntegralFloatIsValidatedAsInt(): void
+    {
+        $className = $this->generateClassFromFile('IntegralFloats.json');
+
+        $object = new $className([
+            'count' => 3.0,
+            'countOrString' => 2.0,
+            'countOrNumber' => 2.0,
+            'fixed' => 1.0,
+            'choice' => 2.0,
+            'mixedChoice' => 1.0,
+        ]);
+        $this->assertSame(3, $object->getCount());
+        $this->assertSame(2, $object->getCountOrString());
+        $this->assertSame(2.0, $object->getCountOrNumber());
+        $this->assertSame(1, $object->getFixed());
+        $this->assertSame(2, $object->getChoice());
+        $this->assertSame(1, $object->getMixedChoice());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['count' => 1.0],
+            ValidationException::class,
+            "Value for 'count' must not be smaller than 2",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['countOrString' => 2.5],
+            ValidationException::class,
+            "Invalid type for 'countOrString': requires ['int', 'string'], got 'double'",
+        );
+        // The enum is compared after the cast, so the message names the int.
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['choice' => 3.0],
+            ValidationException::class,
+            "Value for 'choice' must be one of [1,2,null], got 3",
+        );
+
+        // A property holding integers and floats
+        $object = new $className([
+            'numberChoice' => 1.0,
+            'countOrNumberConst' => 1.0,
+            'countOrNumberChoice' => 1,
+        ]);
+        $this->assertSame(1.0, $object->getNumberChoice());
+        // The const narrows the type list to int.
+        $this->assertSame(1, $object->getCountOrNumberConst());
+        $this->assertSame(1, $object->getCountOrNumberChoice());
+
+        $object = new $className([
+            'numberChoice' => 2.5,
+            'countOrNumberConst' => 1,
+            'countOrNumberChoice' => 1.0,
+        ]);
+        $this->assertSame(2.5, $object->getNumberChoice());
+        $this->assertSame(1, $object->getCountOrNumberConst());
+        $this->assertSame(1.0, $object->getCountOrNumberChoice());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['numberChoice' => 2.0],
+            ValidationException::class,
+            "Value for 'numberChoice' must be one of [1,2.5,null], got 2.0",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['countOrNumberConst' => 1.5],
+            ValidationException::class,
+            "Value for 'countOrNumberConst' must be 1, got 1.5",
+        );
     }
 
     #[Override]

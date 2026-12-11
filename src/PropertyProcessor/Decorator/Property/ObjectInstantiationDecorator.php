@@ -18,6 +18,25 @@ class ObjectInstantiationDecorator implements PropertyDecoratorInterface
     }
 
     /**
+     * Whether the property holds the model of a nested class instead of the provided data: the property itself
+     * instantiates the model, or a variant whose decorators the property took over does (the object variant of a
+     * multi-type property holds the model without owning the nested schema).
+     */
+    public static function isAppliedTo(PropertyInterface $property): bool
+    {
+        foreach ($property->getDecorators() as $decorator) {
+            if (
+                $decorator instanceof self
+                || ($decorator instanceof PropertyTransferDecorator && self::isAppliedTo($decorator->getProperty()))
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @inheritdoc
      */
     public function decorate(string $input, PropertyInterface $property, bool $nestedProperty): string

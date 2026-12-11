@@ -15,8 +15,8 @@ private function _executeDependencyValidators(array $modelData, array $skippedPr
         integer literal never matches the string names in $skippedProperties under the strict in_array check.
     #}
     {% foreach dependencyValidators as propertyName, validators %}
-        if (!in_array({{ var_export(strval(propertyName), true) }}, $skippedProperties, true)) {
-            $value = $modelData[{{ var_export(strval(propertyName), true) }}] ?? null;
+        if (!in_array({{ viewHelper.exportScalar(strval(propertyName)) }}, $skippedProperties, true)) {
+            $value = $modelData[{{ viewHelper.exportScalar(strval(propertyName)) }}] ?? null;
 
             {% foreach validators as validator %}
                 {{ viewHelper.renderValidator(validator, schema, 2) }}

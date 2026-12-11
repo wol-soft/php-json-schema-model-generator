@@ -103,6 +103,12 @@ class Schema
     /** @var array<string, int> Number of times each candidate method name has been reserved */
     private array $reservedMethodNames = [];
 
+    /** @var array<string, true> The method names reserved by this schema or claimed by another schema */
+    private array $occupiedMethodNames = [];
+
+    /** @var array<string, array{Schema, string}[]> The names other schemas claimed, per name they reserved */
+    private array $methodNameClaims = [];
+
     private PropertyMerger $propertyMerger;
 
     public function __construct(
@@ -184,6 +190,11 @@ class Schema
     public function getProperties(): array
     {
         $hasSchemaDependencyValidator = static function (PropertyInterface $property): bool {
+            // A reference to a definition which is still being created has no validators yet.
+            if ($property instanceof PropertyProxy && !$property->isResolved()) {
+                return false;
+            }
+
             foreach ($property->getValidators() as $validator) {
                 if ($validator->getValidator() instanceof SchemaDependencyValidator) {
                     return true;
@@ -672,7 +683,7 @@ class Schema
     }
 
     /**
-     * Get the keys of all composition base validators
+     * @return int[]
      */
     public function getCompositionValidatorKeys(): array
     {
@@ -776,9 +787,58 @@ class Schema
     {
         $this->reservedMethodNames[$candidate] = ($this->reservedMethodNames[$candidate] ?? 0) + 1;
 
-        return $this->reservedMethodNames[$candidate] === 1
+        $methodName = $this->reservedMethodNames[$candidate] === 1
             ? $candidate
             : $candidate . '_' . $this->reservedMethodNames[$candidate];
+
+        $this->occupiedMethodNames[$methodName] = true;
+
+        return $methodName;
+    }
+
+    /**
+     * The name under which this class holds a method whose name $reservingSchema reserved (see reserveMethodName()).
+     * A class renders the methods of validators which other schemas created as well: the validators of a definition
+     * of another file. Each schema reserves its names on its own, so two files holding a definition with the same JSON
+     * reserve the same name, and a class rendering both called the method of the first one for both. The class gives
+     * the method of another schema the first name derived from $candidate (the name $reservingSchema reserved the
+     * method for, see reserveMethodName()) which is neither reserved by the class itself nor claimed by another
+     * method: $candidate, then $candidate with the suffix _2, _3, ... A method claimed again gets the same name: the
+     * validators which are bound to equally named properties share their method (see
+     * ExtractedMethodValidator::withProperty()). All names of the class are reserved before the first one is claimed,
+     * the schemas are rendered once all of them are processed.
+     *
+     * Rejected alternatives: mixing the file and the JSON pointer of the definition into the reserved name, as the
+     * file is an absolute path and the generated code would differ between two checkouts. Mixing the name of the class
+     * of the reserving schema into the reserved name, as every file without a class of its own holds its definitions
+     * in a placeholder class named ExternalSchema. Reserving the names for the whole generation run, as the names of
+     * a class would shift with unrelated schemas processed earlier in the run. Claiming the name the method was
+     * reserved under instead of the candidate, for the same reason: a file holding two definitions with the same JSON
+     * reserves the names of both in the order the schemas of the run refer to them, the method of the definition a
+     * class refers to was renamed when an unrelated schema referring to the other one was processed first.
+     */
+    public function claimMethodName(string $methodName, string $candidate, Schema $reservingSchema): string
+    {
+        if ($reservingSchema === $this) {
+            return $methodName;
+        }
+
+        foreach ($this->methodNameClaims[$methodName] ?? [] as [$claimingSchema, $claimedMethodName]) {
+            if ($claimingSchema === $reservingSchema) {
+                return $claimedMethodName;
+            }
+        }
+
+        $claimedMethodName = $candidate;
+
+        for ($suffix = 2; isset($this->occupiedMethodNames[$claimedMethodName]); $suffix++) {
+            $claimedMethodName = $candidate . '_' . $suffix;
+        }
+
+        $this->occupiedMethodNames[$claimedMethodName] = true;
+        $this->methodNameClaims[$methodName][] = [$reservingSchema, $claimedMethodName];
+
+        return $claimedMethodName;
     }
 
     public function hasMethod(string $methodKey): bool

@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use PHPModelGenerator\Exception\Arrays\ContainsException;
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\MaxContainsException;
+use PHPModelGenerator\Exception\Arrays\MinContainsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
@@ -15,6 +18,7 @@ use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
@@ -339,6 +343,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
      * not-yet-instantiated JSON-object-shaped array, so only the property-level composition
      * validator instantiates.
      */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     public function testMultiTypePropertyWithCompositionArrayBranchGeneratesAndValidatesArrayInput(): void
     {
         $className = $this->generateClassFromFile('MultiTypePropertyWithOneOfArrayBranch.json');
@@ -350,6 +355,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Hans', $objectObject->getProperty()->getName());
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('invalidCompositionArrayBranchDataProvider')]
     public function testInvalidMultiTypePropertyCompositionArrayBranchThrowsAnException(
         mixed $propertyValue,
@@ -386,6 +392,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     public function testInvalidMultiTypePropertyCompositionObjectBranchThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
@@ -443,6 +450,75 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A multi-type property with contains keeps the type check and the contains check. The property of the nested
+     * schema of contains is resolved with the validator: a multi-type property is only completed once all of its
+     * validators are resolved.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMultiTypePropertyWithContainsValidatesTypeAndContainedItems(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('MultiTypePropertyWithContains.json', $configuration);
+
+        foreach (['abc', [1], ['a', 2]] as $propertyValue) {
+            $object = new $className(['property' => $propertyValue]);
+            $this->assertSame($propertyValue, $object->getProperty());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 5],
+            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+            "Invalid type for 'property': requires ['string', 'array'], got 'integer'",
+        );
+
+        foreach ([[], ['a']] as $propertyValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['property' => $propertyValue],
+                $this->getExpectedExceptionClass($configuration, ContainsException::class),
+                "No item in array 'property' matches the 'contains' constraint",
+            );
+        }
+    }
+
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMultiTypePropertyWithMinAndMaxContainsValidatesTypeAndMatchCount(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('MultiTypePropertyWithMinMaxContains.json', $configuration);
+
+        foreach (['abc', [1, 2], ['a', 1, 'b', 2, 3]] as $propertyValue) {
+            $object = new $className(['property' => $propertyValue]);
+            $this->assertSame($propertyValue, $object->getProperty());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 5],
+            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+            "Invalid type for 'property': requires ['string', 'array'], got 'integer'",
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => ['a', 1]],
+            $this->getExpectedExceptionClass($configuration, MinContainsException::class),
+            "Array 'property' must not contain less than 2 items matching the contains constraint,"
+                . ' 1 matching items provided',
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => [1, 2, 3, 4]],
+            $this->getExpectedExceptionClass($configuration, MaxContainsException::class),
+            "Array 'property' must not contain more than 3 items matching the contains constraint,"
+                . ' 4 matching items provided',
+        );
+    }
+
+    /**
      * A property declaring both `integer` and `number` accepts an int and a float and stores each as provided, like a
      * `number` typed int | float by an integer and a number anyOf branch. Casting an int to float (as a plain
      * `number` does) was rejected: the getter is typed int | float, and the same input was stored as 1.0 here but as 1
@@ -478,10 +554,9 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
      * modifiers (enum, const, filter, default) to the object variant as well was rejected: the multi-type property
      * applies them itself and took over the validators of the object variant, so every violation was reported twice.
      *
-     * The value normalization of a numeric enum literal (objectOrNumberEnum, see NumericLiteralEqualityTest) is
-     * applied to the value the property holds, here the instance of the nested object built from an array input. The
-     * input is evaluated once: repeating it in every arm of the normalization was rejected, the nested object was built
-     * once per arm, and an invalid one was reported once per arm.
+     * objectOrNumberEnum holds ints and floats, so it stores a number as provided: 1.0 is accepted as the enum value 1
+     * by its value and stays the float (see NumericLiteralEqualityTest). An invalid nested object built from an array
+     * input is reported once.
      */
     public function testEnumAndConstOfAMultiTypePropertyWithAnObjectTypeAreCheckedOnce(): void
     {
@@ -505,7 +580,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
             );
         }
 
-        $this->assertSame(1, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
+        $this->assertSame(1.0, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
 
         try {
             new $className(['objectOrNumberEnum' => ['name' => 5]]);

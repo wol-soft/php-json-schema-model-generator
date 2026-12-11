@@ -78,7 +78,7 @@ class PropertyAttributeSynthesizer
 
                 foreach ($branch->getNestedSchema()->getProperties() as $branchProperty) {
                     if ($branchProperty->getName() === $propertyName) {
-                        $branchPointers[] = $branchProperty->getJsonSchema()->getPointer();
+                        array_push($branchPointers, ...$this->getBranchPointers($branch, $branchProperty));
                         break;
                     }
                 }
@@ -107,15 +107,11 @@ class PropertyAttributeSynthesizer
                 ? $this->findPropertyJsonInBranch($elseBranch, $propertyName)
                 : null;
 
-            $isRootRegistered = $schema->isRootRegistered($propertyName);
-            $rootPointer      = $isRootRegistered ? $outerProperty->getJsonSchema()->getPointer() : null;
-            $rootLevelJson    = $isRootRegistered ? $outerProperty->getJsonSchema()->getJson() : null;
+            $rootLevelJson = $schema->isRootRegistered($propertyName)
+                ? $outerProperty->getJsonSchema()->getJson()
+                : null;
 
-            $this->synthesiseJsonPointerAttributes(
-                $outerProperty,
-                $rootPointer,
-                $branchPointers,
-            );
+            $this->synthesiseJsonPointerAttributes($outerProperty, $branchPointers);
 
             $this->synthesiseJsonSchemaAttribute(
                 $outerProperty,
@@ -129,26 +125,85 @@ class PropertyAttributeSynthesizer
         }
     }
 
-    private function synthesiseJsonPointerAttributes(
-        PropertyInterface $property,
-        ?string $rootPointer,
-        array $branchPointers,
-    ): void {
+    /**
+     * The pointers the property holds already lead to the schema declaring the property itself and to the
+     * compositions synthesised before, they are kept ahead of the pointers of the branches of this composition. The
+     * property may hold the pointer of one of the branches already: it was transferred from that branch.
+     *
+     * Building the pointers from the declaration of the schema and the branches of this composition alone was
+     * rejected: a property declared by two compositions lost the pointers of the composition synthesised first.
+     *
+     * @param string[] $branchPointers
+     */
+    private function synthesiseJsonPointerAttributes(PropertyInterface $property, array $branchPointers): void
+    {
         if (($this->generatorConfiguration->getEnabledAttributes() & PhpAttribute::JSON_POINTER) === 0) {
             return;
         }
+
+        $pointers = array_unique([
+            ...array_diff($this->getDeclaringPointers($property), $branchPointers),
+            ...$branchPointers,
+        ]);
 
         $property->filterAttributes(
             static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() !== JsonPointer::class,
         );
 
-        if ($rootPointer !== null) {
-            $property->addAttribute(new PhpAttribute(JsonPointer::class, [$rootPointer]));
-        }
-
-        foreach ($branchPointers as $pointer) {
+        foreach ($pointers as $pointer) {
             $property->addAttribute(new PhpAttribute(JsonPointer::class, [$pointer]));
         }
+    }
+
+    /**
+     * The pointers of the locations declaring the property, as its JsonPointer attributes hold them. The pointer of
+     * the JSON schema of the property was rejected: the JSON schema of a property referencing a definition is the one
+     * of the definition, while the property is declared where the reference is (RefResolver points the JsonPointer
+     * attribute of the property to the reference).
+     *
+     * @return string[]
+     */
+    private function getDeclaringPointers(PropertyInterface $property): array
+    {
+        $pointers = [];
+
+        foreach ($property->getAttributes() as $attribute) {
+            if ($attribute->getFqcn() === JsonPointer::class) {
+                $pointers[] = $attribute->getArguments()[0];
+            }
+        }
+
+        return $pointers;
+    }
+
+    /**
+     * The pointers of a property declared by a branch, located in the branch. Identical schemas share one class
+     * (SchemaProcessor redirects a schema to the class of an identical one), so the nested schema of a branch may be
+     * the one built for an identical schema elsewhere (another branch, a definition), and the pointers its properties
+     * hold lead there. A pointer into that schema is moved to the branch, keeping its path inside the schema. Taking
+     * the pointers as the properties hold them was rejected: the second of two identical branches got the pointers of
+     * the first one, which collapsed into one. A branch which references a definition declares its properties in the
+     * definition, its pointers stay.
+     *
+     * @return string[]
+     */
+    private function getBranchPointers(CompositionPropertyDecorator $branch, PropertyInterface $branchProperty): array
+    {
+        $pointers = $this->getDeclaringPointers($branchProperty);
+        $branchSchema = $branch->getBranchSchema();
+        $branchPointer = $branchSchema->getPointer();
+        $sharedSchemaPointer = $branch->getNestedSchema()->getJsonSchema()->getPointer();
+
+        if (isset($branchSchema->getJson()['$ref']) || $sharedSchemaPointer === $branchPointer) {
+            return $pointers;
+        }
+
+        return array_map(
+            static fn(string $pointer): string => str_starts_with("$pointer/", "$sharedSchemaPointer/")
+                ? $branchPointer . substr($pointer, strlen($sharedSchemaPointer))
+                : $pointer,
+            $pointers,
+        );
     }
 
     private function findPropertyJsonInBranch(

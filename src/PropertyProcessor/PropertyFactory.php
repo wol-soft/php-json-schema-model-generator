@@ -32,7 +32,6 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
-use PHPModelGenerator\PropertyProcessor\Decorator\Property\IntToFloatCastDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
@@ -41,7 +40,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
-use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
 use PHPModelGenerator\Utils\TypeIntersection;
@@ -49,6 +47,13 @@ use PHPModelGenerator\Utils\TypeNameFormatter;
 
 class PropertyFactory
 {
+    /**
+     * The keywords of a schema which target the property that holds the value of the schema, not the class which is
+     * generated for an object schema. The class of a nested object is shared by every schema with the same structure,
+     * so these keywords must not become part of it.
+     */
+    public const array OUTER_PROPERTY_KEYWORDS = ['filter', 'enum', 'default', 'const'];
+
     /**
      * Create a property, applying all applicable Draft modifiers.
      *
@@ -319,20 +324,7 @@ class PropertyFactory
             return null;
         }
 
-        // Nothing is implied where an enclosing schema asserts the object, see JsonSchema::isObjectAssertedByContext():
-        // the schema is represented the same way, but there is no non-object value which could pass unnoticed.
-        if (!$propertySchema->isObjectAssertedByContext()) {
-            $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
-                "Property '{property}' at '{pointer}' in file {file} carries object-constraining keywords"
-                    . " (eg. 'properties', 'required') without a 'type' declaration and does not constrain"
-                    . ' non-object values',
-                [
-                    'property' => $propertyName,
-                    'pointer' => $propertySchema->getPointer(),
-                    'file' => $propertySchema->getFile(),
-                ],
-            );
-        }
+        $this->warnAboutObjectKeywordsWithoutType($schemaProcessor, $propertyName, $propertySchema);
 
         $objectJson = $json;
         $objectJson['type'] = 'object';
@@ -345,6 +337,33 @@ class PropertyFactory
             $required,
             $isArrayItem,
             guarded: true,
+        );
+    }
+
+    /**
+     * Object keywords without a type describe the object values of the property and let every other value pass, which
+     * may not be what the author meant. Nothing is implied where an enclosing schema asserts the object, see
+     * JsonSchema::isObjectAssertedByContext(): the schema is represented the same way, but there is no non-object value
+     * which could pass unnoticed.
+     */
+    private function warnAboutObjectKeywordsWithoutType(
+        SchemaProcessor $schemaProcessor,
+        string $propertyName,
+        JsonSchema $propertySchema,
+    ): void {
+        if ($propertySchema->isObjectAssertedByContext()) {
+            return;
+        }
+
+        $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
+            "Property '{property}' at '{pointer}' in file {file} carries object-constraining keywords"
+                . " (eg. 'properties', 'required') without a 'type' declaration and does not constrain"
+                . ' non-object values',
+            [
+                'property' => $propertyName,
+                'pointer' => $propertySchema->getPointer(),
+                'file' => $propertySchema->getFile(),
+            ],
         );
     }
 
@@ -482,6 +501,12 @@ class PropertyFactory
      * 3. Scalar/array merge (ref→non-object): a fresh property is built from the sibling
      *    schema and the ref's type and validators are merged into it non-mutably.
      *
+     * A ref to a definition without a type takes neither path 1 nor a type intersection: the
+     * siblings apply like the keywords of a property without the reference, the pre-created
+     * merged Schema holds structural siblings (see applyObjectSiblingsNextToAnUntypedReference()
+     * and applySiblingKeywordsNextToAnUntypedReference()). Structural siblings next to a ref to a
+     * definition of another type are rejected.
+     *
      * @param array<string, PropertyProducerInterface> $producers
      *
      * @throws SchemaException
@@ -543,6 +568,7 @@ class PropertyFactory
             $targetProperty,
             $refProperty,
             $siblingSchema,
+            $propertySchema,
             $schemaProcessor,
             $schema,
             $propertyName,
@@ -603,6 +629,21 @@ class PropertyFactory
                 return;
             }
 
+            if ($mergedSchema !== null && $refProperty->getType(true) === null) {
+                $this->applyObjectSiblingsNextToAnUntypedReference(
+                    $targetProperty,
+                    $refProperty,
+                    $siblingSchema,
+                    $mergedSchema,
+                    $propertySchema->getJson()['$ref'] ?? null,
+                    $schemaProcessor,
+                    $schema,
+                    $propertyName,
+                );
+
+                return;
+            }
+
             if ($mergedSchema !== null) {
                 // Structural object siblings were detected but the $ref resolved to a
                 // non-object type — these are contradictory constraints.
@@ -620,6 +661,7 @@ class PropertyFactory
                 $targetProperty,
                 $refProperty,
                 $siblingSchema,
+                $propertySchema->getJson()['$ref'] ?? null,
                 $schemaProcessor,
                 $schema,
                 $propertyName,
@@ -652,12 +694,19 @@ class PropertyFactory
      * 5. Transfer non-TypeCheck validators from the ref property that PropertyMerger didn't
      *    already cover (e.g. enum, const, or filter validators on the referenced definition).
      *
+     * A definition without a type has nothing to intersect with: see
+     * applySiblingKeywordsNextToAnUntypedReference().
+     *
+     * The type-specific sibling modifiers see the `$ref` next to the siblings (see
+     * withReference()), the `$ref` itself is never produced again here.
+     *
      * @throws SchemaException
      */
     private function applyScalarSiblingMerge(
         PropertyInterface $targetProperty,
         PropertyInterface $refProperty,
         JsonSchema $siblingSchema,
+        ?string $reference,
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         string $propertyName,
@@ -665,14 +714,16 @@ class PropertyFactory
         $producedType = $refProperty->getType(true);
 
         if ($producedType === null) {
-            $this->applyScalarSiblingMergeOfUntypedReference(
+            $this->applySiblingKeywordsNextToAnUntypedReference(
                 $targetProperty,
-                $refProperty,
                 $siblingSchema,
+                $reference,
                 $schemaProcessor,
                 $schema,
                 $propertyName,
             );
+
+            $this->applyUntypedReference($targetProperty, $refProperty, $schemaProcessor);
 
             return;
         }
@@ -731,7 +782,7 @@ class PropertyFactory
                 $schemaProcessor,
                 $schema,
                 $targetProperty,
-                $siblingSchema->withJson(array_merge($siblingJson, ['type' => $effectiveTypeJsonSchemaName])),
+                $this->withReference($siblingSchema, $reference, ['type' => $effectiveTypeJsonSchemaName]),
                 typeOnly: true,
             );
         }
@@ -739,41 +790,119 @@ class PropertyFactory
         // Transfer any validators from the $ref'd definition that PropertyMerger's constraint
         // reapplication didn't already cover (e.g. enum, const, or filter validators on the
         // referenced definition). TypeCheck validators are skipped (PropertyMerger already added
-        // one with the effective type). Type-specific validators transferred here may duplicate
-        // those PropertyMerger added, but the duplicates are harmless: the ones with wrong
-        // type-check functions (e.g. is_float on a narrowed int property) silently skip at
-        // runtime because the type-guard condition never matches.
-        // Decorators are intentionally NOT transferred: type-conversion decorators on the ref
-        // property (e.g. IntToFloatCastDecorator on a number $ref) target the produced type, not
-        // the narrowed effective type. Transferring them would corrupt the value before the
-        // effective-type TypeCheck can inspect it.
+        // one with the effective type), and so are the validators PropertyMerger already rebuilt
+        // from the definition (see transferProducedValidators()).
+        // Decorators are intentionally NOT transferred: the target property carries its own
+        // decorators, built for its own type (e.g. the numeric cast decides by the effective type).
         $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: true);
-
-        // The transferred enum / const validators compare the numbers of the referenced definition in the type it
-        // held (e.g. the float of a number), which the effective type may have narrowed (to int).
-        NumericLiteral::rebuildLiteralValidators($targetProperty);
     }
 
     /**
-     * The scalar sibling merge for a referenced definition without a type: the definition adds no
-     * type, so the keywords next to the reference build the property like a schema without the
-     * reference (a type, a list of types, or no type with self-gating keywords), and the constraints
-     * of the definition apply on top. Transferring only the validators of the definition was
-     * rejected: every sibling keyword was dropped, so `{"$ref": ..., "type": "integer"}` accepted
-     * "abc". Intersecting with the type of the definition, like the typed path does, has nothing to
-     * intersect with.
+     * Add a referenced definition without a type to the property the keywords next to the reference built: the
+     * definition adds no type to intersect with, it adds its default and its validators.
+     *
+     * The default of the definition is reconciled with the one of the siblings, like in the typed path (a property
+     * holding the model of a nested class keeps its default, PropertyMerger leaves nested objects to the merged
+     * property system). The validators of the definition need no rebuild for the type of the siblings: built without
+     * a type, they gate themselves on the type of the value, so they are transferred as they are. Decorators are not
+     * transferred, for the same reason as in the typed path.
      *
      * @throws SchemaException
      */
-    private function applyScalarSiblingMergeOfUntypedReference(
+    private function applyUntypedReference(
+        PropertyInterface $targetProperty,
+        PropertyInterface $refProperty,
+        SchemaProcessor $schemaProcessor,
+    ): void {
+        (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge($targetProperty, $refProperty, true);
+
+        $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
+    }
+
+    /**
+     * Apply object keywords (`properties`, `required`, ...) next to a `$ref` to a definition which declares no type (an
+     * empty definition, `true`, a definition with keywords of other types): the merged class built from the keywords
+     * next to the reference describes the object values, the definition adds its validators. The object type next to
+     * the reference makes the property hold the model of the class; without a type the class validates the object
+     * values and every other value passes, like the same keywords without the reference. Another type next to the
+     * reference excludes objects, the object keywords never apply and the merged class stays unused.
+     *
+     * Rejecting the schema was rejected: a definition without a type doesn't exclude objects, the schema is valid. A
+     * reference to a definition of another type keeps the rejection (see mergeProducedPropertyWithSiblings()).
+     *
+     * @throws SchemaException
+     */
+    private function applyObjectSiblingsNextToAnUntypedReference(
         PropertyInterface $targetProperty,
         PropertyInterface $refProperty,
         JsonSchema $siblingSchema,
+        Schema $mergedSchema,
+        ?string $reference,
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         string $propertyName,
     ): void {
-        $siblingType = $siblingSchema->getJson()['type'] ?? 'any';
+        $siblingType = $siblingSchema->getJson()['type'] ?? null;
+        $builtDraft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($siblingSchema);
+
+        if ($siblingType === 'object') {
+            $targetProperty->setNestedSchema($mergedSchema);
+            $schemaProcessor->generateClassFile($mergedSchema);
+
+            $this->wireObjectProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema);
+            $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+        } elseif ($siblingType === null) {
+            if (!$this->hasNonObjectTypeApplicator($builtDraft, $siblingSchema->getJson())) {
+                $this->warnAboutObjectKeywordsWithoutType($schemaProcessor, $propertyName, $siblingSchema);
+            }
+
+            $schemaProcessor->generateClassFile($mergedSchema);
+
+            $this->wireGuardedObjectClass($schemaProcessor, $schema, $targetProperty, $siblingSchema, $mergedSchema);
+            $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+            $this->applyUntypedScalarModifiers(
+                $schemaProcessor,
+                $schema,
+                $targetProperty,
+                $this->withReference($siblingSchema, $reference),
+                $builtDraft,
+            );
+        } else {
+            $this->applySiblingKeywordsNextToAnUntypedReference(
+                $targetProperty,
+                $siblingSchema,
+                $reference,
+                $schemaProcessor,
+                $schema,
+                $propertyName,
+            );
+        }
+
+        $this->applyUntypedReference($targetProperty, $refProperty, $schemaProcessor);
+    }
+
+    /**
+     * Apply the keywords next to a `$ref` to a definition which declares no type (`{"minItems": 1}`): there is no
+     * type to intersect with, the siblings apply like the keywords of a property without the reference - typed by the
+     * type of the siblings, a type list like a multi type property, self-gating per type without a type. The
+     * validators of the definition are added by the caller.
+     *
+     * Transferring the validators of the definition only (and dropping the siblings) was rejected: from Draft 2019-09
+     * on the siblings apply alongside the reference, `{"type": "array", "$ref": <untyped>, "maxItems": 1}` accepted
+     * every value.
+     *
+     * @throws SchemaException
+     */
+    private function applySiblingKeywordsNextToAnUntypedReference(
+        PropertyInterface $targetProperty,
+        JsonSchema $siblingSchema,
+        ?string $reference,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        string $propertyName,
+    ): void {
+        $siblingType = $siblingSchema->getJson()['type'] ?? null;
+        $siblingSchemaWithReference = $this->withReference($siblingSchema, $reference);
 
         if (is_array($siblingType)) {
             $this->populateMultiTypeProperty(
@@ -781,31 +910,69 @@ class PropertyFactory
                 $schema,
                 $targetProperty,
                 $propertyName,
-                $siblingSchema,
+                $siblingSchemaWithReference,
                 $siblingType,
             );
-        } elseif ($siblingType === 'any' || $siblingType === 'object') {
-            // A sibling 'object' gets here only for a definition which generates no class although an object is
-            // asserted for it (e.g. a reference to `true`), so there is no nested class to wire the object type to
-            // (see createObjectProperty()); its other keywords still apply.
-            $this->populateUntypedProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema, $propertyName);
-        } else {
-            $this->checkType($siblingType, $schema);
-            $targetProperty->setType(new PropertyType(TypeConverter::jsonSchemaToPHP($siblingType)));
-            $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema);
+
+            return;
         }
 
-        // Reconciles the default of the definition with the one of the siblings, like in the typed path. The
-        // validators of the definition need no rebuild for the type of the siblings: built without a type, they gate
-        // themselves on the type of the value, so they are transferred as they are.
-        (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge($targetProperty, $refProperty, true);
+        if ($siblingType === 'object') {
+            // An object property holds the model of a nested class (empty here: structural object keywords next to
+            // the reference take the merged-schema path), the keywords of the definition validate the provided data
+            $this->populateObjectProperty($schemaProcessor, $schema, $targetProperty, $propertyName, $siblingSchema);
 
-        // Decorators are not transferred, for the same reason as in the typed path.
-        $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
+            return;
+        }
 
-        // The transferred enum / const validators compare the numbers of the definition in no type, the siblings may
-        // have typed them (a number holds floats).
-        NumericLiteral::rebuildLiteralValidators($targetProperty);
+        if (is_string($siblingType)) {
+            $this->checkType($siblingType, $schema);
+
+            $type = new PropertyType(TypeConverter::jsonSchemaToPHP($siblingType));
+            $targetProperty->setType($type, $type);
+
+            $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+            $this->applyModifiers(
+                $schemaProcessor,
+                $schema,
+                $targetProperty,
+                $siblingSchemaWithReference,
+                typeOnly: true,
+            );
+
+            return;
+        }
+
+        $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+        $this->applyUntypedScalarModifiers(
+            $schemaProcessor,
+            $schema,
+            $targetProperty,
+            $siblingSchemaWithReference,
+            $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($siblingSchema),
+        );
+    }
+
+    /**
+     * The schema of the keywords next to a `$ref`, with the reference: the unevaluatedItems of the siblings evaluates
+     * the items of the referenced definitions as well (see UnevaluatedItemsValidatorFactory). Only the modifiers of
+     * the types see the schema, the producer which resolves the `$ref` doesn't run again: the object variant of a type
+     * list, a class of its own, gets the schema without the reference (see populateMultiTypeProperty()).
+     *
+     * @param array<string, mixed> $additionalJson
+     */
+    private function withReference(
+        JsonSchema $siblingSchema,
+        ?string $reference,
+        array $additionalJson = [],
+    ): JsonSchema {
+        $json = array_merge($siblingSchema->getJson(), $additionalJson);
+
+        if ($reference !== null) {
+            $json['$ref'] = $reference;
+        }
+
+        return $siblingSchema->withJson($json);
     }
 
     /**
@@ -854,9 +1021,13 @@ class PropertyFactory
      * all validators including TypeCheck are transferred (used for truly-untyped ref
      * properties where no separate type resolution step ran).
      *
-     * Decorators are deliberately excluded here: type-conversion decorators on the ref
-     * property (e.g. IntToFloatCastDecorator on a number $ref) target the produced type and
-     * must not be applied after the type has been narrowed to a different effective type.
+     * Decorators are deliberately excluded here: the decorators of the ref property were built
+     * for the produced type, the target property carries its own.
+     *
+     * A validator the target property already holds for the same keyword of the same schema is
+     * skipped: the reapplied type-specific constraints of the definition (see PropertyMerger)
+     * check a number by its value like the ones of the definition, so both would report every
+     * violation.
      *
      * The validators are bound to $targetProperty, like a PropertyProxy binds the validators of
      * the definition to itself. Transferring them as they are was rejected: the property of a
@@ -875,8 +1046,14 @@ class PropertyFactory
                 continue;
             }
 
+            $validator = $validator->withProperty($targetProperty);
+
+            if ($validator instanceof PropertyValidator && $validator->isDuplicateIn($targetProperty)) {
+                continue;
+            }
+
             $targetProperty->addValidator(
-                $validator->withProperty($targetProperty),
+                $validator,
                 $validatorWrapper->getPriority(),
                 $validatorWrapper->getSourceKey(),
             );
@@ -886,6 +1063,10 @@ class PropertyFactory
     /**
      * Handle a nested object property: generate the nested class, wire the outer property,
      * then apply universal modifiers (filter, enum, default, const) on the outer property.
+     *
+     * @param bool $applyUniversalModifiers False for the object variant of a multi type property: the universal
+     *                                      modifiers are applied once to the multi type property itself, applying them
+     *                                      to the variant as well would validate e.g. an enum twice.
      *
      * @throws SchemaException
      */
@@ -899,7 +1080,6 @@ class PropertyFactory
         bool $guarded = false,
         bool $applyUniversalModifiers = true,
     ): PropertyInterface {
-        $json     = $propertySchema->getJson();
         $property = $this->buildProperty(
             $schemaProcessor,
             $propertyName,
@@ -908,6 +1088,36 @@ class PropertyFactory
             $required,
             $isArrayItem,
         );
+
+        $this->populateObjectProperty(
+            $schemaProcessor,
+            $schema,
+            $property,
+            $propertyName,
+            $propertySchema,
+            $guarded,
+            $applyUniversalModifiers,
+        );
+
+        return $property;
+    }
+
+    /**
+     * Generate the nested class of an object property and wire it onto the given property. Also used for the keywords
+     * next to a `$ref` to a definition without a type, which declare the type object.
+     *
+     * @throws SchemaException
+     */
+    private function populateObjectProperty(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        string $propertyName,
+        JsonSchema $propertySchema,
+        bool $guarded = false,
+        bool $applyUniversalModifiers = true,
+    ): void {
+        $json = $propertySchema->getJson();
 
         $className = $schemaProcessor->getGeneratorConfiguration()->getClassNameGenerator()->getClassName(
             $propertyName,
@@ -918,8 +1128,7 @@ class PropertyFactory
 
         // Strip property-level keywords before passing the schema to processSchema: these keywords
         // target the outer property and are handled by the universal modifiers below.
-        $nestedJson = $json;
-        unset($nestedJson['filter'], $nestedJson['enum'], $nestedJson['default']);
+        $nestedJson = array_diff_key($json, array_flip(self::OUTER_PROPERTY_KEYWORDS));
 
         $nestedSchema = $schemaProcessor->processSchema(
             $propertySchema->withJson($nestedJson),
@@ -950,8 +1159,6 @@ class PropertyFactory
         if ($applyUniversalModifiers) {
             $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
         }
-
-        return $property;
     }
 
     /**
@@ -1132,8 +1339,7 @@ class PropertyFactory
         // Force `type: object` on the copy handed to processSchema so the nested class is generated;
         // the outer property stays untyped. Property-level universal keywords target the outer
         // property (handled by applyModifiers) and are stripped here, mirroring createObjectProperty.
-        $nestedJson = $propertySchema->getJson();
-        unset($nestedJson['filter'], $nestedJson['enum'], $nestedJson['default']);
+        $nestedJson = array_diff_key($propertySchema->getJson(), array_flip(self::OUTER_PROPERTY_KEYWORDS));
         $nestedJson['type'] = 'object';
 
         $nestedSchema = $schemaProcessor->processSchema(
@@ -1153,6 +1359,22 @@ class PropertyFactory
             // @codeCoverageIgnoreEnd
         }
 
+        $this->wireGuardedObjectClass($schemaProcessor, $schema, $property, $propertySchema, $nestedSchema);
+    }
+
+    /**
+     * Let the class of the object keywords of an untyped property validate the object values of the property, every
+     * other value passes untouched.
+     *
+     * @throws SchemaException
+     */
+    private function wireGuardedObjectClass(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        JsonSchema $propertySchema,
+        Schema $nestedSchema,
+    ): void {
         $property->setNestedSchema($nestedSchema);
 
         // ObjectModifier attaches the array→Nested instantiation decorator and the instanceof guard;
@@ -1196,8 +1418,8 @@ class PropertyFactory
             foreach ($type->getModifiers() as $modifier) {
                 // Only the keyword-keyed validator factories are safe to run untyped. The remaining
                 // modifiers are type-shaping and NOT keyword-gated: TypeCheckModifier would impose a
-                // type constraint, IntToFloatModifier would cast every int, NullModifier would force
-                // null — none may run on a property that accepts any type.
+                // type constraint, NullModifier would force null — none may run on a property that
+                // accepts any type.
                 if (!$modifier instanceof AbstractValidatorFactory) {
                     continue;
                 }
@@ -1331,8 +1553,9 @@ class PropertyFactory
     }
 
     /**
-     * Wire the variants of a list of types onto $property, a property built without a type (see
-     * createMultiTypeProperty()).
+     * Wire the types of a multi type property onto $property, a property built without a type: a sub property per
+     * type, whose validators are collected into the property, and the type check of all types once every sub property
+     * resolved. Also used for the keywords next to a `$ref` to a definition without a type, which declare a type list.
      *
      * @param string[] $types
      *
@@ -1371,24 +1594,27 @@ class PropertyFactory
             || isset($json['allOf'])
             || isset($json['if']);
 
-        $holdsIntOrFloat = in_array('integer', $types, true) && in_array('number', $types, true);
-
         foreach ($types as $type) {
             $this->checkType($type, $schema);
 
             $subJson['type'] = $type;
             $subSchema       = $propertySchema->withJson($subJson);
 
-            // For type=object, delegate to the same object path (processSchema + wireObjectProperty). The universal
-            // modifiers run once on the multi-type property (finalizeMultiTypeProperty()), like for the other
-            // variants: applying them to the object variant too was rejected, its validators are taken over by the
-            // multi-type property, so an enum or const violation was reported twice.
+            // For type=object, delegate to the same object path (processSchema + wireObjectProperty).
+            // - The object variant is a class of its own: a `$ref` handed in for the type modifiers (the keywords next
+            //   to a reference to a definition without a type, see withReference()) must not become the reference of
+            //   the class root, which resolves it as the whole class and rejects a definition without an object.
+            //   Keeping it was rejected for that reason; the validators of the definition are transferred to the
+            //   property by the caller.
+            // - The universal modifiers run once on the multi-type property (finalizeMultiTypeProperty()), like for
+            //   the other variants: applying them to the object variant too was rejected, its validators are taken
+            //   over by the multi-type property, so an enum or const violation was reported twice.
             $subProperty = $type === 'object'
                 ? $this->createObjectProperty(
                     $schemaProcessor,
                     $schema,
                     $propertyName,
-                    $subSchema,
+                    $propertySchema->withJson(array_diff_key($subJson, ['$ref' => true])),
                     $required,
                     $isArrayItem,
                     applyUniversalModifiers: false,
@@ -1412,7 +1638,6 @@ class PropertyFactory
                 $totalSubCount,
                 $type,
                 $hasSchemaLevelComposition,
-                $holdsIntOrFloat,
                 &$collectedTypes,
                 &$typeHints,
                 &$resolvedSubCount,
@@ -1422,6 +1647,11 @@ class PropertyFactory
 
                     if ($validator instanceof TypeCheckInterface) {
                         array_push($collectedTypes, ...$validator->getTypes());
+                        continue;
+                    }
+
+                    // `integer` and `number` register the same range keywords
+                    if ($validator instanceof PropertyValidator && $validator->isDuplicateIn($property)) {
                         continue;
                     }
 
@@ -1439,17 +1669,6 @@ class PropertyFactory
                     $subProperty->filterDecorators(
                         static fn(PropertyDecoratorInterface $decorator): bool =>
                             !($decorator instanceof ObjectInstantiationDecorator),
-                    );
-                }
-
-                if ($type === 'number' && $holdsIntOrFloat) {
-                    // Next to `integer` the property holds int | float, so an int stays an int, like a `number`
-                    // retyped to int | float by its compositions. Keeping the cast of the number variant was rejected:
-                    // it stored 1.0 for the input 1 behind an int | float type hint. The range keywords of both
-                    // variants are guarded by their type, so each applies to its own kind of number.
-                    $subProperty->filterDecorators(
-                        static fn(PropertyDecoratorInterface $decorator): bool =>
-                            !($decorator instanceof IntToFloatCastDecorator),
                     );
                 }
 
@@ -1579,23 +1798,6 @@ class PropertyFactory
         );
 
         (new ObjectModifier())->modify($schemaProcessor, $schema, $property, $propertySchema);
-    }
-
-    /**
-     * Run only the type-specific Draft modifiers of the type $propertySchema declares (not the
-     * 'any' entry), tagging the validators they add with their keyword like every other modifier
-     * run. Used to rebuild the type-dependent validators of a property whose type was narrowed
-     * after it had been processed.
-     *
-     * @throws SchemaException
-     */
-    public function applyTypeModifiers(
-        SchemaProcessor $schemaProcessor,
-        Schema $schema,
-        PropertyInterface $property,
-        JsonSchema $propertySchema,
-    ): void {
-        $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, typeOnly: true);
     }
 
     /**

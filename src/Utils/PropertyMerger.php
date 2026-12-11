@@ -14,7 +14,9 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
+use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\Model\Validator\TypeCheckValidator;
 use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
@@ -419,9 +421,8 @@ class PropertyMerger
             $hasNull = true;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor, $schema);
+        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor);
         $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
-        NumericLiteral::rebuildLiteralValidators($existing);
     }
 
     /**
@@ -434,8 +435,8 @@ class PropertyMerger
      * Throws SchemaException with $conflictMessage when the declared intersection is empty
      * (the schema is unsatisfiable).
      *
-     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor and
-     * $schema are required.
+     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor is
+     * required.
      *
      * @throws SchemaException
      */
@@ -444,7 +445,6 @@ class PropertyMerger
         PropertyType $constraintType,
         string $conflictMessage,
         SchemaProcessor $schemaProcessor,
-        Schema $schema,
     ): void {
         $existingOutput = $existing->getType(true);
 
@@ -467,9 +467,11 @@ class PropertyMerger
             $intersection,
             in_array('null', $intersection, true),
             $schemaProcessor,
-            $schema,
         );
-        NumericLiteral::rebuildLiteralValidators($existing);
+
+        // A pattern property declares no schema of the property to rebuild the type-specific keywords from (see
+        // reapplyTypeSpecificConstraints()), so the removed type check is replaced by the check of the narrowed type.
+        $this->addTypeCheckOfNarrowedType($existing, $schemaProcessor);
     }
 
     /**
@@ -515,17 +517,17 @@ class PropertyMerger
 
     /**
      * Apply the result of a type intersection to $existing: update its PropertyType and strip stale
-     * type-check validators. A number narrowed to int is retyped by NumberRetyper, like a number
-     * narrowed by its own composition: the int-to-float cast is removed, the type check and the
-     * range keywords of the number are rebuilt for the int and an integer default stays an int.
-     * Only removing the cast was rejected: the range keywords of the number are guarded by
-     * is_float, so they silently stopped applying to the int, and the default stayed the float the
-     * cast produced, which the getter of the int property can't return.
+     * type-check validators. A number narrowed to int gets the type check of the narrowed type right
+     * away, and is retyped by NumberRetyper like a number narrowed by its own composition: an integer
+     * default stays an int. The numeric cast follows the narrowed type by itself (see
+     * NumericCastDecorator). Leaving the type check to the rebuild of the type-specific keywords was
+     * rejected: a pattern property has no schema to rebuild them from, so the int property accepted
+     * 7.5. Keeping the default was rejected: it stayed the float the number converted it to, which
+     * the getter of the int property can't return.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
      *
-     * @throws SchemaException
-     * @throws LogicException when a number is narrowed to int without $schemaProcessor and $schema
+     * @throws LogicException when a number is narrowed to int without $schemaProcessor
      */
     private function applyNarrowedType(
         PropertyInterface $existing,
@@ -533,7 +535,6 @@ class PropertyMerger
         array $intersection,
         bool $hasNull,
         ?SchemaProcessor $schemaProcessor,
-        ?Schema $schema,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 
@@ -557,18 +558,52 @@ class PropertyMerger
 
         // Every merge which can narrow (the allOf transfer of a composition, the merge of a `$ref` with its
         // siblings, the merged schema of a `$ref` object and the pattern property constraint) passes the schema
-        // processor and the schema. Falling back to only removing the int-to-float cast was rejected: the range
-        // keywords of the number are guarded by is_float and silently stopped applying to the int.
-        if ($schemaProcessor === null || $schema === null) {
+        // processor. Falling back to keeping the default was rejected: the int property rejected the float default.
+        if ($schemaProcessor === null) {
             throw new LogicException(
                 sprintf(
-                    "The number property '%s' is narrowed to int without a schema processor and a schema to retype it",
+                    "The number property '%s' is narrowed to int without a schema processor to retype it",
                     $existing->getName(),
                 ),
             );
         }
 
-        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($existing, []);
+        // The default is fitted to the type checks of the property, so the check is added before the retyping
+        $this->addTypeCheckOfNarrowedType($existing, $schemaProcessor);
+        (new NumberRetyper($schemaProcessor))->retypeForNarrowedType($existing);
+    }
+
+    /**
+     * Adds the type check of the type $existing was narrowed to, unless a type check is left: a single type is
+     * checked like a declared `type`, several types (or a type and an explicit null) like a type list. The draft
+     * skips its own type check later for a type this check accepts (see TypeCheckModifier), so the rebuild of the
+     * type-specific keywords adds no second one.
+     */
+    private function addTypeCheckOfNarrowedType(PropertyInterface $existing, SchemaProcessor $schemaProcessor): void
+    {
+        foreach ($existing->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof TypeCheckInterface) {
+                return;
+            }
+        }
+
+        // Both callers run applyNarrowedType() first, which types $existing
+        $narrowedType = $existing->getType();
+        $typeNames = $narrowedType->getNames();
+        $allowImplicitNull = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
+            && !$existing->isRequired();
+
+        // The intersection counts the implicit null of an optional property like a declared null, so null is checked
+        // as a type of its own only where no implicit null lets it pass, like the draft checks a declared `type`.
+        if ($narrowedType->isNullable() === true && !$allowImplicitNull && !in_array('null', $typeNames, true)) {
+            $typeNames[] = 'null';
+        }
+
+        $typeCheck = count($typeNames) === 1
+            ? new TypeCheckValidator($typeNames[0], $existing, $allowImplicitNull)
+            : new MultiTypeCheckValidator($typeNames, $existing, $allowImplicitNull);
+
+        $existing->addValidator($typeCheck->withJsonPointer($existing->getJsonSchema()->getPointer() . '/type'), 2);
     }
 
     private function reapplyTypeSpecificConstraintsIfNeeded(

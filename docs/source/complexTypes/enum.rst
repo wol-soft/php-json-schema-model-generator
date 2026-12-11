@@ -67,6 +67,56 @@ Possible exceptions:
 
 * Value for 'example' must be one of ["ABC",10,true,null], got "GHI"
 
+Object and array values
+-----------------------
+
+The allowed values of an enum (and the value of a `const <../types/const.html>`__) may be objects and arrays. The provided value is compared with the allowed values as JSON data:
+
+.. code-block:: json
+
+    {
+        "$id": "example",
+        "type": "object",
+        "properties": {
+            "example": {
+                "$id": "person",
+                "type": "object",
+                "properties": {
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "enum": [
+                    {
+                        "name": "Albert"
+                    },
+                    {
+                        "name": "Hannes"
+                    }
+                ]
+            }
+        }
+    }
+
+Generated interface (the property holds the model which is set up from the provided data):
+
+.. code-block:: php
+
+    public function setExample(?Person $example): static;
+    public function getExample(): ?Person;
+
+Possible exceptions:
+
+* Value for 'example' must be one of [{"name":"Albert"},{"name":"Hannes"},null], got {"name":"Peter"}
+
+The rules of the comparison:
+
+* Arrays and objects are compared recursively. The keys of an object are compared independent of their order (``{"a": 1, "b": 2}`` equals ``{"b": 2, "a": 1}``), the items of an array must be provided in the order of the schema.
+* Numbers are compared by their value, also inside of an array or an object: ``1`` equals ``1.0`` (see `Numbers`_ below).
+* ``0``, ``false``, ``null``, ``""`` and ``"0"`` are different values.
+* The value of an object property is the data which was provided for the object, not the generated model. A model which is provided to a setter is compared by the data it was set up with. The exception contains the data which was compared.
+* The enum of the root of a schema file constrains the whole object. A model which was updated (setter, populate, accessors of additional properties) is validated against the enum with the state after the update.
+
 The thrown exception will be an *PHPModelGenerator\\Exception\\Generic\\EnumException* which provides the following methods to get further error details:
 
 .. code-block:: php
@@ -83,16 +133,19 @@ The thrown exception will be an *PHPModelGenerator\\Exception\\Generic\\EnumExce
 Numbers
 -------
 
-Numbers are compared by their value, like JSON Schema compares them: ``1`` and ``1.0`` are the same enum value.
+Numbers are compared by their value, like JSON Schema compares them: ``1`` and ``1.0`` are the same enum value. The
+number is stored in the type of the property, like any other value of the property (see
+`Integers and numbers <../types/number.html#integers-and-numbers>`__):
 
-* A ``number`` property compares the float it holds: ``{"type": "number", "enum": [1, 2.5]}`` accepts ``1`` and
-  stores ``1.0``. An ``integer`` property compares the int it holds: ``{"type": "integer", "enum": [1.0, 2]}``
-  accepts ``1``.
-* A property without a single numeric type (an untyped enum, or a ``number`` typed ``int | float`` by a composition,
-  see `Declared type and branch types <../combinedSchemas/crossTypedComposition.html#declared-type-and-branch-types>`__)
-  stores the enum value a provided number equals: ``{"enum": [1, 2.5]}`` stores ``1`` for the input ``1.0``, so the
-  value always matches the type hint generated from the enum values. The setter replaces the value the same way. The
-  raw model data keeps the provided value.
+* A property with a single numeric type casts the number to it: ``{"type": "number", "enum": [1, 2.5]}`` accepts
+  ``1`` and stores ``1.0``, ``{"type": "integer", "enum": [1.0, 2]}`` accepts ``1.0`` and stores ``1``. The type of an
+  untyped enum is derived from its values: ``{"enum": [1, 2]}`` is typed ``int`` and stores ``2`` for the input
+  ``2.0``.
+* A property which holds ints and floats (``{"enum": [1, 2.5]}``, ``["integer", "number"]``, or a ``number`` typed
+  ``int | float`` by a composition, see
+  `Declared type and branch types <../combinedSchemas/crossTypedComposition.html#declared-type-and-branch-types>`__)
+  stores the number as provided: ``{"enum": [1, 2.5]}`` stores ``1.0`` for the input ``1.0``. The raw model data
+  keeps the provided value in any case.
 * An enum listing the same number as an int and as a float (``[1, 1.0]``) lists one value twice. Both values are kept
   (a generated `enum class <../generator/builtin/enumPostProcessor.html>`__ gets a case for each of them), and the
   duplicate is reported with a warning:
@@ -186,8 +239,7 @@ generation time against the other keywords of their property, with the same vali
   when it is optional (the schema stays satisfiable by omitting it).
 
 Numbers listed in the schema are compared by their value: an ``enum``, ``const`` or ``default`` value ``1.0`` of an
-``integer`` property is accepted and compared as ``1`` (a provided ``1.0`` is still rejected at runtime, see
-`Number <../types/number.html>`__). Implicit null is
+``integer`` property is accepted like a provided ``1.0`` (see `Number <../types/number.html>`__). Implicit null is
 applied like at runtime, so ``null`` in the enum, or as the ``default``, of an optional property is acceptable with
 implicit null enabled, and for an optional array with
 `setDefaultArraysToEmptyArray <../gettingStarted.html#default-arrays-to-empty-arrays>`__ (the null is stored as the empty
@@ -196,12 +248,6 @@ reported with a warning only (``Null default of optional property 'example' in f
 ignored, the property is null whenever it is not provided``): the generated class doesn't assign a null default, so it
 behaves like the schema without it. The null default of a required property fails the generation like any other
 invalid default.
-
-.. note::
-
-    Numbers are compared by their value at the top level of a value only. Nested in an array or object value of an
-    ``enum`` or ``const`` the comparison stays strict, so ``{"const": [1]}`` doesn't accept ``[1.0]`` although JSON
-    Schema counts both as the same value.
 
 The validators of the property are executed during the generation, including the validators of custom
 `formats <../types/string.html>`__: a format validator is called with the values of the schema at generation time

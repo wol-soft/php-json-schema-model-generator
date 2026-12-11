@@ -3,6 +3,8 @@ Numeric types
 
 Used for properties containing numeric values. Properties with the type `integer` are converted to the PHP type `int`, Properties with the type `number` to the type `float` (even if an integral number is provided). JSON Schema treats integers and numbers differently from PHP, see `Integers and numbers`_ below.
 
+A float with a zero fractional part (``1.0``) is an integer: a property of the type `integer` accepts it and holds it as `int`. A float with a fractional part, an infinite float and a float beyond the range of an `int` are rejected. A property with a type list which contains `integer` holds an integral float as `int` as well, unless the list also contains `number`: then the property holds every number as provided. An ``enum`` or ``const`` compares a number by its value: ``1.0`` equals the allowed ``1``.
+
 .. code-block:: json
 
     {
@@ -65,7 +67,7 @@ follows.
       - Provided ``1`` / ``1.0`` / ``1.5``
     * - ``{"type": "integer"}``
       - ``int``
-      - ``1`` / rejected / rejected
+      - ``1`` / ``1`` (the float is cast to int) / rejected
     * - ``{"type": "number"}``
       - ``float``
       - ``1.0`` (the int is cast to float) / ``1.0`` / ``1.5``
@@ -73,37 +75,46 @@ follows.
       - ``int | float``
       - ``1`` / ``1.0`` / ``1.5`` (stored as provided)
 
-.. note::
+A property casts a number to its own type before the number is validated. The type is the one the property ends up
+with, also when it is derived from an ``enum`` / ``const`` or narrowed by a composition (see below). The raw model data
+always keeps the provided value; the cast only applies to the value the model holds. A validation error reports the
+number as the property holds it: the input ``2`` of a ``number`` property is reported as ``2.0`` (eg. ``Value for
+'example' must be one of [1.5,2.5], got 2.0``, also by ``getProvidedValue()`` of the exception), the input ``2.0`` of
+an ``integer`` property as ``2``. A setter of a ``number`` property gets the number already converted by PHP to the
+``float`` of its parameter, so ``setExample(2)`` reports ``2.0`` as well.
 
-    An ``integer`` property currently rejects a float without a fractional part (``1.0``), which JSON Schema counts
-    as an integer.
+**Validation by value**
 
-The raw model data always keeps the provided value; the cast of a ``number`` only applies to the value the model
-holds.
+The validation keywords judge a number by its value, not by its PHP type: ``{"type": "integer"}`` accepts ``1.0``,
+``{"type": "number"}`` accepts ``1``, and ``minimum``, ``maximum``, ``exclusiveMinimum``, ``exclusiveMaximum`` and
+``multipleOf`` apply to an int and a float alike. A schema which only validates the value without storing it (a
+composition branch, ``if`` / ``then`` / ``else``, ``not``) never casts the number, so the branches of a composition
+see, and leave, the number in the form the property stores it.
 
 **Compositions narrowing a number**
 
 A ``number`` whose composition only admits integers becomes an ``int`` property: ``{"type": "number", "allOf":
-[{"type": "integer"}]}`` generates an ``int`` getter, and ``minimum``, ``maximum``, ``exclusiveMinimum``,
-``exclusiveMaximum`` and ``multipleOf`` keep validating the int. A ``number`` with an ``integer`` and a ``number``
-``anyOf`` / ``oneOf`` branch, or with an ``if`` / ``then`` / ``else`` / ``not`` schema declaring ``integer``, becomes
-``int | float`` and casts nothing, so an int is stored as an int and a float as a float. Details:
+[{"type": "integer"}]}`` generates an ``int`` getter and stores ``5`` for the input ``5.0``. A ``number`` with an
+``integer`` and a ``number`` ``anyOf`` / ``oneOf`` branch, or with an ``if`` / ``then`` / ``else`` / ``not`` schema
+declaring ``integer``, becomes ``int | float`` and casts nothing, so a number is stored as provided (``5`` as ``5``,
+``5.0`` as ``5.0``), whichever branch matches. Details:
 `Declared type and branch types <../combinedSchemas/crossTypedComposition.html#declared-type-and-branch-types>`__.
 
 **Enum and const values**
 
-The values of an ``enum`` or a ``const`` are compared by their number value, not by their PHP type:
+The values of an ``enum`` or a ``const`` are compared by their number value, not by their PHP type: ``1`` equals
+``1.0``. The matching number is stored like any other value of the property: a property with a single numeric type
+(declared, or derived from the values) casts it to that type, any other property stores it as provided.
 
-* A property with a single numeric type compares the type it holds: a ``number`` compares floats
-  (``{"type": "number", "enum": [1, 2.5]}`` accepts ``1`` and stores ``1.0``; ``{"type": "number", "const": 5}`` is
-  typed ``float``), an ``integer`` compares ints (``{"type": "integer", "enum": [1.0, 2]}`` accepts ``1``).
-* A property without a single numeric type (untyped, ``["integer", "number"]``, a ``number`` typed ``int | float``
-  by a composition) stores the enum / const value the provided number equals, so the value always matches the type
-  hint derived from the values: ``{"const": 5}`` is typed ``int`` and stores ``5`` for the input ``5.0``,
-  ``{"enum": [1.0, "a"]}`` is typed ``float | string`` and stores ``1.0`` for the input ``1``. The setter replaces
-  the value the same way.
+* ``{"type": "number", "enum": [1, 2.5]}`` accepts ``1`` and stores ``1.0``; ``{"type": "number", "const": 5}`` is
+  typed ``float``.
+* ``{"type": "integer", "enum": [1.0, 2]}`` accepts ``1.0`` and stores ``1``.
+* ``{"const": 5}`` is typed ``int`` and stores ``5`` for the input ``5.0``; ``{"enum": [1.0, "a"]}`` is typed
+  ``float | string`` and stores ``1.0`` for the input ``1``.
+* ``{"enum": [1, 2.5]}`` and ``{"type": ["integer", "number"], "enum": [1.0, 2]}`` are typed ``int | float`` and
+  store ``1`` for the input ``1`` and ``1.0`` for the input ``1.0``.
 
-.. list-table:: Enum values and the stored value of the provided ``1``
+.. list-table:: Enum values and the stored value of the provided ``1`` / ``1.0``
     :header-rows: 1
 
     * - Enum
@@ -112,20 +123,20 @@ The values of an ``enum`` or a ``const`` are compared by their number value, not
       - ``["integer", "number"]``
       - untyped
     * - ``[1, 2]``
-      - ``1`` (``int``)
-      - ``1.0`` (``float``)
-      - ``1`` (``int | float``)
-      - ``1`` (``int``)
+      - ``1`` / ``1`` (``int``)
+      - ``1.0`` / ``1.0`` (``float``)
+      - ``1`` / ``1.0`` (``int | float``)
+      - ``1`` / ``1`` (``int``)
     * - ``[1.0, 2.0]``
-      - ``1`` (``int``)
-      - ``1.0`` (``float``)
-      - ``1.0`` (``int | float``)
-      - ``1.0`` (``float``)
+      - ``1`` / ``1`` (``int``)
+      - ``1.0`` / ``1.0`` (``float``)
+      - ``1`` / ``1.0`` (``int | float``)
+      - ``1.0`` / ``1.0`` (``float``)
     * - ``[1, 2.5]``
-      - ``1`` (``int``)
-      - ``1.0`` (``float``)
-      - ``1`` (``int | float``)
-      - ``1`` (``int | float``)
+      - ``1`` / ``1`` (``int``)
+      - ``1.0`` / ``1.0`` (``float``)
+      - ``1`` / ``1.0`` (``int | float``)
+      - ``1`` / ``1.0`` (``int | float``)
     * - ``[1.5, 2.5]``
       - rejected at generation time
       - rejected (``1.5`` accepted)
@@ -139,7 +150,8 @@ An enum or a const whose values the property can never accept, e.g. ``{"type": "
 **Default values**
 
 An integer ``default`` of a ``number`` is cast to float like a provided value (``{"type": "number", "default": 5}``
-holds ``5.0``). A ``number`` typed ``int`` or ``int | float`` by a composition keeps the int.
+holds ``5.0``). A ``number`` typed ``int`` by a composition holds an integral default as the int, one typed
+``int | float`` holds the default as the schema declares it (``5`` or ``5.0``).
 
 Range validation
 -----------------
@@ -197,7 +209,7 @@ To add a multiple of validation to the property use the `multipleOf` keyword.
 
 .. warning::
 
-    If using multipleOf with `number` properties, or with a fractional value (e.g. ``0.1``) on `integer` properties, the value is a multiple when the quotient of the value and the multipleOf value is integral, up to the rounding error of the floating point division (IEEE-754). So ``0.3`` is a multiple of ``0.1``, although ``0.1`` has no exact floating point representation. An integral multipleOf value (``4`` or ``4.0``) is checked exactly instead, so ``1e20`` is a multiple of ``4`` but not of ``3``, and an int beyond 2^53 is checked without converting it to float. Beyond a quotient of 2^53 a fractional multipleOf value can't be decided by a floating point division and the value is accepted.
+    If using multipleOf with a fractional value (e.g. ``0.1``), the value is a multiple when the quotient of the value and the multipleOf value is integral, up to the rounding error of the floating point division (IEEE-754). So ``0.3`` is a multiple of ``0.1``, although ``0.1`` has no exact floating point representation. An integral multipleOf value (``4`` or ``4.0``) is checked exactly instead, so ``1e20`` is a multiple of ``4`` but not of ``3``, and an int beyond 2^53 is checked without converting it to float. Beyond a quotient of 2^53 a fractional multipleOf value can't be decided by a floating point division and the value is accepted.
 
 .. code-block:: json
 

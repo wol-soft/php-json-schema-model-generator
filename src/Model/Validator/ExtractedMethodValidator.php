@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\MethodInterface;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -18,7 +19,15 @@ use PHPModelGenerator\Utils\RenderHelper;
  */
 abstract class ExtractedMethodValidator extends PropertyTemplateValidator
 {
-    protected string $extractedMethodName;
+    private string $ownerName;
+
+    /**
+     * The method of the validator, and the method of the validator bound to the property it was created for (see
+     * withProperty()). Null only for a validator which names its method after the method of another validator, it
+     * overrides getMethodNameIn() and getMethod() (see FilterPreTransformGuardValidator).
+     */
+    private ?ReservedMethodName $method;
+    private ?ReservedMethodName $ownerMethod;
 
     public function __construct(
         protected readonly GeneratorConfiguration $generatorConfiguration,
@@ -29,36 +38,78 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         array $exceptionParams = [],
         ?Schema $schema = null,
     ) {
-        $methodName = sprintf(
-            '_validate%s_%s_%s',
-            str_replace(' ', '', ucfirst($property->getAttribute())),
+        $candidate = RenderHelper::extractedMethodNameCandidate(
+            $property,
             str_replace('Validator', '', substr(strrchr(static::class, '\\'), 1)),
-            md5(json_encode($property->getJsonSchema()->getJson())),
         );
 
         // Two validators of the same kind on the same attribute with identical schema JSON (two
         // compositions on one property, identical anyOf branches, ...) hash to the same name, and
         // a class registers each name once - the second validator would silently reuse the first
-        // one's method body. The class-scoped reservation separates them deterministically.
+        // one's method body. The class-scoped reservation separates them deterministically, the
+        // class rendering the validator separates the names reserved by different schemas (see
+        // getMethodNameIn()).
         // Rejected: mixing spl_object_id() into the hash - it separates them too, but the id shifts
         // whenever an unrelated schema was processed earlier in the run, renaming the extracted
         // methods of classes that did not change.
-        $this->extractedMethodName = $schema?->reserveMethodName($methodName) ?? $methodName;
+        $this->method = $schema !== null ? ReservedMethodName::reserve($schema, $candidate) : null;
+        $this->ownerName = $property->getName();
+        $this->ownerMethod = $this->method;
 
         parent::__construct($property, $template, $templateValues, $exceptionClass, $exceptionParams);
     }
 
-    public function getMethod(): MethodInterface
+    /**
+     * The exception rendered into the extracted method names the property the validator is bound to, so a validator
+     * which is bound to a property with another name than the property it was created for (a recursive reference to
+     * the definition owning the validator is a property of its own, named by the position of the reference) needs a
+     * method of its own: a method shared by all of them would name the property which was rendered first for all of
+     * them. The name derives from the name of the bound property only, so it is stable between generation runs and
+     * all validators bound to properties with the same name share one method.
+     *
+     * Mixing the identity of the validator or of the property into the name was rejected: it shifts with unrelated
+     * schemas processed earlier in the run, see the constructor.
+     *
+     * @inheritDoc
+     */
+    public function withProperty(PropertyInterface $property): PropertyValidatorInterface
     {
-        return new class ($this, $this->generatorConfiguration) implements MethodInterface {
+        /** @var static $clone */
+        $clone = parent::withProperty($property);
+        $clone->method = $property->getName() === $this->ownerName
+            ? $this->ownerMethod
+            : $this->ownerMethod?->withSuffix('_' . substr(md5($property->getName()), 0, 8));
+
+        return $clone;
+    }
+
+    /**
+     * The name of the method in the class which renders the validator. The validators of a definition of another file
+     * are rendered into a class of another schema than the schema which reserved the name (see
+     * Schema::claimMethodName()).
+     */
+    public function getMethodNameIn(Schema $schema): string
+    {
+        return $this->method->getNameIn($schema);
+    }
+
+    /**
+     * The method of the validator in the class of the schema, named by getMethodNameIn()
+     */
+    public function getMethod(Schema $schema): MethodInterface
+    {
+        return new class ($this, $this->getMethodNameIn($schema), $this->generatorConfiguration) implements
+            MethodInterface
+        {
             public function __construct(
                 private readonly ExtractedMethodValidator $validator,
+                private readonly string $methodName,
                 private readonly GeneratorConfiguration $generatorConfiguration,
             ) {}
 
             public function getCode(): string
             {
-                return $this->validator->renderExtractedMethod($this->generatorConfiguration);
+                return $this->validator->renderExtractedMethod($this->methodName, $this->generatorConfiguration);
             }
         };
     }
@@ -66,7 +117,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
     /**
      * @throws RenderException
      */
-    public function renderExtractedMethod(GeneratorConfiguration $generatorConfiguration): string
+    public function renderExtractedMethod(string $methodName, GeneratorConfiguration $generatorConfiguration): string
     {
         $renderHelper = new RenderHelper($generatorConfiguration);
 
@@ -74,7 +125,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
             return $this->getRenderer()->renderTemplate(
                 DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ExtractedMethod.phptpl',
                 [
-                    'methodName' => $this->getExtractedMethodName(),
+                    'methodName' => $methodName,
                     'setUp' => $this->getValidatorSetUp(),
                     'check' => $this->getCheck(),
                     'errorHandling' => $renderHelper->validationError($this),
@@ -84,7 +135,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         } catch (PHPMicroTemplateException $exception) {
             // @codeCoverageIgnoreStart
             throw new RenderException(
-                "Can't render extracted method {$this->getExtractedMethodName()}",
+                "Can't render extracted method $methodName",
                 0,
                 $exception,
             );
@@ -92,8 +143,14 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         }
     }
 
-    public function getExtractedMethodName(): string
+    /**
+     * For a validator which derives its method from the method of the validator it was cloned from (a subset of a
+     * composition): appends the suffix to the method, the clones bound to other properties (see withProperty()) derive
+     * from the new method.
+     */
+    protected function deriveExtractedMethod(string $suffix): void
     {
-        return $this->extractedMethodName;
+        $this->method = $this->method->withSuffix($suffix);
+        $this->ownerMethod = $this->method;
     }
 }

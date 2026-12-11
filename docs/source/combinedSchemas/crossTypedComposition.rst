@@ -205,25 +205,26 @@ The check follows these rules:
   ``else``. Unlike a branch whose type doesn't overlap the declared type, which may be a deliberately tolerant
   variant, branches contradicting each other are always an authoring error.
 * ``integer`` is a subtype of ``number``: ``{"type": "number", "allOf": [{"type": "integer"}]}`` is valid
-  and generates an ``int`` property. The ``number`` keywords of the property and of its branches are then
-  applied as ``integer`` keywords: the ``int`` to ``float`` cast is dropped, and ``minimum``, ``maximum``,
-  ``exclusiveMinimum``, ``exclusiveMaximum`` and ``multipleOf`` keep validating the ``int`` value. The same
+  and generates an ``int`` property, which stores ``5`` for the input ``5.0``. ``minimum``, ``maximum``,
+  ``exclusiveMinimum``, ``exclusiveMaximum`` and ``multipleOf`` judge a number by its value, so they keep
+  validating the ``int`` value. The same
   applies to a ``number`` within a multi-type declaration such as ``["number", "null"]``, and to a ``number``
   property narrowed by an ``integer`` declaration of the same property (an ``allOf`` branch of the object, the
   sibling of a ``$ref`` or a matching ``patternProperties`` entry).
 * ``anyOf`` / ``oneOf`` narrow every branch to the declared type on its own. A ``number`` property with an
-  ``integer`` and a ``number`` branch generates an ``int | float`` property: neither the property nor its
-  ``number`` branches cast an ``int`` to ``float``, so the ``integer`` branch sees the ``int``, and an ``int`` is
-  stored as an ``int`` and a ``float`` as a ``float``, whichever branch matches and in whichever order the branches
-  are written. An integer ``default`` stays an ``int`` as well.
-  ``{"type": "number", "oneOf": [{"type": "integer"}, {"type": "number"}]}`` therefore rejects ``5`` (it matches
-  both branches) and accepts ``5.5``.
+  ``integer`` and a ``number`` branch generates an ``int | float`` property, which stores a number as provided
+  (``5`` as ``5``, ``5.0`` as ``5.0``), whichever branch matches and in whichever order the branches are written.
+  No branch casts the number: the branches judge it by its value, an ``integer`` branch accepts ``5.0``, and the
+  range keywords of every branch apply to an ``int`` and a ``float`` alike. An integer ``default`` stays an ``int``
+  as well. ``{"type": "number", "oneOf": [{"type": "integer"}, {"type": "number"}]}`` therefore rejects ``5`` and
+  ``5.0`` (both match both branches) and accepts ``5.5``.
 * The same applies to a ``number`` property whose ``if``, ``then``, ``else`` or ``not`` schema declares
-  ``"type": "integer"``: the property is typed ``int | float`` and the ``int`` reaches the schema uncast.
-  ``{"type": "number", "if": {"minimum": 0}, "then": {"type": "integer"}}`` accepts ``5`` (stored as an ``int``)
-  and ``-1.5``, and rejects ``5.5``. A schema which only inherits ``number`` keeps the ``float`` property. A ``not``
-  whose schema accepts every ``int`` (``{"type": "number", "not": {"type": "integer"}}``) rejects every ``int``, so
-  its getter returns a ``float`` only, while its setter still accepts an ``int`` (which the ``not`` rejects).
+  ``"type": "integer"``: the property is typed ``int | float`` and holds a number as provided.
+  ``{"type": "number", "if": {"minimum": 0}, "then": {"type": "integer"}}`` accepts ``5`` (stored as an ``int``),
+  ``5.0`` (stored as a ``float``) and ``-1.5``, and rejects ``5.5``. A schema which only inherits ``number`` keeps
+  the ``float`` property. A ``not`` whose schema accepts every ``int``
+  (``{"type": "number", "not": {"type": "integer"}}``) rejects every integer, ``5`` as well as ``5.0``, so its
+  getter returns a ``float`` only, while its setter still accepts an ``int`` (which the ``not`` rejects).
 * ``null`` is a type like any other: a declared ``string`` and a ``null`` branch do not overlap. With
   `implicit null <../gettingStarted.html#implicit-null>`__ enabled an optional property additionally accepts
   ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened, and a branch

@@ -17,7 +17,6 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
-use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
 /**
@@ -741,7 +740,7 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     }
 
     // -------------------------------------------------------------------------
-    // Untyped $ref with scalar sibling — applyScalarSiblingMerge early return
+    // Untyped $ref with scalar sibling
     // -------------------------------------------------------------------------
 
     /**
@@ -836,23 +835,31 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Known gap, Draft 2019-09+: a sibling 'object' next to a reference to a definition which
-     * generates no class (`true`, or a definition without object keywords) is not enforced, as there
-     * is no nested class to wire the object type to, so the property accepts a string. Enforcing it
-     * needs a nested class for the sibling, which would also change the root composition branches
-     * referencing such a definition (they carry the asserted object type as well). Pinned until the
-     * object type is enforced there.
+     * Draft 2019-09+: a sibling 'object' next to a reference to a definition which generates no class
+     * (`true`, or a definition without object keywords) is enforced: the property holds the model of
+     * the class generated for the keywords next to the reference and rejects a string. Accepting
+     * every value because the definition has no class to wire the object type to was rejected: the
+     * sibling type applies alongside the reference.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testObjectTypedSiblingOfADefinitionWithoutClassIsNotEnforced(): void
+    public function testObjectTypedSiblingOfADefinitionWithoutClassIsEnforced(): void
     {
         $className = $this->generateClassFromFile(
             'ObjectTypedSiblingOfAClasslessDefinition.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        $this->assertSame('abc', (new $className(['anything' => 'abc']))->getAnything());
-        $this->assertSame('abc', (new $className(['bare' => 'abc']))->getBare());
+        $this->assertSame(['a' => 1], (new $className(['anything' => ['a' => 1]]))->getAnything()->meta()->rawInput());
+        $this->assertSame(['a' => 1], (new $className(['bare' => ['a' => 1]]))->getBare()->meta()->rawInput());
+
+        foreach (['anything', 'bare'] as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => 'abc'],
+                InvalidTypeException::class,
+                "Invalid type for '$propertyName': requires 'object', got 'string'",
+            );
+        }
     }
 
     // -------------------------------------------------------------------------

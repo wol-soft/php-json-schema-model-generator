@@ -11,7 +11,11 @@ use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 
 abstract class AbstractRangeValidatorFactory extends SimplePropertyValidatorFactory
 {
-    public function __construct(private readonly string $typeCheck)
+    /**
+     * @param string|null $typeCheck the PHP function guarding the check (e.g. `is_int`), null to check every number,
+     *                               an int and a float alike
+     */
+    public function __construct(private readonly ?string $typeCheck = null)
     {}
 
     abstract protected function getOperator(): string;
@@ -27,7 +31,7 @@ abstract class AbstractRangeValidatorFactory extends SimplePropertyValidatorFact
     {
         return new PropertyValidator(
             $property,
-            "{$this->typeCheck}(\$value) && \$value {$this->getOperator()} $value",
+            NumberGuard::render($this->typeCheck) . " && \$value {$this->getOperator()} $value",
             $this->getExceptionClass(),
             [$value],
         );

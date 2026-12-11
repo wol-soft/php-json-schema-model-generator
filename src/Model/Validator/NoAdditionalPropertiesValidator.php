@@ -45,7 +45,9 @@ class NoAdditionalPropertiesValidator extends PropertyTemplateValidator implemen
             return '';
         }
 
-        return var_export('/' . addcslashes(join('|', array_keys($json['patternProperties'])), '/') . '/', true);
+        return RenderHelper::exportScalar(
+            '/' . addcslashes(join('|', array_keys($json['patternProperties'])), '/') . '/',
+        );
     }
 
     /**

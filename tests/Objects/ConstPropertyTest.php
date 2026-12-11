@@ -19,6 +19,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionMethod;
 use stdClass;
@@ -41,6 +42,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $object->getIntegerProperty());
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('nestedConstStructureDataProvider')]
     public function testNotProvidedOptionalNestedConstPropertyIsValid(string $file): void
     {
@@ -60,6 +62,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validArrayConstValues')]
     public function testProvidedArrayConstPropertyIsValid(string $file, ?array $value): void
     {
@@ -85,6 +88,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('invalidArrayConstDataProvider')]
     public function testNotMatchingArrayConstPropertyThrowsAnException(
         string $file,
@@ -113,6 +117,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('nestedConstStructureDataProvider')]
     public function testNullForNestedConstPropertyWithImplicitNullDisabledThrowsAnException(string $file): void
     {

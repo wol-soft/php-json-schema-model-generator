@@ -274,6 +274,13 @@ While the branch is active the declared type is still enforced. A property which
     are transformed while the branch is the active one. A filter on the items of the ``if`` condition is rejected with a
     ``SchemaException``: the condition only selects the branch and never transforms the stored value. See `Filters on array items <../nonStandardExtensions/filter.html#filters-on-array-items>`__.
 
+.. note::
+
+    A branch must not lead back to the schema it is a branch of without descending into the value (a ``$ref`` to the
+    schema itself or to a schema which composes it again): the schema would require itself for the very same value and
+    the generator rejects it with a ``SchemaException``. See
+    `A recursion has to descend into the value <../generic/references.html#a-recursion-has-to-descend-into-the-value>`__.
+
 Property and item evaluation propagation
 ----------------------------------------
 
@@ -291,7 +298,11 @@ At most two of the three branches actually execute per validation call, so the e
 contribution is: (``if``'s + ``then``'s) when the condition holds, or (``else``'s) when it does
 not. Each contributing branch credits property names claimed by its ``properties``,
 ``patternProperties``, and ``additionalProperties`` (per key with a passing value), and — on the
-array side — the indices claimed by its ``items``/``additionalItems``/``contains``.
+array side — the indices claimed by its ``items``, ``prefixItems`` and ``additionalItems`` and the
+indices its ``contains`` matched, as far as the draft gives the keyword an annotation:
+``prefixItems`` and the ``items`` behind it from Draft 2020-12 on, ``additionalItems`` behind a
+tuple ``items`` up to Draft 2019-09, and ``contains`` from Draft 2020-12 on (see
+`Unevaluated Items <../complexTypes/array.html#unevaluated-items>`__).
 
 Because branch outcomes depend on the input, the evaluated set is derived per validation call
 and refreshed whenever the model is mutated. A conditional that fails as a whole (for example a
@@ -317,8 +328,10 @@ enclosing branch, to any depth.
     identical extras behaviour but one writing the keyword and the other omitting it will
     therefore credit different evaluated sets. This is a spec-mandated distinction from
     JSON Schema 2019-09. The same rule applies on the array side: an explicit ``additionalItems``
-    credits the indices past the tuple, and an explicit ``items: true`` or ``items: {}`` credits
-    every index. An explicit ``unevaluatedProperties: true`` or ``unevaluatedItems: true`` inside
+    behind a tuple ``items`` (up to Draft 2019-09) or an explicit ``items`` behind a
+    ``prefixItems`` tuple (Draft 2020-12) credits the indices past the tuple, and an explicit
+    ``items: true`` or ``items: {}`` without a tuple credits every index. An explicit
+    ``unevaluatedProperties: true`` or ``unevaluatedItems: true`` inside
     a branch likewise credits every key or index, while omitting these keywords credits nothing.
 
 .. note::

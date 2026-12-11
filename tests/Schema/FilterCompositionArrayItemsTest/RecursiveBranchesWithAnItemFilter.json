@@ -1,0 +1,136 @@
+{
+  "type": "object",
+  "definitions": {
+    "allOfNode": {
+      "type": "array",
+      "allOf": [
+        {
+          "items": [
+            {
+              "type": "string",
+              "filter": [
+                {
+                  "filter": "dateTime",
+                  "outputFormat": "Ymd"
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/allOfNode"
+            }
+          ]
+        }
+      ]
+    },
+    "anyOfNode": {
+      "type": "array",
+      "anyOf": [
+        {
+          "items": [
+            {
+              "type": "string",
+              "filter": [
+                {
+                  "filter": "dateTime",
+                  "outputFormat": "Ymd"
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/anyOfNode"
+            }
+          ]
+        },
+        {
+          "maxItems": 0
+        }
+      ]
+    },
+    "oneOfNode": {
+      "type": "array",
+      "oneOf": [
+        {
+          "items": [
+            {
+              "type": "string",
+              "filter": [
+                {
+                  "filter": "dateTime",
+                  "outputFormat": "Ymd"
+                }
+              ]
+            },
+            {
+              "$ref": "#/definitions/oneOfNode"
+            }
+          ],
+          "minItems": 1
+        },
+        {
+          "maxItems": 0
+        }
+      ]
+    },
+    "thenNode": {
+      "type": "array",
+      "if": {
+        "minItems": 1
+      },
+      "then": {
+        "items": [
+          {
+            "type": "string",
+            "filter": [
+              {
+                "filter": "dateTime",
+                "outputFormat": "Ymd"
+              }
+            ]
+          },
+          {
+            "$ref": "#/definitions/thenNode"
+          }
+        ]
+      }
+    },
+    "elseNode": {
+      "type": "array",
+      "if": {
+        "maxItems": 0
+      },
+      "else": {
+        "items": [
+          {
+            "type": "string",
+            "filter": [
+              {
+                "filter": "dateTime",
+                "outputFormat": "Ymd"
+              }
+            ]
+          },
+          {
+            "$ref": "#/definitions/elseNode"
+          }
+        ]
+      }
+    }
+  },
+  "properties": {
+    "allOfTree": {
+      "$ref": "#/definitions/allOfNode"
+    },
+    "anyOfTree": {
+      "$ref": "#/definitions/anyOfNode"
+    },
+    "oneOfTree": {
+      "$ref": "#/definitions/oneOfNode"
+    },
+    "thenTree": {
+      "$ref": "#/definitions/thenNode"
+    },
+    "elseTree": {
+      "$ref": "#/definitions/elseNode"
+    }
+  }
+}

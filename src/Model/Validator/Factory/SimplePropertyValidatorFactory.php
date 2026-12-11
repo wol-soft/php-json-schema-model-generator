@@ -9,6 +9,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
@@ -31,6 +32,12 @@ abstract class SimplePropertyValidatorFactory extends AbstractValidatorFactory
             $validator = $validator->withJsonPointer(
                 $propertySchema->getPointer() . '/' . JsonSchemaUtil::encodePointer($this->key),
             );
+        }
+
+        // A property without a type runs the factories of every type, which register the range keywords for both
+        // `integer` and `number`
+        if ($validator instanceof PropertyValidator && $validator->isDuplicateIn($property)) {
+            return;
         }
 
         $property->addValidator($validator);

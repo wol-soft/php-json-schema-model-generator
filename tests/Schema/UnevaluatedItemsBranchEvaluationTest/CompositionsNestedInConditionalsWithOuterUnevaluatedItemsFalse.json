@@ -1,0 +1,109 @@
+{
+  "type": "object",
+  "properties": {
+    "allOfInThen": {
+      "type": "array",
+      "if": {
+        "minItems": 1
+      },
+      "then": {
+        "allOf": [
+          {
+            "prefixItems": [
+              true
+            ]
+          }
+        ]
+      },
+      "unevaluatedItems": false
+    },
+    "anyOfInElse": {
+      "type": "array",
+      "if": {
+        "minItems": 2
+      },
+      "else": {
+        "anyOf": [
+          {
+            "prefixItems": [
+              true
+            ]
+          }
+        ]
+      },
+      "unevaluatedItems": false
+    },
+    "allOfInCondition": {
+      "type": "array",
+      "if": {
+        "allOf": [
+          {
+            "prefixItems": [
+              {
+                "const": "a"
+              }
+            ]
+          }
+        ]
+      },
+      "then": true,
+      "unevaluatedItems": false
+    },
+    "ifInThen": {
+      "type": "array",
+      "if": {
+        "contains": {
+          "const": "a"
+        }
+      },
+      "then": {
+        "if": {
+          "contains": {
+            "const": "b"
+          }
+        }
+      },
+      "unevaluatedItems": false
+    },
+    "ifInElse": {
+      "type": "array",
+      "if": {
+        "contains": {
+          "const": "a"
+        }
+      },
+      "else": {
+        "if": {
+          "contains": {
+            "const": "b"
+          }
+        }
+      },
+      "unevaluatedItems": false
+    },
+    "allOfInFailingThen": {
+      "type": "array",
+      "anyOf": [
+        {
+          "if": {
+            "minItems": 1
+          },
+          "then": {
+            "allOf": [
+              {
+                "prefixItems": [
+                  true
+                ]
+              }
+            ],
+            "maxItems": 1
+          }
+        },
+        {
+          "maxItems": 10
+        }
+      ],
+      "unevaluatedItems": false
+    }
+  }
+}

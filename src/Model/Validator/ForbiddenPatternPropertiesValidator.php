@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\RenderHelper;
 
 /**
  * Validator for patternProperties where the pattern schema is `false`.
@@ -52,8 +53,8 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
 
     public function getCheck(): string
     {
-        $patternLiteral = var_export('/' . addcslashes($this->pattern, '/') . '/', true);
-        $pointerLiteral = var_export($this->patternPointer, true);
+        $patternLiteral = RenderHelper::exportScalar('/' . addcslashes($this->pattern, '/') . '/');
+        $pointerLiteral = RenderHelper::exportScalar($this->patternPointer);
 
         return <<<PHP
             (function () use (\$properties, &\$invalidProperties) {

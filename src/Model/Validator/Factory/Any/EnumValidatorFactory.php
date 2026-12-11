@@ -6,12 +6,14 @@ namespace PHPModelGenerator\Model\Validator\Factory\Any;
 
 use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\JsonValue;
@@ -53,8 +55,9 @@ class EnumValidatorFactory extends AbstractValidatorFactory
         $allowedValues = JsonValue::unique($allowedValues);
         $this->warnAboutEqualNumbers($schemaProcessor, $property, $propertySchema, $allowedValues);
 
-        // no type information provided - inherit the types from the enum values
-        if (!$property->getType()) {
+        // no type information provided - inherit the types from the enum values. A property which holds the model of
+        // a nested class stays untyped: the property holds the model, the enum compares the provided data.
+        if (!$property->getType() && !ObjectInstantiationDecorator::isAppliedTo($property)) {
             $typesOfEnum = array_unique(array_map(
                 static fn($value): string => TypeConverter::gettypeToInternal(gettype($value)),
                 $allowedValues,
@@ -87,17 +90,20 @@ class EnumValidatorFactory extends AbstractValidatorFactory
             $allowedValues[] = null;
         }
 
-        NumericLiteral::registerNormalization($property, $allowedValues);
+        $validator = (new EnumValidator($property, $allowedValues, $implicitNullAdded))
+            ->withJsonPointer($propertySchema->getPointer() . '/enum');
 
-        $property->addValidator(
-            (new EnumValidator(
-                $property,
-                $allowedValues,
-                NumericLiteral::comparedLiterals($property, $allowedValues),
-                $implicitNullAdded,
-            ))->withJsonPointer($propertySchema->getPointer() . '/enum'),
-            3,
-        );
+        // The enum of the schema of a class (the root of a schema file) constrains the object itself. No property of
+        // a class holds the object, so the validator is rendered with the validators of the object. It compares the
+        // data of the whole object: as a post composition validator it validates the state of the object after an
+        // update. An object level validator (eg. maxProperties) only receives the updated key of an update.
+        if ($property instanceof BaseProperty) {
+            $schema->addPostCompositionValidator($validator);
+
+            return;
+        }
+
+        $property->addValidator($validator, 3);
     }
 
     /**

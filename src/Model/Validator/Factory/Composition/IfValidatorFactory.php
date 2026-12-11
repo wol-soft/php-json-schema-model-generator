@@ -41,6 +41,7 @@ class IfValidatorFactory
         }
 
         $this->assertSingleBranchSchemasAreWellFormed($property, $propertySchema, ['if', 'then', 'else']);
+        $this->assertNoCompositionCycle($schemaProcessor, $schema, $property, $propertySchema);
 
         $json = $propertySchema->getJson();
 
@@ -136,6 +137,7 @@ class IfValidatorFactory
                     $property->isRequired(),
                 ),
                 $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($compositionSchema),
+                $schema->getSchemaDictionary()->getReferencedSchemaChain($compositionSchema, $schemaProcessor),
             );
 
             // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
@@ -170,8 +172,7 @@ class IfValidatorFactory
                 $property,
             ): void {
                 if (++$resolvedConditionalSchemas === count($conditionalSchemas)) {
-                    (new NumberRetyper($schemaProcessor, $schema))
-                        ->retypeForIntegerSchemas($property, $conditionalSchemas);
+                    (new NumberRetyper($schemaProcessor))->retypeForIntegerSchemas($property, $conditionalSchemas);
                 }
             });
         }

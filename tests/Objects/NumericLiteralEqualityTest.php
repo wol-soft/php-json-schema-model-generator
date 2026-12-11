@@ -14,17 +14,15 @@ use TypeError;
 
 /**
  * JSON Schema compares numbers by their value: 1 and 1.0 are the same number, so a value equal to an `enum` or
- * `const` literal of the other numeric PHP type (int / float) matches the literal. The generated checks compare
- * strictly, so the value and the literals are brought to the same type before:
+ * `const` literal of the other numeric PHP type (int / float) matches the literal. The generated checks list every
+ * numeric literal in each PHP form which holds exactly its value (1 as 1 and 1.0, 2.5 as 2.5 only, 2^53 + 1 as the
+ * int only) and compare strictly against the list, independent of the type of the property. The type of the property
+ * only decides the form the value is stored in: a single numeric type casts the value to it before the validation,
+ * any other property (untyped, `int | float`) holds the number as provided.
  *
- * - A property whose type check admits a single numeric type (a `number`, which casts an int to float, or an
- *   `integer`) compares against its literals converted to that type at generation time.
- * - Any other property (untyped, `int | float`) replaces a value equal to a literal of the other numeric type with
- *   that literal before the validation, in the constructor and in the setter; the raw model data keeps the input.
- *
- * Comparing loosely (`==`) instead was rejected: it accepts values the generated type hint doesn't (e.g. 5.0 for the
- * `int` hint of `{"const": 5}`), so the getter would throw a TypeError. Replacing the value with the literal also for
- * a `number` or `integer` property was rejected: a `number` would store the int literal behind its `float` hint.
+ * Comparing loosely (`==`) instead was rejected: it matches the float 2^53 to the int literal 2^53 + 1, a different
+ * number, and a numeric string to a number. Replacing a value with the literal it equals was rejected: an int | float
+ * property stored 1 or 1.0 depending on how the schema spelled the literal instead of the provided number.
  */
 #[ApplicableDrafts]
 class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
@@ -47,9 +45,10 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
      * strict types). Implicit null is disabled, so the setters are not nullable, except the one of the retyped number,
      * whose composition-typed setter is nullable (a known gap tracked separately).
      *
-     * The rules the table follows: a `number` stores a float, an `integer` an int (it rejects 1.0, a known gap), and a
-     * property without a single numeric type stores the enum / const value the input equals. The constructor keeps the
-     * input in the raw model data.
+     * The rules the table follows: a property whose type is a single numeric type, declared or derived from its
+     * literals, stores that type: a `number` a float, an `integer` an int (it accepts a float equal to an int as the
+     * int, the setter's int parameter doesn't). Any other property (int | float, untyped) holds the number as
+     * provided. The constructor keeps the input in the raw model data.
      *
      * Beyond the table: an untyped enum and a ["number", "string"] enum mixing numbers and strings, a number narrowed
      * to int by its allOf (by an allOf branch of the object: see NumberNarrowedByMergeTest), an enum branch, the
@@ -132,13 +131,14 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
         // The integral float default of an integer is the int, like a const or an enum value of an integer. Keeping
         // the float was rejected: the generated class rejected its own default as no integer.
         $this->assertSame(5, $object->getIntegerWithFloatDefault());
-        // The same holds for a number narrowed to int by its allOf, while an int | float keeps the float it hands out
-        // for the input 5.0 as well.
+        // The same holds for a number narrowed to int by its allOf, while an int | float keeps the float default like
+        // any float it gets.
         $this->assertSame(5, $object->getNarrowedWithFloatDefault());
         $this->assertSame(5.0, $object->getIntOrFloatWithFloatDefault());
 
         // property => [input, expected message]. The provided value is named as the class holds it: a number casts the
-        // int 2 to the float 2.0, which the message tells from the int by its fractional part.
+        // int 2 to the float 2.0, which the message tells from the int by its fractional part, a property typed int by
+        // its literals casts an integral float to the int.
         $rejectedValues = [
             'numberIntsAndFloats' => [2, "Value for 'numberIntsAndFloats' must be one of [1,2.5], got 2.0"],
             'untypedIntsAndFloats' => [2.0, "Value for 'untypedIntsAndFloats' must be one of [1,2.5], got 2.0"],
@@ -146,12 +146,12 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 2,
                 "Value for 'numberRetypedIntegralFloatAndFloat' must be one of [1.0,2.5], got 2",
             ],
-            // 2^53 + 1 has no float counterpart: the float 2^53 merely compares loosely equal to it. Replacing the
-            // float with the int literal was rejected, it stored a different number than the one provided.
+            // 2^53 + 1 has no float counterpart: the float 2^53 merely compares loosely equal to it, so the literal is
+            // compared as the int only. The int | string property holds the float 2^53 as the int it equals exactly.
             'untypedBeyondFloatPrecisionEnum' => [
                 9007199254740992.0,
                 "Value for 'untypedBeyondFloatPrecisionEnum' must be one of [9007199254740993,\"a\"], got"
-                    . ' 9007199254740992.0',
+                    . ' 9007199254740992',
             ],
             // The float 2^63 compares loosely equal to PHP_INT_MAX, but is beyond the int range: it is rejected without
             // being cast to int, which isn't representable (a warning from PHP 8.5 on).
@@ -160,7 +160,7 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
                 "Value for 'untypedIntMaxConst' must be 9223372036854775807, got 9.223372036854776e+18",
             ],
             'numberConstInt' => [6, "Value for 'numberConstInt' must be 5, got 6.0"],
-            'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6.0"],
+            'untypedConstInt' => [6.0, "Value for 'untypedConstInt' must be 5, got 6"],
         ];
 
         foreach ($rejectedValues as $propertyName => [$input, $expectedMessage]) {
@@ -182,19 +182,19 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'integerOnlyInts' => [
                 '?int',
                 'int',
-                [1, self::REJECTED, self::REJECTED, 2, self::REJECTED, self::REJECTED, self::REJECTED],
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
                 [1, self::TYPE_ERROR, self::TYPE_ERROR, 2, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
             ],
             'integerIntegralFloats' => [
                 '?int',
                 'int',
-                [1, self::REJECTED, self::REJECTED, 2, self::REJECTED, self::REJECTED, self::REJECTED],
+                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
                 [1, self::TYPE_ERROR, self::TYPE_ERROR, 2, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
             ],
             'integerIntsAndFloats' => [
                 '?int',
                 'int',
-                [1, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED],
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED],
                 [
                     1,
                     self::TYPE_ERROR,
@@ -208,7 +208,7 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'integerIntegralFloatAndFloat' => [
                 '?int',
                 'int',
-                [1, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED],
+                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED, self::REJECTED],
                 [
                     1,
                     self::TYPE_ERROR,
@@ -222,13 +222,13 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'integerConstInt' => [
                 '?int',
                 'int',
-                [5, self::REJECTED, self::REJECTED, self::REJECTED],
+                [5, 5, self::REJECTED, self::REJECTED],
                 [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
             ],
             'integerConstIntegralFloat' => [
                 '?int',
                 'int',
-                [5, self::REJECTED, self::REJECTED, self::REJECTED],
+                [5, 5, self::REJECTED, self::REJECTED],
                 [5, self::TYPE_ERROR, self::TYPE_ERROR, self::TYPE_ERROR],
             ],
             'numberOnlyInts' => [
@@ -282,8 +282,8 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'intOrNumberOnlyInts' => [
                 'int|float|null',
                 'int|float',
-                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
-                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::REJECTED],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::TYPE_ERROR],
             ],
             'intOrNumberOnlyFloats' => [
                 'int|float|null',
@@ -294,20 +294,20 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'intOrNumberIntegralFloats' => [
                 'int|float|null',
                 'int|float',
-                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
-                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::REJECTED],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::TYPE_ERROR],
             ],
             'intOrNumberIntsAndFloats' => [
                 'int|float|null',
                 'int|float',
-                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
-                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
             ],
             'intOrNumberIntegralFloatAndFloat' => [
                 'int|float|null',
                 'int|float',
-                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
-                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
             ],
             'intOrNumberConstInt' => [
                 '?int',
@@ -330,8 +330,8 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'numberRetypedOnlyInts' => [
                 'int|float|null',
                 'int|float|null',
-                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::REJECTED],
-                [1, 1, self::REJECTED, 2, 2, self::REJECTED, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::REJECTED],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::TYPE_ERROR],
             ],
             'numberRetypedOnlyFloats' => [
                 'int|float|null',
@@ -342,20 +342,20 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'numberRetypedIntegralFloats' => [
                 'int|float|null',
                 'int|float|null',
-                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::REJECTED],
-                [1.0, 1.0, self::REJECTED, 2.0, 2.0, self::REJECTED, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::REJECTED],
+                [1, 1.0, self::REJECTED, 2, 2.0, self::REJECTED, self::TYPE_ERROR],
             ],
             'numberRetypedIntsAndFloats' => [
                 'int|float|null',
                 'int|float|null',
-                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
-                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
             ],
             'numberRetypedIntegralFloatAndFloat' => [
                 'int|float|null',
                 'int|float|null',
-                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
-                [1.0, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
             ],
             'numberRetypedConstInt' => [
                 '?int',
@@ -410,8 +410,8 @@ class NumericLiteralEqualityTest extends AbstractPHPModelGeneratorTestCase
             'untypedIntsAndFloats' => [
                 'int|float|null',
                 'int|float',
-                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
-                [1, 1, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::REJECTED],
+                [1, 1.0, self::REJECTED, self::REJECTED, self::REJECTED, 2.5, self::TYPE_ERROR],
             ],
             'untypedIntegralFloatAndFloat' => [
                 '?float',

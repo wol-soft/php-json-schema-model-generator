@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Exception\Object\InvalidUnevaluatedPropertiesException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
@@ -64,6 +65,11 @@ class UnevaluatedPropertiesValidator extends AbstractUnevaluatedPropertiesValida
             ],
             $propertyName,
         );
+
+        $this->templateValues['validationMethod'] = ReservedMethodName::reserve(
+            $compositionScope,
+            RenderHelper::extractedMethodNameCandidate($this->property, 'UnevaluatedProperty'),
+        );
     }
 
     /**
@@ -87,13 +93,14 @@ class UnevaluatedPropertiesValidator extends AbstractUnevaluatedPropertiesValida
     }
 
     /**
-     * Initialize all variables which are required to execute an unevaluated properties validator.
+     * The values are validated by a closure which reads them as `$properties` and reports the invalid ones by
+     * `$invalidProperties`
      */
     public function getValidatorSetUp(): string
     {
-        return '
+        return <<<'CODE'
             $properties = $value;
             $invalidProperties = [];
-        ';
+            CODE;
     }
 }

@@ -25,6 +25,7 @@ use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\BranchNameResolver;
+use PHPModelGenerator\Utils\RenderHelper;
 
 abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFactory
 {
@@ -57,7 +58,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         (new BranchTypeConflictChecker($schemaProcessor->getGeneratorConfiguration()))
             ->assertSatisfiable($property, $compositionProperties, $this->key);
         (new CompositionTypeTransfer())->transfer($property, $compositionProperties, $this->key === 'allOf');
-        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($property, $compositionProperties);
+        (new NumberRetyper($schemaProcessor))->retypeForNarrowedType($property);
     }
 
     /**
@@ -155,6 +156,41 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                 );
             }
         }
+    }
+
+    /**
+     * Reject a composition which leads back to the schema it composes without descending into the value: the schema
+     * requires itself for the very same value and the generated validation never terminates. Every composition
+     * validates all of its branches, so the cycle is rejected for any composition keyword (also for the branch of a
+     * not or an if/then/else) and for any chain of references and compositions, not only for a direct self reference.
+     *
+     * The walk starts at the schema of the composed property and covers all composition keywords of it, the first
+     * composition factory which processes the property reports the cycle.
+     *
+     * @throws SchemaException
+     */
+    protected function assertNoCompositionCycle(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        PropertyInterface $property,
+        JsonSchema $propertySchema,
+    ): void {
+        $cycle = $schemaProcessor->getCompositionCycleDetector()
+            ->findCycle($propertySchema, $schema->getSchemaDictionary());
+
+        if ($cycle === []) {
+            return;
+        }
+
+        throw new SchemaException(
+            sprintf(
+                "Composition of property '%s' in file %s references itself without descending into the value: %s",
+                $property->getName(),
+                $propertySchema->getFile(),
+                implode(' -> ', array_map(static fn(string $location): string => "'$location'", $cycle)),
+            ),
+            $propertySchema,
+        );
     }
 
     /**
@@ -403,6 +439,10 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      *                                                    inherited rather than author-declared
      *                                                    (see BranchTypeInheritance) - excluded
      *                                                    from the vacuous-branch check below.
+     * @param bool             $requiredBranches         Whether the branches are built as required
+     *                                                    properties (a null value does not satisfy
+     *                                                    the type of a branch) although the property
+     *                                                    which owns the composition may be optional.
      *
      * @return CompositionPropertyDecorator[]
      *
@@ -415,6 +455,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         JsonSchema $propertySchema,
         bool $merged,
         array $injectedTypeBranchIndices = [],
+        bool $requiredBranches = false,
     ): array {
         $propertyFactory = new PropertyFactory();
         $compositionProperties = [];
@@ -485,9 +526,10 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                     $schema,
                     $this->getBranchPropertyName($property),
                     $compositionSchema,
-                    $property->isRequired(),
+                    $requiredBranches || $property->isRequired(),
                 ),
                 $draft,
+                $schema->getSchemaDictionary()->getReferencedSchemaChain($compositionSchema, $schemaProcessor),
             );
 
             // The branch is judged as the author wrote it, not by the property which was built for
@@ -569,7 +611,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
 
         $presenceCheck = $property instanceof BaseProperty
             ? 'true'
-            : 'array_key_exists(' . var_export($property->getName(), true) . ', $modelData)';
+            : 'array_key_exists(' . RenderHelper::exportScalar($property->getName()) . ', $modelData)';
 
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.

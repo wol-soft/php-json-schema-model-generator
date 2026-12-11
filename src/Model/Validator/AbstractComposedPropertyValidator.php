@@ -14,6 +14,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\RenderedMethod;
 use PHPModelGenerator\Utils\RenderHelper;
+use PHPModelGenerator\Utils\TypeCheck;
 
 abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidator
 {
@@ -121,10 +122,10 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      * Identifier under which this validator's per-call result (the union of indices claimed
      * by successful array-side branches) is cached on the model instance. When set, the
      * composition template writes the result wholesale to `$this->_compositionAnnotated[$slotKey]`
-     * at end-of-IIFE: `[]` on whole-composition failure, the union otherwise. Null when the
-     * validator is not part of an array-side tracking chain — the template then takes its
-     * pre-existing object-side path against `$this->_compositionEvaluations[$validatorIndex]`
-     * instead.
+     * at end-of-IIFE: the union also if the composition as a whole fails (see ComposedItem.phptpl),
+     * `[]` for a not. Null when the validator is not part of an array-side tracking chain — the
+     * template then takes its pre-existing object-side path against
+     * `$this->_compositionEvaluations[$validatorIndex]` instead.
      */
     public function setSlotKey(string $slotKey): void
     {
@@ -146,6 +147,51 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     public function isNotComposition(): bool
     {
         return $this->compositionProcessor === NotValidatorFactory::class;
+    }
+
+    /**
+     * Whether a branch of the composition reads or records evaluated indices (see
+     * CompositionPropertyDecorator::tracksEvaluatedItems()): the composition then validates such a branch in an
+     * evaluation scope of its own and hands the indices of its succeeding branches to the enclosing array, also if the
+     * composition as a whole fails (see ComposedItem.phptpl), like the slot of an array-side composition (see
+     * getSlotKey()).
+     */
+    public function tracksEvaluatedItems(): bool
+    {
+        foreach ($this->composedProperties as $composedProperty) {
+            if ($composedProperty->tracksEvaluatedItems()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The condition a value has to fulfil to be evaluated by the composition: the type check of the property passes.
+     *
+     * In error collection mode a failed type check reports its error and the validation of the property goes on. Every
+     * branch of a composition inherits the type of the property, so the composition would restate the very same type
+     * error as the failure of each of its branches. Stopping the validation of the property after a failed type check
+     * was rejected: it would also hide the errors of the keywords which don't depend on the type (enum, const), the
+     * scope is the compositions. In direct mode the type check throws before the composition is reached, no condition
+     * is rendered.
+     */
+    protected function buildTypeGuard(): string
+    {
+        if (!$this->generatorConfiguration->collectErrors()) {
+            return '';
+        }
+
+        $conditions = [];
+
+        foreach ($this->property->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof TypeCheckInterface) {
+                $conditions[] = TypeCheck::buildPassingCondition($validator->getValidator()->getCheck());
+            }
+        }
+
+        return implode(' && ', $conditions);
     }
 
     /**

@@ -262,6 +262,19 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
     }
 
     /**
+     * The file://localhost URL of a local path. Appending the path to 'file://localhost' as it is works for a Unix
+     * path only: a Windows path (C:\Users\...) gives no URL at all, so a schema using it as $id silently resolves its
+     * references against the document instead. The path of the URL needs forward slashes and a slash in front of the
+     * drive letter (file://localhost/C:/Users/...), which the file stream wrapper of PHP opens on Windows.
+     */
+    protected function getLocalFileUrl(string $path): string
+    {
+        $urlPath = str_replace('\\', '/', $path);
+
+        return 'file://localhost' . (str_starts_with($urlPath, '/') ? '' : '/') . $urlPath;
+    }
+
+    /**
      * Generate a class from a given JSON schema string and return the FQCN
      *
      * @throws FileSystemException
@@ -545,6 +558,21 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         $pattern = '/^' . str_replace(preg_quote('%class%', '/'), '[A-Za-z0-9_]+', preg_quote($template, '/')) . '$/';
 
         $this->assertMatchesRegularExpression($pattern, $actualMessage);
+    }
+
+    /**
+     * The exception a model throws for a violation: with collected errors every violation is part of an
+     * ErrorRegistryException, otherwise the exception of the violation itself is thrown.
+     *
+     * @param class-string<ValidationException> $exceptionClass
+     *
+     * @return class-string<JSONModelValidationException>
+     */
+    protected function getExpectedExceptionClass(
+        GeneratorConfiguration $configuration,
+        string $exceptionClass,
+    ): string {
+        return $configuration->collectErrors() ? ErrorRegistryException::class : $exceptionClass;
     }
 
     /**

@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "minimum": 2,
+      "multipleOf": 2
+    }
+  }
+}

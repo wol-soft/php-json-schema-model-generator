@@ -1,6 +1,6 @@
 is_array($value) && ($unevaluatedItems = $this->collectUnevaluatedIndices(
     $value,
-    {{ var_export(arrayPropertyName, true) }},
+    {{ arrayPropertyNameLiteral }},
     {{ compositionSlotKeys }},
     {{ siblingTupleItemsCount }},
     {{ siblingCoversTail }},
