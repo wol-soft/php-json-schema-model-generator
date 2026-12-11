@@ -301,6 +301,49 @@ class PhpAttributeTest extends AbstractPHPModelGeneratorTestCase
             $reflectionClass->getProperty('acrossCompositions'),
             ['/allOf/0/properties/acrossCompositions', '/oneOf/0/properties/acrossCompositions'],
         );
+
+        // Identical branches share one class, so the properties of the second branch are the ones built for the
+        // first branch. Each branch still declares the property at its own location.
+        $identicalBranchesClass = new ReflectionClass(
+            $reflectionClass->getMethod('getIdenticalBranches')->getReturnType()->getName(),
+        );
+        $branchesPointer = '/properties/identicalBranches';
+
+        // two identical inline branches
+        $this->assertPropertyHasExactPointers(
+            $identicalBranchesClass->getProperty('inline'),
+            ["$branchesPointer/anyOf/0/properties/inline", "$branchesPointer/anyOf/1/properties/inline"],
+        );
+        // a composition inside two identical branches
+        $this->assertPropertyHasExactPointers(
+            $identicalBranchesClass->getProperty('nested'),
+            [
+                "$branchesPointer/anyOf/0/allOf/0/properties/nested",
+                "$branchesPointer/anyOf/1/allOf/0/properties/nested",
+            ],
+        );
+        // two identical branches referencing the same definition
+        $this->assertPropertyHasExactPointers(
+            $identicalBranchesClass->getProperty('referenced'),
+            ["$branchesPointer/allOf/0/properties/referenced", "$branchesPointer/allOf/1/properties/referenced"],
+        );
+        // identical then and else branches
+        $this->assertPropertyHasExactPointers(
+            $identicalBranchesClass->getProperty('conditional'),
+            ["$branchesPointer/then/properties/conditional", "$branchesPointer/else/properties/conditional"],
+        );
+
+        // A recursive reference is a proxy of the property of the definition. The proxy points to its own reference
+        // site, and keeps the pointers of a composition which declares the property as well.
+        $nodeClass = new ReflectionClass($reflectionClass->getMethod('getTree')->getReturnType()->getName());
+        $this->assertPropertyHasExactPointers(
+            $nodeClass->getProperty('child'),
+            ['/definitions/node/properties/child', '/definitions/node/anyOf/0/properties/child'],
+        );
+        $this->assertPropertyHasExactPointers(
+            $nodeClass->getProperty('label'),
+            ['/definitions/node/anyOf/0/properties/label'],
+        );
     }
 
     /**

@@ -149,7 +149,8 @@ composition branch receive synthesised attributes:
   pointer is prepended. A property defined by the branches of several compositions (e.g. an
   ``allOf`` and a ``oneOf``) receives the pointers of all of them. A branch which defines the
   property by a ``$ref`` contributes the pointer of the reference, not the pointer of the
-  referenced definition.
+  referenced definition. Identical branches share one generated class, each of them still
+  contributes the pointer into the branch itself.
 
 - **JSON_SCHEMA**: a single ``#[JsonSchema]`` attribute is emitted whose value is a synthesised
   JSON object containing the composition keyword (``allOf``, ``anyOf``, ``oneOf``, or

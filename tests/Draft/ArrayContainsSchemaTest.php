@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\Arrays\MaxContainsException;
 use PHPModelGenerator\Exception\Arrays\MinContainsException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -20,6 +21,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class ArrayContainsSchemaTest extends AbstractPHPModelGeneratorTestCase
 {
+    private const array CONTAINS_FALSE_PROPERTIES = [
+        'containsFalse',
+        'containsFalseUpToNone',
+        'containsFalseWithMinContainsOne',
+    ];
+
     #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodDataProvider')]
     public function testContainsWithATupleSchema(GeneratorConfiguration $configuration): void
@@ -72,14 +79,16 @@ class ArrayContainsSchemaTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['property' => [['a'], [1]]],
             $this->getExpectedExceptionClass($configuration, MinContainsException::class),
-            "Array 'property' must not contain less than 2 items matching the contains constraint, 1 matching items provided",
+            "Array 'property' must not contain less than 2 items matching the contains constraint,"
+                . ' 1 matching items provided',
         );
 
         $this->assertInstantiationFailsWithMessage(
             $className,
             ['property' => [['a'], ['b'], ['c'], ['d']]],
             $this->getExpectedExceptionClass($configuration, MaxContainsException::class),
-            "Array 'property' must not contain more than 3 items matching the contains constraint, 4 matching items provided",
+            "Array 'property' must not contain more than 3 items matching the contains constraint,"
+                . ' 4 matching items provided',
         );
 
         // Without a matching item the contains constraint fails, with collected errors also the minimum
@@ -137,37 +146,82 @@ class ArrayContainsSchemaTest extends AbstractPHPModelGeneratorTestCase
     /**
      * minContains is unknown before Draft 2019-09: `minContains: 0` doesn't lift the requirement of one matching item
      * in Draft 7, an empty array fails the contains. Testing the keyword in the schema without asking the draft was
-     * rejected: it accepted the empty array in Draft 7.
+     * rejected: it accepted the empty array in Draft 7. `contains: false` rejects every array whatever minContains is.
      */
     #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_07)]
     #[DataProvider('validationMethodDataProvider')]
     public function testMinContainsZeroIsIgnoredBeforeDraft2019(GeneratorConfiguration $configuration): void
     {
-        $className = $this->generateClassFromFile('ContainsWithMinContainsZero.json', $configuration);
+        $recordingLogger = new RecordingLogger();
+        $className = $this->generateClassFromFile(
+            'ContainsWithMinContainsZero.json',
+            $configuration->setLogger($recordingLogger),
+        );
 
         $this->assertSame(['a'], (new $className(['property' => ['a']]))->getProperty());
 
-        foreach ([[], [1]] as $propertyValue) {
-            $this->assertInstantiationFailsWithMessage(
-                $className,
-                ['property' => $propertyValue],
-                $this->getExpectedExceptionClass($configuration, ContainsException::class),
-                "No item in array 'property' matches the 'contains' constraint",
-            );
+        foreach (['property', ...self::CONTAINS_FALSE_PROPERTIES] as $property) {
+            foreach ([[], [1]] as $propertyValue) {
+                $this->assertInstantiationFailsWithMessage(
+                    $className,
+                    [$property => $propertyValue],
+                    $this->getExpectedExceptionClass($configuration, ContainsException::class),
+                    "No item in array '$property' matches the 'contains' constraint",
+                );
+            }
+        }
+
+        foreach (self::CONTAINS_FALSE_PROPERTIES as $property) {
+            $this->assertTrue($this->hasContainsFalseWarning($recordingLogger, $property));
         }
     }
 
     /**
-     * From Draft 2019-09 on `minContains: 0` accepts arrays without a matching item.
+     * From Draft 2019-09 on `minContains: 0` accepts arrays without a matching item, also next to `contains: false`
+     * which no item matches: the count of matches is 0, which satisfies minContains 0 and every maxContains.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodDataProvider')]
     public function testMinContainsZeroAcceptsAnArrayWithoutAMatch(GeneratorConfiguration $configuration): void
     {
-        $className = $this->generateClassFromFile('ContainsWithMinContainsZero.json', $configuration);
+        $recordingLogger = new RecordingLogger();
+        $className = $this->generateClassFromFile(
+            'ContainsWithMinContainsZero.json',
+            $configuration->setLogger($recordingLogger),
+        );
 
-        foreach ([[], [1], ['a']] as $propertyValue) {
-            $this->assertSame($propertyValue, (new $className(['property' => $propertyValue]))->getProperty());
+        foreach (['property', 'containsFalse', 'containsFalseUpToNone'] as $property) {
+            foreach ([[], [1], ['a']] as $propertyValue) {
+                $this->assertSame(
+                    $propertyValue,
+                    (new $className([$property => $propertyValue]))->{'get' . ucfirst($property)}(),
+                );
+            }
         }
+
+        // an explicit minContains: 1 keeps the requirement of a matching item, which contains: false never has
+        foreach ([[], [1]] as $propertyValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['containsFalseWithMinContainsOne' => $propertyValue],
+                $this->getExpectedExceptionClass($configuration, ContainsException::class),
+                "No item in array 'containsFalseWithMinContainsOne' matches the 'contains' constraint",
+            );
+        }
+
+        // only the contains: false which can't be satisfied is reported
+        $this->assertFalse($this->hasContainsFalseWarning($recordingLogger, 'containsFalse'));
+        $this->assertFalse($this->hasContainsFalseWarning($recordingLogger, 'containsFalseUpToNone'));
+        $this->assertTrue($this->hasContainsFalseWarning($recordingLogger, 'containsFalseWithMinContainsOne'));
+    }
+
+    private function hasContainsFalseWarning(RecordingLogger $recordingLogger, string $property): bool
+    {
+        return $this->hasLogEntry(
+            $recordingLogger->getEntries(),
+            'warning',
+            "contains: false for property '{property}' can never be satisfied; any array will fail",
+            ['property' => $property],
+        );
     }
 }

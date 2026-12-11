@@ -193,8 +193,11 @@ For an object-level composition:
 - Names claimed by each branch's ``additionalProperties`` count as evaluated (per key with a
   passing value).
 
-For a value-typed ``array`` composition, the analogous indices contributed by each branch's
-``items``/``additionalItems``/``contains`` count as evaluated.
+For a value-typed ``array`` composition, the indices claimed by each branch's ``items``,
+``prefixItems`` and ``additionalItems`` and the indices its ``contains`` matched count as evaluated,
+as far as the draft gives the keyword an annotation: ``prefixItems`` and the ``items`` behind it
+from Draft 2020-12 on, ``additionalItems`` behind a tuple ``items`` up to Draft 2019-09, and
+``contains`` from Draft 2020-12 on (see `Unevaluated Items <../complexTypes/array.html#unevaluated-items>`__).
 
 A composition nested inside a branch (an ``anyOf`` inside an ``allOf`` branch, a conditional
 inside a ``oneOf`` branch, ...) contributes the claims of its own successful branches to the
@@ -209,8 +212,10 @@ enclosing branch, to any depth.
     identical extras behaviour but one writing the keyword and the other omitting it will
     therefore credit different evaluated sets. This is a spec-mandated distinction from
     JSON Schema 2019-09. The same rule applies on the array side: an explicit ``additionalItems``
-    credits the indices past the tuple, and an explicit ``items: true`` or ``items: {}`` credits
-    every index. An explicit ``unevaluatedProperties: true`` or ``unevaluatedItems: true`` inside
+    behind a tuple ``items`` (up to Draft 2019-09) or an explicit ``items`` behind a
+    ``prefixItems`` tuple (Draft 2020-12) credits the indices past the tuple, and an explicit
+    ``items: true`` or ``items: {}`` without a tuple credits every index. An explicit
+    ``unevaluatedProperties: true`` or ``unevaluatedItems: true`` inside
     a branch likewise credits every key or index, while omitting these keywords credits nothing.
 
 .. note::

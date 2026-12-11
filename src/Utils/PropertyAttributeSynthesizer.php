@@ -78,7 +78,7 @@ class PropertyAttributeSynthesizer
 
                 foreach ($branch->getNestedSchema()->getProperties() as $branchProperty) {
                     if ($branchProperty->getName() === $propertyName) {
-                        array_push($branchPointers, ...$this->getDeclaringPointers($branchProperty));
+                        array_push($branchPointers, ...$this->getBranchPointers($branch, $branchProperty));
                         break;
                     }
                 }
@@ -174,6 +174,36 @@ class PropertyAttributeSynthesizer
         }
 
         return $pointers;
+    }
+
+    /**
+     * The pointers of a property declared by a branch, located in the branch. Identical schemas share one class
+     * (SchemaProcessor redirects a schema to the class of an identical one), so the nested schema of a branch may be
+     * the one built for an identical schema elsewhere (another branch, a definition), and the pointers its properties
+     * hold lead there. A pointer into that schema is moved to the branch, keeping its path inside the schema. Taking
+     * the pointers as the properties hold them was rejected: the second of two identical branches got the pointers of
+     * the first one, which collapsed into one. A branch which references a definition declares its properties in the
+     * definition, its pointers stay.
+     *
+     * @return string[]
+     */
+    private function getBranchPointers(CompositionPropertyDecorator $branch, PropertyInterface $branchProperty): array
+    {
+        $pointers = $this->getDeclaringPointers($branchProperty);
+        $branchSchema = $branch->getBranchSchema();
+        $branchPointer = $branchSchema->getPointer();
+        $sharedSchemaPointer = $branch->getNestedSchema()->getJsonSchema()->getPointer();
+
+        if (isset($branchSchema->getJson()['$ref']) || $sharedSchemaPointer === $branchPointer) {
+            return $pointers;
+        }
+
+        return array_map(
+            static fn(string $pointer): string => str_starts_with("$pointer/", "$sharedSchemaPointer/")
+                ? $branchPointer . substr($pointer, strlen($sharedSchemaPointer))
+                : $pointer,
+            $pointers,
+        );
     }
 
     private function findPropertyJsonInBranch(

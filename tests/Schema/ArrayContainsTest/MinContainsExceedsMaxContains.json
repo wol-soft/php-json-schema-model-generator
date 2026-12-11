@@ -3,9 +3,7 @@
   "properties": {
     "list": {
       "type": "array",
-      "contains": {
-        "type": "string"
-      },
+      "contains": %s,
       "minContains": 3,
       "maxContains": 2
     }

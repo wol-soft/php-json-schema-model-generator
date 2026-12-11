@@ -77,7 +77,11 @@ follows.
 
 A property casts a number to its own type before the number is validated. The type is the one the property ends up
 with, also when it is derived from an ``enum`` / ``const`` or narrowed by a composition (see below). The raw model data
-always keeps the provided value; the cast only applies to the value the model holds.
+always keeps the provided value; the cast only applies to the value the model holds. A validation error reports the
+number as the property holds it: the input ``2`` of a ``number`` property is reported as ``2.0`` (eg. ``Value for
+'example' must be one of [1.5,2.5], got 2.0``, also by ``getProvidedValue()`` of the exception), the input ``2.0`` of
+an ``integer`` property as ``2``. A setter of a ``number`` property gets the number already converted by PHP to the
+``float`` of its parameter, so ``setExample(2)`` reports ``2.0`` as well.
 
 **Validation by value**
 

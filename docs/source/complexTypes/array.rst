@@ -453,7 +453,9 @@ The ``contains`` keyword also accepts the boolean literals ``true`` and ``false`
 any element satisfies the constraint).
 
 ``contains: false`` — no element could ever satisfy the constraint; any array value raises a
-``ContainsException`` at runtime. The generator also emits a warning at generation time.
+``ContainsException`` at runtime. The generator also emits a warning at generation time. Since Draft 2019-09
+``minContains: 0`` (see below) lifts the requirement of a matching item: next to ``contains: false`` every array is
+valid, whatever ``maxContains`` is, and no warning is emitted.
 
 Limiting the number of matches
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -482,7 +484,8 @@ to ``1``, if ``maxContains`` is omitted the number of matches is not limited. Dr
 ``minContains: 0`` makes the ``contains`` constraint optional. Combined with ``maxContains: 0`` only arrays in which
 no item matches the ``contains`` schema are valid. Contradicting limits are rejected with a *SchemaException* while the
 classes are generated: ``minContains`` larger than ``maxContains`` as well as ``maxContains: 0`` without
-``minContains: 0``, as the omitted ``minContains`` defaults to ``1``.
+``minContains: 0``, as the omitted ``minContains`` defaults to ``1``. The limits are checked for ``contains: false`` as
+well.
 
 Possible exceptions:
 

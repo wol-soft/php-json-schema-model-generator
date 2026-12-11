@@ -7,6 +7,22 @@
         "type": "string"
       },
       "minContains": 0
+    },
+    "containsFalse": {
+      "type": "array",
+      "contains": false,
+      "minContains": 0
+    },
+    "containsFalseUpToNone": {
+      "type": "array",
+      "contains": false,
+      "minContains": 0,
+      "maxContains": 0
+    },
+    "containsFalseWithMinContainsOne": {
+      "type": "array",
+      "contains": false,
+      "minContains": 1
     }
   }
 }

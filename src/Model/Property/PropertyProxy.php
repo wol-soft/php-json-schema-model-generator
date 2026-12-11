@@ -20,7 +20,8 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInte
 class PropertyProxy extends AbstractProperty
 {
     private ?JsonSchema $overrideJsonSchema = null;
-    private ?PhpAttribute $overrideJsonPointer = null;
+    /** @var PhpAttribute[]|null */
+    private ?array $jsonPointerAttributes = null;
 
     /**
      * @param string $name The name must be provided separately as the name is not bound to the structure of a
@@ -408,34 +409,60 @@ class PropertyProxy extends AbstractProperty
 
     /**
      * @inheritdoc
+     *
+     * The JsonPointer attributes of a proxy with its own pointers (see overrideJsonPointer()) are filtered in the
+     * proxy, the property of the definition keeps its pointers.
      */
     public function filterAttributes(callable $filter): static
     {
-        $this->getProperty()->filterAttributes($filter);
+        if ($this->jsonPointerAttributes === null) {
+            $this->getProperty()->filterAttributes($filter);
+
+            return $this;
+        }
+
+        $this->jsonPointerAttributes = array_values(array_filter($this->jsonPointerAttributes, $filter));
+        $this->getProperty()->filterAttributes(
+            static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() === JsonPointer::class
+                || $filter($attribute),
+        );
 
         return $this;
     }
 
     /**
      * @inheritdoc
+     *
+     * A JsonPointer attribute is added to the pointers of a proxy with its own pointers (see overrideJsonPointer()).
+     * A JsonPointer attribute is always enabled (PhpAttribute::ALWAYS_ENABLED_ATTRIBUTES), the enablement doesn't
+     * apply to it.
      */
     public function addAttribute(
         PhpAttribute $attribute,
         ?GeneratorConfiguration $generatorConfiguration = null,
         ?int $enablementFlag = null,
     ): static {
-        $this->getProperty()->addAttribute($attribute);
+        if ($this->jsonPointerAttributes !== null && $attribute->getFqcn() === JsonPointer::class) {
+            $this->jsonPointerAttributes[] = $attribute;
+
+            return $this;
+        }
+
+        $this->getProperty()->addAttribute($attribute, $generatorConfiguration, $enablementFlag);
 
         return $this;
     }
 
     /**
-     * Store the pointer attribute locally so this proxy can show a different JsonPointer from
-     * the shared underlying property (each reference site has its own pointer).
+     * Every reference site has its own pointer, while the proxies of a definition share the property of the
+     * definition: the proxy keeps its pointers itself from now on, also the ones added later (e.g. the pointers of the
+     * composition branches declaring the property as well). Keeping the pointers of the reference site only and
+     * delegating every further pointer to the property of the definition was rejected: the property of the definition
+     * is shared by every reference, and the reference site pointer hid the added pointers.
      */
     public function overrideJsonPointer(PhpAttribute $attribute): static
     {
-        $this->overrideJsonPointer = $attribute;
+        $this->jsonPointerAttributes = [$attribute];
 
         return $this;
     }
@@ -447,9 +474,8 @@ class PropertyProxy extends AbstractProperty
      * carries the proxy's own name. Two proxies sharing the same $ref definition would
      * otherwise both report the first property's name via the shared underlying attribute.
      *
-     * When a JsonPointer override is set, all existing JsonPointer attributes (there may be
-     * multiple when the underlying property was synthesised from composition branches) are
-     * removed and replaced with a single attribute pointing to the reference site.
+     * A proxy with its own pointers (see overrideJsonPointer()) shows them instead of the JsonPointer attributes of the
+     * property of the definition.
      */
     public function getAttributes(): array
     {
@@ -460,12 +486,14 @@ class PropertyProxy extends AbstractProperty
             $this->getProperty()->getAttributes(),
         );
 
-        if ($this->overrideJsonPointer !== null) {
-            $attributes = array_values(array_filter(
-                $attributes,
-                static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() !== JsonPointer::class,
-            ));
-            $attributes[] = $this->overrideJsonPointer;
+        if ($this->jsonPointerAttributes !== null) {
+            $attributes = [
+                ...array_filter(
+                    $attributes,
+                    static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() !== JsonPointer::class,
+                ),
+                ...$this->jsonPointerAttributes,
+            ];
         }
 
         return $attributes;

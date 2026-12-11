@@ -6,11 +6,108 @@
     },
     "number": {
       "type": "integer"
+    },
+    "node": {
+      "type": "object",
+      "properties": {
+        "child": {
+          "$ref": "#/definitions/node"
+        }
+      },
+      "anyOf": [
+        {
+          "properties": {
+            "child": {
+              "$ref": "#/definitions/node"
+            },
+            "label": {
+              "type": "string"
+            }
+          }
+        }
+      ]
     }
   },
   "properties": {
     "rootReference": {
       "$ref": "#/definitions/text"
+    },
+    "identicalBranches": {
+      "type": "object",
+      "anyOf": [
+        {
+          "properties": {
+            "inline": {
+              "type": "string"
+            }
+          },
+          "allOf": [
+            {
+              "properties": {
+                "nested": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "properties": {
+            "inline": {
+              "type": "string"
+            }
+          },
+          "allOf": [
+            {
+              "properties": {
+                "nested": {
+                  "type": "string"
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "allOf": [
+        {
+          "properties": {
+            "referenced": {
+              "$ref": "#/definitions/text"
+            }
+          }
+        },
+        {
+          "properties": {
+            "referenced": {
+              "$ref": "#/definitions/text"
+            }
+          }
+        }
+      ],
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "a"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "conditional": {
+            "$ref": "#/definitions/text"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "conditional": {
+            "$ref": "#/definitions/text"
+          }
+        }
+      }
+    },
+    "tree": {
+      "$ref": "#/definitions/node"
     }
   },
   "allOf": [
