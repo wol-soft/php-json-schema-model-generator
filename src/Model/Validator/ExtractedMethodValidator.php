@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\MethodInterface;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -18,16 +19,15 @@ use PHPModelGenerator\Utils\RenderHelper;
  */
 abstract class ExtractedMethodValidator extends PropertyTemplateValidator
 {
-    protected string $extractedMethodName;
     private string $ownerName;
-    private string $ownerMethodName;
 
     /**
-     * The schema which reserved the name of the method. Null only for a validator which names its method after the
-     * method of another validator, it overrides getMethodNameIn() and getMethod() (see
-     * FilterPreTransformGuardValidator).
+     * The method of the validator, and the method of the validator bound to the property it was created for (see
+     * withProperty()). Null only for a validator which names its method after the method of another validator, it
+     * overrides getMethodNameIn() and getMethod() (see FilterPreTransformGuardValidator).
      */
-    private ?Schema $reservingSchema;
+    private ?ReservedMethodName $method;
+    private ?ReservedMethodName $ownerMethod;
 
     public function __construct(
         protected readonly GeneratorConfiguration $generatorConfiguration,
@@ -38,7 +38,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         array $exceptionParams = [],
         ?Schema $schema = null,
     ) {
-        $methodName = RenderHelper::extractedMethodNameCandidate(
+        $candidate = RenderHelper::extractedMethodNameCandidate(
             $property,
             str_replace('Validator', '', substr(strrchr(static::class, '\\'), 1)),
         );
@@ -52,10 +52,9 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         // Rejected: mixing spl_object_id() into the hash - it separates them too, but the id shifts
         // whenever an unrelated schema was processed earlier in the run, renaming the extracted
         // methods of classes that did not change.
-        $this->extractedMethodName = $schema?->reserveMethodName($methodName) ?? $methodName;
-        $this->reservingSchema = $schema;
+        $this->method = $schema !== null ? ReservedMethodName::reserve($schema, $candidate) : null;
         $this->ownerName = $property->getName();
-        $this->ownerMethodName = $this->extractedMethodName;
+        $this->ownerMethod = $this->method;
 
         parent::__construct($property, $template, $templateValues, $exceptionClass, $exceptionParams);
     }
@@ -77,9 +76,9 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
     {
         /** @var static $clone */
         $clone = parent::withProperty($property);
-        $clone->extractedMethodName = $property->getName() === $this->ownerName
-            ? $this->ownerMethodName
-            : $this->ownerMethodName . '_' . substr(md5($property->getName()), 0, 8);
+        $clone->method = $property->getName() === $this->ownerName
+            ? $this->ownerMethod
+            : $this->ownerMethod?->withSuffix('_' . substr(md5($property->getName()), 0, 8));
 
         return $clone;
     }
@@ -91,7 +90,7 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
      */
     public function getMethodNameIn(Schema $schema): string
     {
-        return $schema->claimMethodName($this->extractedMethodName, $this->reservingSchema);
+        return $this->method->getNameIn($schema);
     }
 
     /**
@@ -144,18 +143,14 @@ abstract class ExtractedMethodValidator extends PropertyTemplateValidator
         }
     }
 
-    public function getExtractedMethodName(): string
-    {
-        return $this->extractedMethodName;
-    }
-
     /**
-     * For a validator which derives its method from the method of another validator: keeps the clones bound to other
-     * properties (see withProperty()) derived from the new name.
+     * For a validator which derives its method from the method of the validator it was cloned from (a subset of a
+     * composition): appends the suffix to the method, the clones bound to other properties (see withProperty()) derive
+     * from the new method.
      */
-    protected function renameExtractedMethod(string $methodName): void
+    protected function deriveExtractedMethod(string $suffix): void
     {
-        $this->extractedMethodName = $methodName;
-        $this->ownerMethodName = $methodName;
+        $this->method = $this->method->withSuffix($suffix);
+        $this->ownerMethod = $this->method;
     }
 }

@@ -15,6 +15,9 @@
     }
   },
   "properties": {
+    "contacts": {
+      "$ref": "SharedDefinitions.json#/$defs/phones"
+    },
     "tree": {
       "$ref": "#/definitions/node"
     },

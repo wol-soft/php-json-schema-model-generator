@@ -800,19 +800,24 @@ class Schema
      * The name under which this class holds a method whose name $reservingSchema reserved (see reserveMethodName()).
      * A class renders the methods of validators which other schemas created as well: the validators of a definition
      * of another file. Each schema reserves its names on its own, so two files holding a definition with the same JSON
-     * reserve the same name, and a class rendering both called the method of the first one for both. The class keeps
-     * the name for the first schema which claims it and gives every other schema the next name which is neither
-     * reserved by the class itself nor claimed by another schema. A schema claiming a name again gets the same name:
-     * the validators which are bound to equally named properties share their method (see
-     * ExtractedMethodValidator::withProperty()).
+     * reserve the same name, and a class rendering both called the method of the first one for both. The class gives
+     * the method of another schema the first name derived from $candidate (the name $reservingSchema reserved the
+     * method for, see reserveMethodName()) which is neither reserved by the class itself nor claimed by another
+     * method: $candidate, then $candidate with the suffix _2, _3, ... A method claimed again gets the same name: the
+     * validators which are bound to equally named properties share their method (see
+     * ExtractedMethodValidator::withProperty()). All names of the class are reserved before the first one is claimed,
+     * the schemas are rendered once all of them are processed.
      *
      * Rejected alternatives: mixing the file and the JSON pointer of the definition into the reserved name, as the
      * file is an absolute path and the generated code would differ between two checkouts. Mixing the name of the class
      * of the reserving schema into the reserved name, as every file without a class of its own holds its definitions
      * in a placeholder class named ExternalSchema. Reserving the names for the whole generation run, as the names of
-     * a class would shift with unrelated schemas processed earlier in the run.
+     * a class would shift with unrelated schemas processed earlier in the run. Claiming the name the method was
+     * reserved under instead of the candidate, for the same reason: a file holding two definitions with the same JSON
+     * reserves the names of both in the order the schemas of the run refer to them, the method of the definition a
+     * class refers to was renamed when an unrelated schema referring to the other one was processed first.
      */
-    public function claimMethodName(string $methodName, Schema $reservingSchema): string
+    public function claimMethodName(string $methodName, string $candidate, Schema $reservingSchema): string
     {
         if ($reservingSchema === $this) {
             return $methodName;
@@ -824,10 +829,10 @@ class Schema
             }
         }
 
-        $claimedMethodName = $methodName;
+        $claimedMethodName = $candidate;
 
         for ($suffix = 2; isset($this->occupiedMethodNames[$claimedMethodName]); $suffix++) {
-            $claimedMethodName = $methodName . '_' . $suffix;
+            $claimedMethodName = $candidate . '_' . $suffix;
         }
 
         $this->occupiedMethodNames[$claimedMethodName] = true;

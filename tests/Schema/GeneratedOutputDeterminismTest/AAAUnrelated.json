@@ -1,6 +1,9 @@
 {
   "type": "object",
   "properties": {
+    "contacts": {
+      "$ref": "SharedDefinitions.json#/$defs/emails"
+    },
     "values": {
       "type": "array",
       "items": {
