@@ -582,23 +582,15 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame(1.0, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
 
-        try {
-            new $className(['objectOrNumberEnum' => ['name' => 5]]);
-            $this->fail('Expected an ErrorRegistryException for the invalid nested object');
-        } catch (ErrorRegistryException $exception) {
-            // The enum is checked against the exception the failed instantiation leaves as the value, which is a
-            // separate defect of every nested object property with an enum: its message renders the exception.
-            $this->assertMatchesRegularExpression(
-                '/^' . preg_quote(
-                    <<<'MSG'
-                    Invalid nested object for property 'objectOrNumberEnum':
-                      - Invalid type for 'name': requires 'string', got 'integer'
-                    Value for 'objectOrNumberEnum' must be one of [1,{"name":"a"},null], got {"errors":
-                    MSG,
-                    '/',
-                ) . '.*}$/',
-                $exception->getMessage(),
-            );
-        }
+        // the enum skips the exception the failed instantiation leaves as the value
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['objectOrNumberEnum' => ['name' => 5]],
+            ErrorRegistryException::class,
+            <<<'MSG'
+            Invalid nested object for property 'objectOrNumberEnum':
+              - Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
     }
 }

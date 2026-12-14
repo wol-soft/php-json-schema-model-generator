@@ -153,19 +153,16 @@ class SchemaDefinitionDictionary extends ArrayObject
     }
 
     /**
-     * The JSON of the schemas the `$ref` of the provided schema leads to, following a chain of references (a definition
-     * which is a reference itself). In Draft 2019-09 and later a reference next to other keywords (also the type a
-     * composition branch inherits) is merged into a property built from the keywords next to the reference, which only
-     * takes over the validators of the definition: a keyword without a validator (`items: true`) is only visible in the
-     * JSON of the definition.
+     * The schemas the `$ref` of the provided schema leads to, following a chain of references (a definition which is a
+     * reference itself), in the order of the chain.
      *
-     * @return array<int, array<string, mixed>>
+     * @return JsonSchema[]
      *
      * @throws SchemaException A failure of a referenced file which is processed for the lookup
      */
-    public function getReferencedSchemaChain(JsonSchema $schema, SchemaProcessor $schemaProcessor): array
+    public function getReferencedSchemas(JsonSchema $schema, SchemaProcessor $schemaProcessor): array
     {
-        $referencedJsons = [];
+        $referencedSchemas = [];
         $visitedLocations = [];
         $dictionary = $this;
 
@@ -180,10 +177,28 @@ class SchemaDefinitionDictionary extends ArrayObject
             }
 
             $visitedLocations[$location] = true;
-            $referencedJsons[] = $schema->getJson();
+            $referencedSchemas[] = $schema;
         }
 
-        return $referencedJsons;
+        return $referencedSchemas;
+    }
+
+    /**
+     * The JSON of the schemas the `$ref` of the provided schema leads to (see getReferencedSchemas()). In Draft 2019-09
+     * and later a reference next to other keywords (also the type a composition branch inherits) is merged into a
+     * property built from the keywords next to the reference, which only takes over the validators of the definition:
+     * a keyword without a validator (`items: true`) is only visible in the JSON of the definition.
+     *
+     * @return array<int, array<string, mixed>>
+     *
+     * @throws SchemaException A failure of a referenced file which is processed for the lookup
+     */
+    public function getReferencedSchemaChain(JsonSchema $schema, SchemaProcessor $schemaProcessor): array
+    {
+        return array_map(
+            static fn(JsonSchema $referencedSchema): array => $referencedSchema->getJson(),
+            $this->getReferencedSchemas($schema, $schemaProcessor),
+        );
     }
 
     /**

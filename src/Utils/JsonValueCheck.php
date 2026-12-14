@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 
 /**
  * Renders the checks of an enum and a const which are embedded into the generated code. The checks compare the value
@@ -53,6 +55,25 @@ final class JsonValueCheck
         }
 
         return self::notOneOf([$expected]);
+    }
+
+    /**
+     * The check of an enum or a const bound to $property. With collected errors a property which holds the model of a
+     * nested class holds the exception of a failed instantiation instead (see ObjectInstantiationDecorator), whose
+     * errors are reported already: the check skips it. Comparing the exception was rejected: every invalid nested
+     * object got a second error, also for a value the enum allows, which rendered the serialized exception as the
+     * provided value. Comparing the provided data instead was rejected: every place which validates an object value (a
+     * property, an array item, an additional property, a composition branch) had to keep the provided data next to the
+     * value the instantiation returned.
+     *
+     * Decided when the check is rendered, as the validator may be bound to another property (see withProperty()) after
+     * the check was built.
+     */
+    public static function skippingFailedInstantiation(PropertyInterface $property, string $check): string
+    {
+        return ObjectInstantiationDecorator::isAppliedTo($property)
+            ? sprintf('!($value instanceof \\Exception) && (%s)', $check)
+            : $check;
     }
 
     /**

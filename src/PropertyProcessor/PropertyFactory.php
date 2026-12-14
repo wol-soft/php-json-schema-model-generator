@@ -27,6 +27,8 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\ConstValidator;
+use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
@@ -498,6 +500,9 @@ class PropertyFactory
      *    nested Schema is wired directly; non-structural siblings are applied as any-type
      *    modifiers on the outer property.
      *
+     *    Both object paths transfer the enum and the const validators of the ref's outer property
+     *    to the outer property.
+     *
      * 3. Scalar/array merge (ref→non-object): a fresh property is built from the sibling
      *    schema and the ref's type and validators are merged into it non-mutably.
      *
@@ -625,6 +630,19 @@ class PropertyFactory
 
                 $this->wireObjectProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema);
                 $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+
+                // The enum and the const of the definition target the property which holds the object, not the
+                // class of the definition (see OUTER_PROPERTY_KEYWORDS): taking over the class dropped them. Only
+                // their validators are transferred, the class validates every other keyword of the definition.
+                // Applying the keywords of the JSON of the definition once more was rejected: the definition may be
+                // a reference next to other keywords itself, whose property holds the validators of the whole chain,
+                // while its JSON holds the keywords next to the reference only.
+                $this->transferProducedValidators(
+                    $targetProperty,
+                    $refProperty,
+                    skipTypeCheck: true,
+                    valueKeywordsOnly: true,
+                );
 
                 return;
             }
@@ -1021,6 +1039,13 @@ class PropertyFactory
      * all validators including TypeCheck are transferred (used for truly-untyped ref
      * properties where no separate type resolution step ran).
      *
+     * With $valueKeywordsOnly only the validators of the enum and the const are transferred, for a
+     * target property which holds the model of the class of the definition: the class validates
+     * every other keyword of the definition. Transferring every validator was rejected: a definition
+     * without a type keeps its compositions on its property as well (they validate a value which
+     * isn't an object), the transferred compositions received the model and every value ended in a
+     * TypeError.
+     *
      * Decorators are deliberately excluded here: the decorators of the ref property were built
      * for the produced type, the target property carries its own.
      *
@@ -1038,11 +1063,16 @@ class PropertyFactory
         PropertyInterface $targetProperty,
         PropertyInterface $refProperty,
         bool $skipTypeCheck,
+        bool $valueKeywordsOnly = false,
     ): void {
         foreach ($refProperty->getValidators() as $validatorWrapper) {
             $validator = $validatorWrapper->getValidator();
 
             if ($skipTypeCheck && $validator instanceof TypeCheckInterface) {
+                continue;
+            }
+
+            if ($valueKeywordsOnly && !$validator instanceof EnumValidator && !$validator instanceof ConstValidator) {
                 continue;
             }
 

@@ -115,7 +115,8 @@ The rules of the comparison:
 * Numbers are compared by their value, also inside of an array or an object: ``1`` equals ``1.0`` (see `Numbers`_ below).
 * ``0``, ``false``, ``null``, ``""`` and ``"0"`` are different values.
 * The value of an object property is the data which was provided for the object, not the generated model. A model which is provided to a setter is compared by the data it was set up with. The exception contains the data which was compared.
-* The enum of the root of a schema file constrains the whole object. A model which was updated (setter, populate, accessors of additional properties) is validated against the enum with the state after the update.
+* An object value which violates the schema of the object (eg. a property of the object has an invalid type) is reported by the errors of the object only, also with collected errors: the enum and the const aren't compared with it.
+* The enum of the root of a schema file constrains the whole object. A model which was updated (setter, populate, accessors of additional properties) is validated against the enum with the state after the update. The same holds for the enum of a definition the root references (``{"$ref": "#/$defs/choice"}``), also through a chain of references.
 
 The thrown exception will be an *PHPModelGenerator\\Exception\\Generic\\EnumException* which provides the following methods to get further error details:
 

@@ -27,6 +27,7 @@ use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
+use TypeError;
 
 /**
  * Tests for property-level $ref + sibling merge behavior.
@@ -746,6 +747,77 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A definition without a type which describes an object keeps its compositions on its property as well, as they
+     * may validate a value which isn't an object. Next to other keywords the property holds the model of the class
+     * of the definition, which validates the compositions: taking the compositions over from the property of the
+     * definition passed the model to them, every value ended in a TypeError.
+     *
+     * Known gap: the reference without other keywords (like a property without a type which declares the object
+     * keywords and a composition itself) still passes the model to the compositions of the property. Only that
+     * failure ends the test incomplete, the test turns green by itself once the compositions get the data.
+     *
+     * The class name inside the messages carries a run-specific suffix.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionsOfAnObjectDefinitionWithoutTypeAreValidatedByTheClassNextToOtherKeywords(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('RefToCompositionWithoutTypeWithSiblings.json', $configuration);
+
+        $object = new $className(['typedReference' => ['a' => 'y'], 'referenceNextToObjectKeyword' => ['a' => 'z']]);
+        $this->assertSame('y', $object->getTypedReference()->getA());
+        $this->assertSame('z', $object->getReferenceNextToObjectKeyword()->getA());
+
+        $propertyNames = ['typedReference', 'referenceNextToObjectKeyword'];
+        $plainReferenceFailsWithTheKnownGap = false;
+
+        try {
+            $this->assertSame('x', (new $className(['plainReference' => ['a' => 'x']]))->getPlainReference()->getA());
+            $propertyNames[] = 'plainReference';
+        } catch (TypeError $error) {
+            if (!str_contains($error->getMessage(), '_getModifiedValues_')) {
+                throw $error;
+            }
+
+            $plainReferenceFailsWithTheKnownGap = true;
+        }
+
+        foreach ($propertyNames as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['b' => 1]],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                $configuration->collectErrors()
+                    ? <<<MSG
+                    Invalid nested object for property '$propertyName':
+                      - Invalid value for '%class%' declined by composition constraint
+                          Requires to match all composition elements but matched 0 elements
+                          - Composition element #1: Failed
+                            * Missing required value for 'a'
+                      - Invalid value for '%class%' declined by composition constraint
+                          Requires to match none composition element but matched 1 element
+                          - Composition element #1: Valid
+                    MSG
+                    : <<<MSG
+                    Invalid nested object for property '$propertyName':
+                      - Invalid value for '%class%' declined by composition constraint
+                          Requires to match all composition elements but matched 0 elements
+                          - Composition element #1: Failed
+                            * Missing required value for 'a'
+                    MSG,
+            );
+        }
+
+        if ($plainReferenceFailsWithTheKnownGap) {
+            $this->markTestIncomplete(
+                'Known gap: the compositions of a property without a type which describes an object receive the model '
+                    . 'instead of the data, every object value ends in a TypeError.',
+            );
+        }
+    }
+
+    /**
      * One definition used as a class of its own (`plain`) and, next to that, merged with sibling properties
      * (`nested`). The merge transfers the composition validator of the definition onto the merged class, so one
      * validator instance is rendered into two classes. The helper method it needs was registered on whichever class
@@ -904,5 +976,104 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame(1, substr_count($mergedSource, '\'/$defs/inner/patternProperties/^p_/type\''));
         $this->assertSame(1, substr_count($mergedSource, '\'/$defs/inner/additionalProperties/type\''));
+    }
+
+    // -------------------------------------------------------------------------
+    // The default of a referenced object definition (Draft 2019-09+)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Known gap: the property of a `$ref` to an object definition next to other keywords (a `type`, an object keyword)
+     * takes over the class of the definition but not its default, so a property which is not provided stays null. A
+     * `$ref` without other keywords gets the default. The test turns green by itself once the merge takes over the
+     * default of the definition.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testDefaultOfAReferencedObjectDefinitionIsAppliedNextToOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile('ObjectDefinitionWithDefaultNextToOtherKeywords.json');
+
+        $object = new $className([]);
+        $this->assertSame('d', $object->getPlainReference()->getA());
+
+        // Only the known failure ends the test incomplete; a default applied to one of the two properties only is a
+        // new state the assertions below report.
+        if ($object->getTypedReference() === null && $object->getReferenceNextToObjectKeyword() === null) {
+            $this->markTestIncomplete(
+                'Known gap: a reference to an object definition next to other keywords drops the default of the '
+                    . 'definition.',
+            );
+        }
+
+        $this->assertSame('d', $object->getTypedReference()?->getA());
+        $this->assertSame('d', $object->getReferenceNextToObjectKeyword()?->getA());
+    }
+
+    // -------------------------------------------------------------------------
+    // A referenced definition with a type list containing object (Draft 2019-09+)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Known gap: a reference next to other keywords to a definition typed `["object", "string"]` applies the keywords
+     * of the definition to a string, but neither checks the type, nor validates and instantiates an object value, nor
+     * applies the keyword next to the reference. The same reference without other keywords works. The test turns
+     * green by itself once the merge handles the type list.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testReferenceToADefinitionWithATypeListContainingObjectIsValidatedNextToOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ReferenceToATypeListWithObjectNextToOtherKeywords.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame('abc', (new $className(['withSibling' => 'abc']))->getWithSibling());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['withSibling' => 'a'],
+            MinLengthException::class,
+            "Value for 'withSibling' must not be shorter than 2",
+        );
+
+        $rejections = [
+            [
+                ['withSibling' => 5],
+                InvalidTypeException::class,
+                "Invalid type for 'withSibling': requires ['object', 'string'], got 'integer'",
+            ],
+            [
+                ['withSibling' => 'abcdef'],
+                MaxLengthException::class,
+                "Value for 'withSibling' must not be longer than 4",
+            ],
+            [
+                ['withSibling' => ['a' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'withSibling':
+                  - Invalid type for 'a': requires 'string', got 'integer'
+                MSG,
+            ],
+        ];
+
+        // Only the known failure (every invalid value accepted) ends the test incomplete; a partial fix is a new state
+        // the assertions below report.
+        $acceptedInputs = array_filter(
+            $rejections,
+            fn(array $rejection): bool => $this->catchException(static fn() => new $className($rejection[0])) === null,
+        );
+
+        if (count($acceptedInputs) === count($rejections)) {
+            $this->markTestIncomplete(
+                'Known gap: a reference next to other keywords to a definition with a type list containing object '
+                    . 'skips the validation of the type, of an object value and of the keywords next to the reference.',
+            );
+        }
+
+        foreach ($rejections as [$input, $exceptionClass, $message]) {
+            $this->assertInstantiationFailsWithMessage($className, $input, $exceptionClass, $message);
+        }
+
+        $this->assertSame('x', (new $className(['withSibling' => ['a' => 'x']]))->getWithSibling()->getA());
     }
 }

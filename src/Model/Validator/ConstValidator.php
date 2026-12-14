@@ -38,6 +38,11 @@ class ConstValidator extends PropertyValidator
         );
     }
 
+    public function getCheck(): string
+    {
+        return JsonValueCheck::skippingFailedInstantiation($this->property, parent::getCheck());
+    }
+
     /**
      * The const as the schema states it
      */

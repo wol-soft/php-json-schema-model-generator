@@ -170,7 +170,7 @@ class EnumPostProcessor extends PostProcessor
                 'name' => $enumName,
                 'fqcn' => $this->renderEnum(
                     $generatorConfiguration,
-                    $schema->getJsonSchema(),
+                    $property->getJsonSchema(),
                     $enumName,
                     $values,
                     $json['enum-map'] ?? null,
@@ -381,24 +381,48 @@ class EnumPostProcessor extends PostProcessor
             $throw('Unmapped enum %s in file %s');
         }
 
-        if (isset($json['enum-map'])) {
-            $sortedValues = $values;
-            asort($sortedValues);
-            $enumMap = $json['enum-map'];
-            if (is_array($enumMap)) {
-                asort($enumMap);
+        if (
+            isset($json['enum-map'])
+            && (
+                !is_array($json['enum-map'])
+                || $this->getArrayTypes(array_keys($json['enum-map'])) !== ['string']
+                || !$this->mapsEveryValueOnce($json['enum-map'], $json['enum'], $values)
+            )
+        ) {
+            $throw('invalid enum map %s in file %s');
+        }
+
+        return true;
+    }
+
+    /**
+     * The enum-map maps every value of the enum to exactly one case: each entry maps a value of the enum, no value is
+     * mapped twice and each of the $values (the values of the enum which fit the declared type) is mapped. An entry may
+     * map a value of the enum which doesn't fit the declared type: the value is removed from the enum (see
+     * filterValuesByDeclaredType()), its entry is never used. The values are compared strictly, the loosely equal 1,
+     * '1' and true are values of their own.
+     *
+     * Rejected alternatives: intersecting the map with the values by array_uintersect() with a comparator which only
+     * tells equal from unequal, as array_uintersect() sorts both arrays by the comparator, which is no ordering: the
+     * intersection missed values depending on the order of the entries, a valid map of mixed values was rejected in one
+     * order and accepted in another, a map with too many entries was rejected only by chance. Comparing the number of
+     * entries with the number of $values, as it rejected the entry of a value removed for its type.
+     */
+    private function mapsEveryValueOnce(array $enumMap, array $enumValues, array $values): bool
+    {
+        $mappedValues = [];
+
+        foreach ($enumMap as $mappedValue) {
+            if (in_array($mappedValue, $mappedValues, true) || !in_array($mappedValue, $enumValues, true)) {
+                return false;
             }
 
-            if (
-                !is_array($enumMap)
-                || $this->getArrayTypes(array_keys($enumMap)) !== ['string']
-                || count(array_uintersect(
-                    $enumMap,
-                    $sortedValues,
-                    fn($mappedValue, $enumValue): int => $mappedValue === $enumValue ? 0 : 1,
-                )) !== count($sortedValues)
-            ) {
-                $throw('invalid enum map %s in file %s');
+            $mappedValues[] = $mappedValue;
+        }
+
+        foreach ($values as $value) {
+            if (!in_array($value, $mappedValues, true)) {
+                return false;
             }
         }
 

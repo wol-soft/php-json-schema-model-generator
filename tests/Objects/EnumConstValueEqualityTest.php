@@ -12,6 +12,7 @@ use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidConstException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -186,9 +187,8 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
         $assertRejected(
             ['enumNestedObject' => ['tag' => 't', 'inner' => ['value' => 2]]],
             EnumException::class,
-            <<<'MSG'
-            Value for 'enumNestedObject' must be one of [{"inner":{"value":1},"tag":"t"},null], got {"tag":"t","inner":{"value":2}}
-            MSG,
+            'Value for \'enumNestedObject\' must be one of [{"inner":{"value":1},"tag":"t"},null], '
+                . 'got {"tag":"t","inner":{"value":2}}',
         );
         $assertRejected(
             ['constNestedObject' => ['tag' => 'u', 'inner' => ['value' => 1]]],
@@ -210,9 +210,8 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
         $assertRejected(
             ['enumObjectArray' => [['x' => 'y'], ['x' => 'z']]],
             EnumException::class,
-            <<<'MSG'
-            Value for 'enumObjectArray' must be one of [[{"x":"y"}],[{"x":"z"},{"x":"y"}],null], got [{"x":"y"},{"x":"z"}]
-            MSG,
+            'Value for \'enumObjectArray\' must be one of [[{"x":"y"}],[{"x":"z"},{"x":"y"}],null], '
+                . 'got [{"x":"y"},{"x":"z"}]',
         );
         $assertRejected(
             ['enumObjectArray' => []],
@@ -632,6 +631,307 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             $this->getExpectedExceptionClass($configuration, InvalidConstException::class),
             <<<'MSG'
             Value for '%class%' must be {"a":1}, got {"b":2}
+            MSG,
+        );
+    }
+
+    /**
+     * A root which references an object definition takes over the properties and the object keywords of the
+     * definition. The enum and the const of the definition constrain the object as well, exactly as written inline at
+     * the root: taking over the properties and the object keywords only dropped them, every object matching the
+     * properties was accepted.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEnumAndConstOfAnObjectDefinitionReferencedByTheRootValidateTheDataOfTheObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $configuration = (clone $configuration)->setImmutable(false);
+        $className = $this->generateClassFromFile('RootReferenceToAnObjectWithConst.json', $configuration);
+
+        $object = new $className(['a' => 1]);
+        $this->assertSame(1, $object->getA());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['a' => 2],
+            $this->getExpectedExceptionClass($configuration, InvalidConstException::class),
+            <<<'MSG'
+            Value for '%class%' must be {"a":1}, got {"a":2}
+            MSG,
+        );
+
+        // an update of the object is validated, a rejected update leaves the object untouched
+        $exception = $this->catchException(static fn() => $object->setA(2));
+        $this->assertInstanceOf(
+            $this->getExpectedExceptionClass($configuration, InvalidConstException::class),
+            $exception,
+        );
+        $this->assertMessageMatchesTemplate(
+            <<<'MSG'
+            Value for '%class%' must be {"a":1}, got {"a":2}
+            MSG,
+            $exception->getMessage(),
+        );
+        $this->assertSame(1, $object->getA());
+    }
+
+    /**
+     * A root which reaches an object definition through a definition which is a reference next to other keywords
+     * itself: from Draft 2019-09 on the enum of both definitions constrains the object. The property of the definition
+     * in the middle is built from the keywords next to its reference, so reading the enum and the const from its JSON
+     * only dropped the enum of the object definition.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEnumOfEveryDefinitionOfAReferenceChainOfTheRootValidatesTheDataOfTheObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('RootReferenceChainNextToOtherKeywords.json', $configuration);
+
+        $this->assertSame(1, (new $className(['a' => 1]))->getA());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['a' => 2],
+            $this->getExpectedExceptionClass($configuration, EnumException::class),
+            <<<'MSG'
+            Value for '%class%' must be one of [{"a":1},{"a":3}], got {"a":2}
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['a' => 3],
+            $this->getExpectedExceptionClass($configuration, EnumException::class),
+            <<<'MSG'
+            Value for '%class%' must be one of [{"a":1},{"a":2}], got {"a":3}
+            MSG,
+        );
+    }
+
+    /**
+     * Draft 07 ignores the keywords next to a reference, also the ones of a definition of a chain of references: only
+     * the enum of the object definition at the end of the chain constrains the object.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_07)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEnumNextToAReferenceOfAReferenceChainOfTheRootIsIgnored(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('RootReferenceChainNextToOtherKeywords.json', $configuration);
+
+        $this->assertSame(1, (new $className(['a' => 1]))->getA());
+        $this->assertSame(2, (new $className(['a' => 2]))->getA());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['a' => 3],
+            $this->getExpectedExceptionClass($configuration, EnumException::class),
+            <<<'MSG'
+            Value for '%class%' must be one of [{"a":1},{"a":2}], got {"a":3}
+            MSG,
+        );
+    }
+
+    /**
+     * From Draft 2019-09 on a `$ref` next to other keywords, also next to the type a composition branch inherits from
+     * an object schema, is merged into a property built from the keywords next to the reference. The enum and the
+     * const of the referenced object definition constrain the value as well: the merge took over the class of the
+     * definition only and dropped them, every object matching the properties was accepted, and a oneOf of references
+     * to definitions with different consts rejected every object, as each branch matched. Draft 07 ignores the
+     * keywords next to a reference, the same expectations hold.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEnumAndConstOfAnObjectDefinitionReferencedNextToOtherKeywordsValidateTheValue(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'ObjectDefinitionsReferencedNextToOtherKeywords.json',
+            $configuration,
+        );
+
+        $object = new $className([
+            'typedReference' => ['a' => 'x'],
+            'referenceNextToObjectKeyword' => ['a' => 'z'],
+            'referenceToADefinitionWithoutType' => ['a' => 'x'],
+            'allOfReference' => ['a' => 'x'],
+            'oneOfReferences' => ['a' => 'x'],
+        ]);
+        $this->assertSame('x', $object->getTypedReference()->getA());
+        $this->assertSame('z', $object->getReferenceNextToObjectKeyword()->getA());
+        $this->assertSame('x', $object->getReferenceToADefinitionWithoutType()->getA());
+        $this->assertSame('x', $object->getAllOfReference()->getA());
+        $this->assertSame('x', $object->getOneOfReferences()->getA());
+        $this->assertSame('z', (new $className(['oneOfReferences' => ['a' => 'z']]))->getOneOfReferences()->getA());
+
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['typedReference' => ['a' => 'y']],
+            InvalidConstException::class,
+            <<<'MSG'
+            Value for 'typedReference' must be {"a":"x"}, got {"a":"y"}
+            MSG,
+        );
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['referenceNextToObjectKeyword' => ['a' => 'y']],
+            EnumException::class,
+            <<<'MSG'
+            Value for 'referenceNextToObjectKeyword' must be one of [{"a":"x"},{"a":"z"},null], got {"a":"y"}
+            MSG,
+        );
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['referenceToADefinitionWithoutType' => ['a' => 'y']],
+            InvalidConstException::class,
+            <<<'MSG'
+            Value for 'referenceToADefinitionWithoutType' must be {"a":"x"}, got {"a":"y"}
+            MSG,
+        );
+        // the composition of an object property validates the data in the class of the property
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['allOfReference' => ['a' => 'y']],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'allOfReference':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for '%class%' must be {"a":"x"}, got {"a":"y"}
+            MSG,
+        );
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['oneOfReferences' => ['a' => 'y']],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'oneOfReferences':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for '%class%' must be {"a":"x"}, got {"a":"y"}
+                  - Composition element #2: Failed
+                    * Value for '%class%' must be {"a":"z"}, got {"a":"y"}
+            MSG,
+        );
+
+        // the branches of a composition of the class inherit the object type of the class as well
+        $className = $this->generateClassFromFile('RootOneOfOfObjectDefinitionReferences.json', $configuration);
+
+        $this->assertSame('x', (new $className(['a' => 'x']))->getA());
+        $this->assertSame('z', (new $className(['a' => 'z']))->getA());
+
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['a' => 'y'],
+            OneOfException::class,
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match one composition element but matched 0 elements
+              - Composition element #1: Failed
+                * Value for '%class%' must be {"a":"x"}, got {"a":"y"}
+              - Composition element #2: Failed
+                * Value for '%class%' must be {"a":"z"}, got {"a":"y"}
+            MSG,
+        );
+    }
+
+    /**
+     * With collected errors a property which holds the model of a nested class holds the exception of a failed
+     * instantiation instead. The errors of the nested object are reported, the enum and the const of the property
+     * skip the exception: comparing it reported a second error for every invalid nested object, also for a value the
+     * enum allows (`{"count": 1}`, which only the class rejects), and rendered the serialized exception as the
+     * provided value. Direct exceptions end with the nested object, the same message is reported.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEnumAndConstOfAnInvalidNestedObjectAreNotReportedNextToTheErrorsOfTheObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('EnumAndConstOfInvalidNestedObjects.json', $configuration);
+
+        $object = new $className([
+            'enumObject' => ['count' => 7],
+            'constReference' => ['name' => 'a'],
+            'constReferenceNextToType' => ['name' => 'a'],
+            'enumObjects' => [['count' => 7]],
+        ]);
+        $this->assertSame(7, $object->getEnumObject()->getCount());
+        $this->assertSame('a', $object->getConstReference()->getName());
+        $this->assertSame('a', $object->getConstReferenceNextToType()->getName());
+        $this->assertSame(7, $object->getEnumObjects()[0]->getCount());
+
+        // a valid nested object is still compared
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['enumObject' => ['count' => 8]],
+            EnumException::class,
+            <<<'MSG'
+            Value for 'enumObject' must be one of [{"count":1},{"count":7},null], got {"count":8}
+            MSG,
+        );
+
+        foreach ([1, 2] as $count) {
+            $this->assertRejected(
+                $configuration,
+                $className,
+                ['enumObject' => ['count' => $count]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'enumObject':
+                  - Value for 'count' must not be smaller than 5
+                MSG,
+            );
+        }
+
+        foreach (['constReference', 'constReferenceNextToType'] as $propertyName) {
+            $this->assertRejected(
+                $configuration,
+                $className,
+                [$propertyName => ['name' => 5]],
+                NestedObjectException::class,
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        $this->assertRejected(
+            $configuration,
+            $className,
+            ['enumObjects' => [['count' => 1]]],
+            InvalidItemException::class,
+            <<<'MSG'
+            Invalid items in array 'enumObjects':
+              - invalid item #0
+                * Value for 'count' must not be smaller than 5
             MSG,
         );
     }

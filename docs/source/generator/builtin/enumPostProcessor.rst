@@ -86,6 +86,8 @@ The provided schema will generate the following enum:
 
 If an enum which requires a mapping is found but no mapping is provided a **SchemaException** will be thrown.
 
+The **enum-map** maps each value of the enum to a case name of its own, in any order. The values are compared strictly, so ``1``, ``"1"`` and ``true`` are mapped separately. A mapping which misses a value of the enum, maps a value twice or maps a value which is no value of the enum results in a **SchemaException**.
+
 .. note::
 
     By enabling the *$skipNonMappedEnums* option of the **EnumPostProcessor** you can skip enums which require a mapping but don't provide a mapping. Those enums will provide the default `enum <../../complexTypes/enum.html>`__ behaviour.

@@ -20,9 +20,6 @@ class PropertyValidator extends AbstractPropertyValidator
         parent::__construct($property, $exceptionClass, $exceptionParams);
     }
 
-    /**
-     * Get the source code for the check to perform
-     */
     public function getCheck(): string
     {
         return $this->check;
@@ -40,6 +37,7 @@ class PropertyValidator extends AbstractPropertyValidator
      * sibling `type`) would check and report every violation twice. Keeping one validator per type was rejected: in
      * error collection mode `{"type": ["integer", "number"], "minimum": 2}` reported 1 as two identical errors.
      * A validator without a pointer matches a held validator without a pointer by its check and exception class alone.
+     * The rendered checks are compared, as a subclass may render its check by the property it is bound to.
      */
     public function isDuplicateIn(PropertyInterface $property): bool
     {
@@ -49,7 +47,7 @@ class PropertyValidator extends AbstractPropertyValidator
             if (
                 $heldValidator::class === static::class
                 && $heldValidator->getJsonPointer() === $this->jsonPointer
-                && $heldValidator->getCheck() === $this->check
+                && $heldValidator->getCheck() === $this->getCheck()
                 && $heldValidator->getExceptionClass() === $this->exceptionClass
             ) {
                 return true;

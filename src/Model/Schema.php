@@ -805,8 +805,9 @@ class Schema
      * method for, see reserveMethodName()) which is neither reserved by the class itself nor claimed by another
      * method: $candidate, then $candidate with the suffix _2, _3, ... A method claimed again gets the same name: the
      * validators which are bound to equally named properties share their method (see
-     * ExtractedMethodValidator::withProperty()). All names of the class are reserved before the first one is claimed,
-     * the schemas are rendered once all of them are processed.
+     * ExtractedMethodValidator::withProperty()), a method derived from the method appends its suffix to the name (see
+     * ReservedMethodName::withSuffix()). All names of the class are reserved before the first one is claimed, the
+     * schemas are rendered once all of them are processed.
      *
      * Rejected alternatives: mixing the file and the JSON pointer of the definition into the reserved name, as the
      * file is an absolute path and the generated code would differ between two checkouts. Mixing the name of the class

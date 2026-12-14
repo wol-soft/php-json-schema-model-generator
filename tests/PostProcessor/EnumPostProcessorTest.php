@@ -168,7 +168,7 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public function testUnmappedEnumThrowsAnException(string $enumValues): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("Unmapped enum property in file");
+        $this->expectExceptionMessageMatches('/^Unmapped enum property in file .+\.json at line 1, column 43$/');
 
         $this->addPostProcessor();
 
@@ -203,7 +203,7 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public function testInvalidEnumMapThrowsAnException(string $enumValues, string $enumMap): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("invalid enum map property in file");
+        $this->expectExceptionMessageMatches('/^invalid enum map property in file .+\.json at line 1, column 43$/');
 
         $this->addPostProcessor();
 
@@ -213,15 +213,102 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public static function invalidEnumMapThrowsAnExceptionDataProvider(): array
     {
         return [
-            'invalid map (int)'                 => ['[0, 1, 2]',       '100'],
-            'invalid map (array)'               => ['[0, 1, 2]',       '[0, 1, 2]'],
-            'missing mapped elements (int)'     => ['[0, 1, 2]',       '{"a": 0, "b": 1}'],
-            'too many mapped elements (int)'    => ['[0, 1]',          '{"a": 0, "b": 1, "c": 2}'],
-            'wrong elements mapped (int)'       => ['[0, 1]',          '{"a": 0, "c": 2}'],
-            'missing mapped elements (string)'  => ['["a", "b", "c"]', '{"x": "a", "y": "b"}'],
-            'too many mapped elements (string)' => ['["a", "b"]',      '{"x": "a", "y": "b", "z": "c"}'],
-            'wrong elements mapped (string)'    => ['["a", "b"]',      '{"x": "a", "y": "c"}'],
+            // the map is no object with the case names as keys
+            'invalid map (int)'                  => ['[0, 1, 2]',       '100'],
+            'invalid map (array)'                => ['[0, 1, 2]',       '[0, 1, 2]'],
+            // a value of the enum has no entry
+            'missing mapped elements (int)'      => ['[0, 1, 2]',       '{"a": 0, "b": 1}'],
+            'missing mapped elements (string)'   => ['["a", "b", "c"]', '{"x": "a", "y": "b"}'],
+            'missing mapped elements (mixed)'    => ['["a", 1, true]',  '{"Yes": true, "Alpha": "a"}'],
+            // an entry maps a value which is no value of the enum
+            'too many mapped elements (int)'     => ['[0, 1]',          '{"a": 0, "b": 1, "c": 2}'],
+            'too many mapped elements (string)'  => ['["a", "b"]',      '{"x": "a", "y": "b", "z": "c"}'],
+            'wrong elements mapped (int)'        => ['[0, 1]',          '{"a": 0, "c": 2}'],
+            'wrong elements mapped (string)'     => ['["a", "b"]',      '{"x": "a", "y": "c"}'],
+            // the string '1' equals the enum value 1 in a loose comparison only
+            'loosely equal value mapped (mixed)' => ['["a", 1]',        '{"One": "1", "Alpha": "a"}'],
+            // every value is mapped, but one of them by two entries
+            'value mapped twice (int)'           => ['[0, 1]',          '{"a": 0, "b": 0, "c": 1}'],
         ];
+    }
+
+    /**
+     * The enum-map is valid if it maps every value of the enum exactly once, whatever the order of its entries.
+     *
+     * @param array<string, mixed> $expectedCases The name of each case and the value it maps
+     */
+    #[DataProvider('validEnumMapInAnyOrderDataProvider')]
+    public function testValidEnumMapIsAcceptedInAnyOrder(
+        string $enumValues,
+        string $enumMap,
+        array $expectedCases,
+    ): void {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFileTemplate(
+            'EnumPropertyMapped.json',
+            [$enumValues, $enumMap],
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            false,
+        );
+
+        foreach ($expectedCases as $caseName => $value) {
+            $enumCase = (new $className(['property' => $value]))->getProperty();
+
+            $this->assertSame($caseName, $enumCase->name);
+            $this->assertSame($value, $enumCase->value());
+        }
+    }
+
+    public static function validEnumMapInAnyOrderDataProvider(): array
+    {
+        return [
+            // the entries of the map in the order of the enum values
+            'mixed values in the order of the enum' => [
+                '["a", 1, true]',
+                '{"Alpha": "a", "One": 1, "Yes": true}',
+                ['Alpha' => 'a', 'One' => 1, 'Yes' => true],
+            ],
+            // the reverse order: a check which depends on the order of the entries rejects it
+            'mixed values in reverse order' => [
+                '["a", 1, true]',
+                '{"Yes": true, "One": 1, "Alpha": "a"}',
+                ['Yes' => true, 'One' => 1, 'Alpha' => 'a'],
+            ],
+            // values which are equal in a loose comparison are mapped to cases of their own
+            'loosely equal values in another order' => [
+                '[1, "1", true, 0]',
+                '{"Yes": true, "Text": "1", "Zero": 0, "One": 1}',
+                ['Yes' => true, 'Text' => '1', 'Zero' => 0, 'One' => 1],
+            ],
+        ];
+    }
+
+    /**
+     * The integer 1 can't be a value of the string property: it is left out of the enum, its entry in the enum-map is
+     * never used. The map is valid, as it maps every value of the enum once. A check which compares the number of
+     * entries with the number of remaining values rejects it.
+     */
+    public function testEnumMapEntryOfAValueLeftOutForItsTypeIsAccepted(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'EnumPropertyMappedWithType.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setGenerationTimeValueValidation(false),
+        );
+
+        $enumCase = (new $className(['property' => 'a']))->getProperty();
+        $this->assertSame('Alpha', $enumCase->name);
+        $this->assertSame(['Alpha'], array_map(fn(UnitEnum $case): string => $case->name, $enumCase::cases()));
+
+        $this->expectException(InvalidTypeException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Invalid type for 'property': requires \['EnumPostProcessorTest_\w+Property', 'string'\], "
+                . "got 'integer'$/",
+        );
+
+        new $className(['property' => 1]);
     }
 
     public function testIntOnlyEnum(): void
@@ -506,7 +593,10 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public function testEnumPropertyWithTransformingFilterThrowsAnException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("Can't apply enum filter to an already transformed value");
+        $this->expectExceptionMessageMatches(
+            "/^Can't apply enum filter to an already transformed value on property property in file .+\.json "
+                . 'at line 1, column 43$/',
+        );
 
         $this->addPostProcessor();
         $this->generateClassFromFile('EnumPropertyWithTransformingFilter.json');
@@ -764,7 +854,9 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->addPostProcessor();
 
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("Name '__ -- __' results in an empty name");
+        $this->expectExceptionMessageMatches(
+            "/^Name '__ -- __' results in an empty name in file .+\.json at line 1, column 43$/",
+        );
 
         $this->generateClassFromFileTemplate('EnumProperty.json', ['["__ -- __"]'], null, false);
     }

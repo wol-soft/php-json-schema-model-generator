@@ -29,6 +29,11 @@ class EnumValidator extends PropertyValidator
         );
     }
 
+    public function getCheck(): string
+    {
+        return JsonValueCheck::skippingFailedInstantiation($this->property, parent::getCheck());
+    }
+
     /**
      * The values the schema lists, without the null the generator appended for implicit null
      */

@@ -198,12 +198,7 @@ class RefResolver implements PropertyProducerInterface
             // though the same composition written inline generates fine.
             if ($this->hasComposedPropertyValidator($property)) {
                 $schemaProcessor->transferComposedPropertiesToSchema($property, $schema);
-                $this->applyValueKeywordsToTheClass(
-                    $schemaProcessor,
-                    $schema,
-                    $propertyName,
-                    $property->getJsonSchema(),
-                );
+                $this->applyValueKeywordsToTheClass($schemaProcessor, $schema, $propertyName, $propertySchema);
 
                 return $property;
             }
@@ -246,17 +241,24 @@ class RefResolver implements PropertyProducerInterface
 
         $schema->adoptEvaluatedPropertiesOfReferencedSchema($property->getNestedSchema());
 
+        $this->applyValueKeywordsToTheClass($schemaProcessor, $schema, $propertyName, $propertySchema);
+
         return $property;
     }
 
     /**
-     * The enum and the const of a definition consisting of a composition constrain the object of the class which
-     * references the definition at its root, exactly as written inline at the root: EnumValidatorFactory and
+     * The enum and the const of the definition a reference at the root of a class leads to (an object schema or a
+     * composition) constrain the object of the class, exactly as written inline at the root: EnumValidatorFactory and
      * ConstModifier build them as validators of the object for the property of a class root. The property built for
-     * the definition carries them as validators of a property, which the transfer of the composition doesn't take
-     * over. Transferring those validators was rejected: they compare the value of a property instead of the data of
-     * the object and wouldn't validate an update of the object. The keywords of other types (minLength, ...) never
-     * apply to the object of a class.
+     * the definition carries them as validators of a property, which the transfer of the properties, the object
+     * keywords or the composition doesn't take over. Transferring those validators was rejected: they compare the
+     * value of a property instead of the data of the object and wouldn't validate an update of the object. The
+     * keywords of other types (minLength, ...) never apply to the object of a class.
+     *
+     * The keywords are read from every definition of a chain of references. Reading them from the JSON of the property
+     * built for the definition was rejected: from Draft 2019-09 on the property of a definition which is a reference
+     * next to other keywords is built from the keywords next to its reference, the enum and the const of the
+     * definition it references were dropped. Draft 07 ignores the keywords next to a reference.
      *
      * @throws SchemaException
      */
@@ -264,14 +266,27 @@ class RefResolver implements PropertyProducerInterface
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         string $propertyName,
-        JsonSchema $definitionSchema,
+        JsonSchema $referenceSchema,
     ): void {
-        $rootProperty = new BaseProperty($propertyName, new PropertyType('object'), $definitionSchema);
-        $builtDraft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($definitionSchema);
+        $configuration = $schemaProcessor->getGeneratorConfiguration();
+        $referencedSchemas = $schema->getSchemaDictionary()->getReferencedSchemas($referenceSchema, $schemaProcessor);
 
-        foreach ($builtDraft->getTypes()['any']->getModifiers() as $modifier) {
-            if ($modifier instanceof EnumValidatorFactory || $modifier instanceof ConstModifier) {
-                $modifier->modify($schemaProcessor, $schema, $rootProperty, $definitionSchema);
+        foreach ($referencedSchemas as $referencedSchema) {
+            $builtDraft = $configuration->getBuiltDraft($referencedSchema);
+
+            if (
+                isset($referencedSchema->getJson()['$ref'])
+                && $builtDraft->getProducerForKeyword('$ref') instanceof ExclusiveProducer
+            ) {
+                continue;
+            }
+
+            $rootProperty = new BaseProperty($propertyName, new PropertyType('object'), $referencedSchema);
+
+            foreach ($builtDraft->getTypes()['any']->getModifiers() as $modifier) {
+                if ($modifier instanceof EnumValidatorFactory || $modifier instanceof ConstModifier) {
+                    $modifier->modify($schemaProcessor, $schema, $rootProperty, $referencedSchema);
+                }
             }
         }
     }

@@ -248,6 +248,24 @@ class GeneratedOutputDeterminismTest extends TestCase
         );
         // the shared schema renders its own methods under the names it reserved
         $this->assertSame('_validateContacts_ArrayItem_abc_2', $secondDefinitionMethod->getNameIn($sharedSchema));
+
+        // A derived method of another schema follows the name of its method in the class, it never takes the name of a
+        // derived method of the class itself (the subsets of compositions with the same JSON split around a filter).
+        $ownMethod = ReservedMethodName::reserve($classSchema, '_validateValue_ComposedProperty_abc');
+        $foreignMethod = ReservedMethodName::reserve($sharedSchema, '_validateValue_ComposedProperty_abc');
+
+        $this->assertSame(
+            '_validateValue_ComposedProperty_abc_pre_filter',
+            $ownMethod->withSuffix('_pre_filter')->getNameIn($classSchema),
+        );
+        $this->assertSame(
+            '_validateValue_ComposedProperty_abc_2_pre_filter',
+            $foreignMethod->withSuffix('_pre_filter')->getNameIn($classSchema),
+        );
+        $this->assertSame(
+            '_validateValue_ComposedProperty_abc_2_post_filter',
+            $foreignMethod->withSuffix('_post_filter')->getNameIn($classSchema),
+        );
     }
 
     private function createSchema(): Schema

@@ -1,0 +1,62 @@
+{
+  "definitions": {
+    "constObject": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "const": {
+        "name": "a"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "enumObject": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 5
+        }
+      },
+      "enum": [
+        {
+          "count": 1
+        },
+        {
+          "count": 7
+        }
+      ]
+    },
+    "constReference": {
+      "$ref": "#/definitions/constObject"
+    },
+    "constReferenceNextToType": {
+      "$ref": "#/definitions/constObject",
+      "type": "object"
+    },
+    "enumObjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 5
+          }
+        },
+        "enum": [
+          {
+            "count": 1
+          },
+          {
+            "count": 7
+          }
+        ]
+      }
+    }
+  }
+}
