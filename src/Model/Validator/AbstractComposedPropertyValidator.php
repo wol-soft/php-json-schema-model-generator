@@ -12,6 +12,7 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\RenderedMethod;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
@@ -168,16 +169,24 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
-     * The condition a value has to fulfil to be evaluated by the composition: the type check of the property passes.
+     * The condition a value has to fulfil to be evaluated by the composition: the type check of the property passes,
+     * and the property doesn't hold the exception of a failed instantiation of its nested class.
      *
      * In error collection mode a failed type check reports its error and the validation of the property goes on. Every
      * branch of a composition inherits the type of the property, so the composition would restate the very same type
      * error as the failure of each of its branches. Stopping the validation of the property after a failed type check
      * was rejected: it would also hide the errors of the keywords which don't depend on the type (enum, const), the
-     * scope is the compositions. In direct mode the type check throws before the composition is reached, no condition
-     * is rendered.
+     * scope is the compositions.
+     *
+     * A property which holds the model of a nested class holds the exception of a failed instantiation instead (see
+     * ObjectInstantiationDecorator), whose errors are reported already. Evaluating the composition on the exception
+     * was rejected: the const or enum of a branch skips the exception (see JsonValueCheck), so the branch passed and a
+     * `not` declined every invalid nested object with a second error.
+     *
+     * In direct mode the type check and the instantiation throw before the composition is reached, no condition is
+     * rendered.
      */
-    protected function buildTypeGuard(): string
+    protected function buildEvaluationGuard(): string
     {
         if (!$this->generatorConfiguration->collectErrors()) {
             return '';
@@ -189,6 +198,11 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
             if ($validator->getValidator() instanceof TypeCheckInterface) {
                 $conditions[] = TypeCheck::buildPassingCondition($validator->getValidator()->getCheck());
             }
+        }
+
+        // Decided when the check is rendered, like the check of an enum or a const (see JsonValueCheck)
+        if (ObjectInstantiationDecorator::isAppliedTo($this->property)) {
+            $conditions[] = '!($value instanceof \\Exception)';
         }
 
         return implode(' && ', $conditions);

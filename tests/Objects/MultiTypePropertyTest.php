@@ -9,9 +9,11 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\MaxContainsException;
 use PHPModelGenerator\Exception\Arrays\MinContainsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -590,6 +592,74 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
             <<<'MSG'
             Invalid nested object for property 'objectOrNumberEnum':
               - Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
+    }
+
+    /**
+     * With collected errors a property which holds the model of a nested class holds the exception of a failed
+     * instantiation instead, whose errors are reported already: like after a failed type check, the compositions of the
+     * property skip it. Evaluating the `not` of a multi-type property on the exception was rejected: its branch
+     * inherits the type of the property, its const or enum skips the exception (see JsonValueCheck), so the branch
+     * passed and the `not` reported an invalid nested object as declined by the composition. Evaluating the const or
+     * enum of a branch on the exception instead was rejected: a branch whose own nested object fails got a second
+     * error. Direct exceptions end with the nested object.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testNotOfAMultiTypePropertyWithAnObjectTypeSkipsAnInvalidNestedObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('MultiTypeObjectPropertyWithNot.json', $configuration);
+
+        $object = new $className([
+            'notConst' => ['name' => 'a'],
+            'notEnum' => 4.5,
+            'notConstItems' => [['name' => 'a'], 4.5],
+        ]);
+        $this->assertSame('a', $object->getNotConst()->getName());
+        $this->assertSame(4.5, $object->getNotEnum());
+        $this->assertSame('a', $object->getNotConstItems()[0]->getName());
+        $this->assertSame(4.5, $object->getNotConstItems()[1]);
+
+        // the value the not declines
+        foreach (['notConst' => 5, 'notEnum' => 6] as $propertyName => $declinedValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => $declinedValue],
+                $this->getExpectedExceptionClass($configuration, NotException::class),
+                <<<MSG
+                Invalid value for '$propertyName' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                MSG,
+            );
+        }
+
+        // an invalid nested object is reported by its own errors only
+        foreach (['notConst', 'notEnum'] as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['name' => 5]],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['notConstItems' => [['name' => 5]]],
+            $this->getExpectedExceptionClass($configuration, InvalidItemException::class),
+            <<<'MSG'
+            Invalid items in array 'notConstItems':
+              - invalid item #0
+                * Invalid type for 'name': requires 'string', got 'integer'
             MSG,
         );
     }

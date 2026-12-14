@@ -1,8 +1,8 @@
 {%if onlyForDefinedValues %}
     $value !== null &&
 {% endif %}
-{% if typeGuard %}
-    {{ typeGuard }} &&
+{% if evaluationGuard %}
+    {{ evaluationGuard }} &&
 {% endif %}
 (function (&$value) use (
     &$modelData,

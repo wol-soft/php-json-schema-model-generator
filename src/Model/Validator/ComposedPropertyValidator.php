@@ -93,7 +93,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
         // Make this validator instance available to the template so the unevaluatedProperties
         // tracking guards (hasEvaluationTrackingEnabled, isNotComposition) can be evaluated.
         $this->templateValues['compositionValidator'] = $this;
-        $this->templateValues['typeGuard'] = $this->buildTypeGuard();
+        $this->templateValues['evaluationGuard'] = $this->buildEvaluationGuard();
 
         $filteredKeyMap = $this->getBranchFilteredKeyMap();
 

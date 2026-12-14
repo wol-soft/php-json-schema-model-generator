@@ -4,8 +4,8 @@
 {% if providedPropertyCheck %}
     {{ providedPropertyCheck }} &&
 {% endif %}
-{% if typeGuard %}
-    {{ typeGuard }} &&
+{% if evaluationGuard %}
+    {{ evaluationGuard }} &&
 {% endif %}
 (function (&$value) use (
     &$modelData,
