@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\PropertyProcessor;
 
+use Closure;
 use LogicException;
 use PHPModelGenerator\Attributes\Deprecated;
 use PHPModelGenerator\Attributes\JsonPointer;
@@ -27,6 +28,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConstValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
@@ -35,6 +37,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\Type\DeclaredTypeNames;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\Model\Validator\TypeCheckValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
@@ -512,8 +515,10 @@ class PropertyFactory
      * A ref to a definition without a type takes neither path 1 nor a type intersection: the
      * siblings apply like the keywords of a property without the reference, the pre-created
      * merged Schema holds structural siblings (see applyObjectSiblingsNextToAnUntypedReference()
-     * and applySiblingKeywordsNextToAnUntypedReference()). Structural siblings next to a ref to a
-     * definition of another type are rejected.
+     * and applySiblingKeywordsNextToAnUntypedReference()). The composition of such a definition
+     * next to the object type belongs to the class of the property, which references the
+     * definition itself (see applyObjectTypeNextToAReferenceToAComposition()). Structural siblings
+     * next to a ref to a definition of another type are rejected.
      *
      * @param array<string, PropertyProducerInterface> $producers
      *
@@ -652,7 +657,24 @@ class PropertyFactory
                     $targetProperty,
                     $refProperty,
                     skipTypeCheck: true,
-                    valueKeywordsOnly: true,
+                    isTransferred: self::isValueKeywordValidator(...),
+                );
+
+                return;
+            }
+
+            if (
+                $refProperty->getType(true) === null
+                && ($siblingSchema->getJson()['type'] ?? null) === 'object'
+                && $this->hasCompositionValidator($refProperty)
+            ) {
+                $this->applyObjectTypeNextToAReferenceToAComposition(
+                    $targetProperty,
+                    $refProperty,
+                    $propertySchema,
+                    $schemaProcessor,
+                    $schema,
+                    $propertyName,
                 );
 
                 return;
@@ -1044,6 +1066,60 @@ class PropertyFactory
     }
 
     /**
+     * Apply the object type next to a `$ref` to a definition without a type which holds a composition (`{"anyOf":
+     * [...]}`): the property holds the model of a class, and the class references the definition, like a schema file
+     * with a reference next to other keywords at its root. The composition becomes a composition of the class, which
+     * validates the enum and the const of the definition as well. The other keywords of the definition (a filter)
+     * target the property.
+     *
+     * Transferring the composition to the property was rejected: the property holds the model when its validators are
+     * executed, a composition which describes an object takes the provided data. Every value ended in a TypeError or
+     * was rejected, as no branch matches a model of another class.
+     *
+     * @throws SchemaException
+     */
+    private function applyObjectTypeNextToAReferenceToAComposition(
+        PropertyInterface $targetProperty,
+        PropertyInterface $refProperty,
+        JsonSchema $propertySchema,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        string $propertyName,
+    ): void {
+        $this->populateObjectProperty(
+            $schemaProcessor,
+            $schema,
+            $targetProperty,
+            $propertyName,
+            $propertySchema,
+        );
+
+        $this->transferProducedValidators(
+            $targetProperty,
+            $refProperty,
+            skipTypeCheck: false,
+            isTransferred: static fn(PropertyValidatorInterface $validator): bool =>
+                !$validator instanceof AbstractComposedPropertyValidator && !self::isValueKeywordValidator($validator),
+        );
+    }
+
+    private function hasCompositionValidator(PropertyInterface $property): bool
+    {
+        foreach ($property->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof AbstractComposedPropertyValidator) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function isValueKeywordValidator(PropertyValidatorInterface $validator): bool
+    {
+        return $validator instanceof EnumValidator || $validator instanceof ConstValidator;
+    }
+
+    /**
      * Apply the keywords next to a `$ref` to a definition which declares no type (`{"minItems": 1}`): there is no
      * type to intersect with, the siblings apply like the keywords of a property without the reference - typed by the
      * type of the siblings, a type list like a multi type property, self-gating per type without a type. The
@@ -1182,12 +1258,11 @@ class PropertyFactory
      * all validators including TypeCheck are transferred (used for truly-untyped ref
      * properties where no separate type resolution step ran).
      *
-     * With $valueKeywordsOnly only the validators of the enum and the const are transferred, for a
-     * target property which holds the model of the class of the definition: the class validates
-     * every other keyword of the definition. Transferring every validator was rejected: a definition
-     * without a type keeps its compositions on its property as well (they validate a value which
-     * isn't an object), the transferred compositions received the model and every value ended in a
-     * TypeError.
+     * $isTransferred limits the validators for a target property which holds the model of a class:
+     * the class validates the other keywords of the definition. Transferring every validator was
+     * rejected: a definition without a type keeps its compositions on its property as well (they
+     * validate a value which isn't an object), the transferred compositions received the model and
+     * every value ended in a TypeError.
      *
      * Decorators are deliberately excluded here: the decorators of the ref property were built
      * for the produced type, the target property carries its own.
@@ -1200,12 +1275,14 @@ class PropertyFactory
      * the definition to itself. Transferring them as they are was rejected: the property of a
      * definition is shared by every reference to it, so a violation named the first property
      * referencing the definition instead of the validated one.
+     *
+     * @param Closure(PropertyValidatorInterface): bool|null $isTransferred
      */
     private function transferProducedValidators(
         PropertyInterface $targetProperty,
         PropertyInterface $refProperty,
         bool $skipTypeCheck,
-        bool $valueKeywordsOnly = false,
+        ?Closure $isTransferred = null,
     ): void {
         foreach ($refProperty->getValidators() as $validatorWrapper) {
             $validator = $validatorWrapper->getValidator();
@@ -1214,7 +1291,7 @@ class PropertyFactory
                 continue;
             }
 
-            if ($valueKeywordsOnly && !$validator instanceof EnumValidator && !$validator instanceof ConstValidator) {
+            if ($isTransferred !== null && !$isTransferred($validator)) {
                 continue;
             }
 

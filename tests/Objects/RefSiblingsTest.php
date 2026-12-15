@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Attributes\JsonSchema as JsonSchemaAttribute;
+use PHPModelGenerator\Exception\ComposedValue\AllOfException;
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
+use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\Number\MinimumException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\String\MinLengthException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -860,6 +864,176 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
                 "Invalid type for '$propertyName': requires 'object', got 'string'",
             );
         }
+    }
+
+    /**
+     * Draft 2019-09+: a definition which consists of a composition constrains the properties of the provided object. An
+     * 'object' next to the reference, also one inherited by the branch of a conditional, makes the property hold a
+     * model: the composition has to validate the data the model is built from. Validating the model itself was the
+     * defect: each value ended in a TypeError.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testObjectTypedSiblingOfACompositionDefinitionValidatesTheProvidedData(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectTypedSiblingOfACompositionDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $validCases = [
+            // only the type next to the reference
+            ['typed' => ['mail' => 'a@b.c']],
+            // the definition references another definition which consists of a composition
+            ['nested' => ['phone' => '1']],
+            // object keywords next to the reference
+            ['structural' => ['mail' => 'a@b.c', 'age' => 1]],
+            // the item of an array
+            ['members' => [['mail' => 'a@b.c'], ['phone' => '1']]],
+            // the then and the else branch of a property, which inherit the type
+            ['conditional' => ['person' => 'A', 'mail' => 'a@b.c']],
+            ['conditional' => ['mail' => 'a@b.c']],
+            // the then branch of the model itself
+            ['contact' => 'A', 'mail' => 'a@b.c'],
+        ];
+
+        foreach ($validCases as $data) {
+            $object = new $className($data);
+            $propertyName = array_key_first($data);
+
+            $this->assertSame($data, $object->meta()->rawInput());
+
+            if (in_array($propertyName, ['typed', 'nested', 'structural', 'conditional'], true)) {
+                $this->assertSame(
+                    $data[$propertyName],
+                    $object->{'get' . ucfirst($propertyName)}()->meta()->rawInput(),
+                    $propertyName,
+                );
+            }
+        }
+
+        $this->assertSame(
+            ['phone' => '1'],
+            (new $className(['members' => [['mail' => 'a@b.c'], ['phone' => '1']]]))->getMembers()[1]
+                ->meta()->rawInput(),
+        );
+
+        // the class of a reference with the type only isn't shared with the one of another definition
+        $this->assertNotSame(
+            (new $className(['typed' => ['mail' => 'a@b.c']]))->getTyped()::class,
+            (new $className(['nested' => ['mail' => 'a@b.c']]))->getNested()::class,
+        );
+
+        $invalidCases = [
+            [['typed' => ['name' => 'A']], AnyOfException::class],
+            [['nested' => ['name' => 'A']], AllOfException::class],
+            [['nested' => ['phone' => '1', 'blocked' => true]], AllOfException::class],
+            [['structural' => ['age' => 1]], AnyOfException::class],
+            [['conditional' => ['person' => 'A']], ConditionalException::class],
+            [['conditional' => ['mail' => 'a@b.c', 'blocked' => true]], ConditionalException::class],
+        ];
+
+        foreach ($invalidCases as [$data, $expectedException]) {
+            try {
+                new $className($data);
+                $this->fail('Violated composition accepted: ' . json_encode($data));
+            } catch (NestedObjectException $exception) {
+                $this->assertInstanceOf($expectedException, $exception->getNestedException());
+                $this->assertSame($data[$exception->getPropertyName()], $exception->getProvidedValue());
+            }
+        }
+    }
+
+    /**
+     * Each violation is reported with the composition it violates, also for the definition behind the definition, an
+     * item of an array and the branch of the model itself.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testViolationsOfACompositionDefinitionNextToAnObjectTypeAreCollected(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectTypedSiblingOfACompositionDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        try {
+            new $className([
+                'typed' => ['name' => 'A'],
+                'nested' => ['name' => 'A', 'blocked' => true],
+                'members' => [['mail' => 'a@b.c'], ['name' => 'A']],
+                'contact' => 'A',
+            ]);
+            $this->fail('Violated compositions accepted');
+        } catch (ErrorRegistryException $exception) {
+            // the class of a property contains a unique id
+            $this->assertMatchesRegularExpression(
+                <<<REGEX
+                /^Invalid value for '$className' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    \* Invalid value for '{$className}_\w+' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        \* Missing required value for 'mail'
+                      - Composition element #2: Failed
+                        \* Missing required value for 'phone'
+                Invalid nested object for property 'typed':
+                  - Invalid value for '{$className}_Typed\w+' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        \* Missing required value for 'mail'
+                      - Composition element #2: Failed
+                        \* Missing required value for 'phone'
+                Invalid nested object for property 'nested':
+                  - Invalid value for '{$className}_Nested\w+' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        \* Invalid value for '{$className}_Nested\w+' declined by composition constraint
+                          Requires to match at least one composition element
+                          - Composition element #1: Failed
+                            \* Missing required value for 'mail'
+                          - Composition element #2: Failed
+                            \* Missing required value for 'phone'
+                      - Composition element #2: Failed
+                        \* Invalid value for '{$className}_Nested\w+' declined by composition constraint
+                          Requires to match none composition element but matched 1 element
+                          - Composition element #1: Valid
+                Invalid items in array 'members':
+                  - invalid item #1
+                    \* Invalid value for '{$className}_\w+' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        \* Missing required value for 'mail'
+                      - Composition element #2: Failed
+                        \* Missing required value for 'phone'$/
+                REGEX,
+                $exception->getMessage(),
+            );
+        }
+    }
+
+    /**
+     * The properties a composition of the definition evaluates are known to the unevaluatedProperties next to the
+     * reference, as the composition validates the same class.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testCompositionOfADefinitionCreditsTheUnevaluatedPropertiesNextToTheReference(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectTypedSiblingOfACompositionDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame('A', (new $className(['closed' => ['name' => 'A']]))->getClosed()->getName());
+
+        $this->expectException(NestedObjectException::class);
+        $this->expectExceptionMessageMatches(
+            <<<REGEX
+            /^Invalid nested object for property 'closed':
+              - Provided JSON for '{$className}_\w+' contains not allowed unevaluated properties \['age'\]$/
+            REGEX,
+        );
+
+        new $className(['closed' => ['name' => 'A', 'age' => 1]]);
     }
 
     // -------------------------------------------------------------------------
