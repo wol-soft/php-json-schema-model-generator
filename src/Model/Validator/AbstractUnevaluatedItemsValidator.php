@@ -24,19 +24,22 @@ use PHPModelGenerator\Utils\RenderHelper;
  */
 abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidator
 {
-    private readonly PropertyInterface $parentProperty;
+    private PropertyInterface $parentProperty;
 
     /**
      * @param ArrayItemsCoverage[] $siblingCoverages    What the positional keywords of the schema objects next to the
      *                                                  keyword evaluate: the schema of the property and, for a `$ref`
      *                                                  next to the keyword (Draft 2019-09 on), the definitions along
      *                                                  the chain of references (see siblingItemsCoverage())
+     * @param string[]             $siblingLocations    The locations of these schema objects (see
+     *                                                  JsonSchema::getLocation())
      * @param array<string, mixed> $extraTemplateValues Subclass-specific template values merged
      *                                                  on top of the shared set.
      */
     public function __construct(
         PropertyInterface $property,
         array $siblingCoverages,
+        private readonly array $siblingLocations,
         string $templatePath,
         string $exceptionClass,
         array $exceptionParams,
@@ -59,6 +62,19 @@ abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidat
             $exceptionClass,
             $exceptionParams,
         );
+    }
+
+    /**
+     * The compositions are looked up on the property the validator is bound to. Keeping the property the validator was
+     * created for was rejected: a definition reached through a chain of references next to other keywords is merged
+     * into the property of every reference, and only the compositions of the last one are rendered and have slots.
+     */
+    public function withProperty(PropertyInterface $property): PropertyValidatorInterface
+    {
+        $clone = parent::withProperty($property);
+        $clone->parentProperty = $property;
+
+        return $clone;
     }
 
     /**
@@ -103,7 +119,7 @@ abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidat
         $slotKeys = [];
 
         foreach ($this->parentProperty->getOrderedValidators() as $validator) {
-            if (!$validator instanceof AbstractComposedPropertyValidator) {
+            if (!$validator instanceof AbstractComposedPropertyValidator || !$this->isSibling($validator)) {
                 continue;
             }
 
@@ -117,5 +133,17 @@ abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidat
         $this->templateValues['compositionSlotKeys'] = RenderHelper::varExportArray($slotKeys);
 
         return parent::getCheck();
+    }
+
+    /**
+     * Whether the composition is written next to the keyword or in a definition referenced next to the keyword. The
+     * property may hold further compositions: if a `$ref` to a definition has sibling keywords, the keywords of the
+     * definition are merged into the property of the siblings. The unevaluatedItems of the definition only sees what
+     * the definition evaluates, not what the keywords next to the reference do. Crediting every composition of the
+     * property was rejected: `{"$ref": <closed tuple>, "anyOf": [<longer tuple>]}` accepted the longer array.
+     */
+    private function isSibling(AbstractComposedPropertyValidator $validator): bool
+    {
+        return in_array($validator->getKeywordSchema()?->getLocation(), $this->siblingLocations, true);
     }
 }

@@ -67,9 +67,12 @@ class UnevaluatedItemsValidatorFactory extends AbstractValidatorFactory
 
         // The schema objects next to the keyword: the schema itself and, if the schema carries a `$ref` (a reference
         // next to other keywords is applied alongside them from Draft 2019-09 on, where unevaluatedItems exists), the
-        // definitions along the chain of references. Their items evaluate the items of the array as well. Reading the
-        // schema itself only was rejected: `{"$ref": <tuple>, "unevaluatedItems": false}` rejected every item of the
-        // tuple of the definition.
+        // definitions along the chain of references. Their items and compositions evaluate the items of the array as
+        // well. Reading the schema itself only was rejected: `{"$ref": <tuple>, "unevaluatedItems": false}` rejected
+        // every item of the tuple of the definition.
+        $referencedSchemas = $schema
+            ->getSchemaDictionary()
+            ->getReferencedSchemaChain($propertySchema, $schemaProcessor);
         $siblingCoverages = [
             $siblingCoverage,
             ...array_map(
@@ -77,13 +80,21 @@ class UnevaluatedItemsValidatorFactory extends AbstractValidatorFactory
                     $referencedSchema->json,
                     $referencedSchema->draft,
                 ),
-                $schema->getSchemaDictionary()->getReferencedSchemaChain($propertySchema, $schemaProcessor),
+                $referencedSchemas,
+            ),
+        ];
+        $siblingLocations = [
+            $propertySchema->getLocation(),
+            ...array_map(
+                static fn(SchemaInDraft $referencedSchema): string => $referencedSchema->location,
+                $referencedSchemas,
             ),
         ];
 
         if ($unevaluatedItems === false) {
             $property->addValidator(
-                (new NoUnevaluatedItemsValidator($property, $siblingCoverages))->withJsonPointer($unevaluatedPointer),
+                (new NoUnevaluatedItemsValidator($property, $siblingCoverages, $siblingLocations))
+                    ->withJsonPointer($unevaluatedPointer),
                 self::VALIDATOR_PRIORITY,
             );
 
@@ -91,8 +102,14 @@ class UnevaluatedItemsValidatorFactory extends AbstractValidatorFactory
         }
 
         $property->addValidator(
-            (new UnevaluatedItemsValidator($schemaProcessor, $schema, $property, $propertySchema, $siblingCoverages))
-                ->withJsonPointer($unevaluatedPointer),
+            (new UnevaluatedItemsValidator(
+                $schemaProcessor,
+                $schema,
+                $property,
+                $propertySchema,
+                $siblingCoverages,
+                $siblingLocations,
+            ))->withJsonPointer($unevaluatedPointer),
             self::VALIDATOR_PRIORITY,
         );
     }

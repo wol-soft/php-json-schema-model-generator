@@ -168,7 +168,7 @@ class SchemaDefinitionDictionary extends ArrayObject
 
         while (($referenced = $dictionary->getReferencedSchema($schema, $schemaProcessor)) !== null) {
             [$schema, $dictionary] = $referenced;
-            $location = $schema->getFile() . '#' . $schema->getPointer();
+            $location = $schema->getLocation();
 
             // A chain of references leading back to a definition of the chain ends at the repetition, following it
             // further would never end. The cycle detection only rejects such a chain if it passes a composition.
@@ -200,6 +200,7 @@ class SchemaDefinitionDictionary extends ArrayObject
             static fn(JsonSchema $referencedSchema): SchemaInDraft => new SchemaInDraft(
                 $referencedSchema->getJson(),
                 $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($referencedSchema),
+                $referencedSchema->getLocation(),
             ),
             $this->getReferencedSchemas($schema, $schemaProcessor),
         );

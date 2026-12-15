@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "definitions": {
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "withoutItems": {
+      "unevaluatedItems": false
+    }
+  },
+  "properties": {
+    "contains": {
+      "$ref": "#/definitions/tuple",
+      "contains": {
+        "type": "integer"
+      }
+    },
+    "unevaluatedItems": {
+      "$ref": "#/definitions/withoutItems",
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -370,6 +370,14 @@ class JsonSchema
     }
 
     /**
+     * Identifies the schema object: the file and the JSON pointer inside of the file
+     */
+    public function getLocation(): string
+    {
+        return $this->file . '#' . $this->pointer;
+    }
+
+    /**
      * Creates a clone of this JsonSchema with a different pointer, without navigating the JSON content.
      * Use when the target pointer path cannot be traversed via navigate() (e.g. the schema value is `true`).
      */

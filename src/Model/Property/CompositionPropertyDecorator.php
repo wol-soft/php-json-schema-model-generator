@@ -455,7 +455,10 @@ class CompositionPropertyDecorator extends PropertyProxy
      */
     private function getBranchSchemas(): array
     {
-        return [new SchemaInDraft($this->jsonSchema->getJson(), $this->draft), ...$this->referencedSchemas];
+        return [
+            new SchemaInDraft($this->jsonSchema->getJson(), $this->draft, $this->jsonSchema->getLocation()),
+            ...$this->referencedSchemas,
+        ];
     }
 
     /**

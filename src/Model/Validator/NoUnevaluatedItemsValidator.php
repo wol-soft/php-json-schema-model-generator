@@ -19,14 +19,16 @@ class NoUnevaluatedItemsValidator extends AbstractUnevaluatedItemsValidator
 {
     /**
      * @param ArrayItemsCoverage[] $siblingCoverages see AbstractUnevaluatedItemsValidator
+     * @param string[] $siblingLocations see AbstractUnevaluatedItemsValidator
      */
-    public function __construct(PropertyInterface $property, array $siblingCoverages)
+    public function __construct(PropertyInterface $property, array $siblingCoverages, array $siblingLocations)
     {
         $this->isResolved = true;
 
         parent::__construct(
             $property,
             $siblingCoverages,
+            $siblingLocations,
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'NoUnevaluatedItems.phptpl',
             UnevaluatedItemsException::class,
             ['&$unevaluatedItems'],

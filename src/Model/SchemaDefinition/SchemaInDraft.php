@@ -16,9 +16,11 @@ final readonly class SchemaInDraft
 {
     /**
      * @param array<string, mixed> $json
+     * @param string $location See JsonSchema::getLocation()
      */
     public function __construct(
         public array $json,
         public Draft $draft,
+        public string $location,
     ) {}
 }

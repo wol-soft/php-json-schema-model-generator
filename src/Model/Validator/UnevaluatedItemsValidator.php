@@ -34,6 +34,7 @@ class UnevaluatedItemsValidator extends AbstractUnevaluatedItemsValidator
      * RenderHelper::renderExtractedValidators()), an inner validator never shares the scope of this one.
      *
      * @param ArrayItemsCoverage[] $siblingCoverages see AbstractUnevaluatedItemsValidator
+     * @param string[] $siblingLocations see AbstractUnevaluatedItemsValidator
      *
      * @throws SchemaException
      */
@@ -43,6 +44,7 @@ class UnevaluatedItemsValidator extends AbstractUnevaluatedItemsValidator
         PropertyInterface $property,
         JsonSchema $propertiesStructure,
         array $siblingCoverages,
+        array $siblingLocations,
     ) {
         $this->validationProperty = (new PropertyFactory())->create(
             $schemaProcessor,
@@ -59,6 +61,7 @@ class UnevaluatedItemsValidator extends AbstractUnevaluatedItemsValidator
         parent::__construct(
             $property,
             $siblingCoverages,
+            $siblingLocations,
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'UnevaluatedItems.phptpl',
             InvalidUnevaluatedItemsException::class,
             ['&$invalidItems'],

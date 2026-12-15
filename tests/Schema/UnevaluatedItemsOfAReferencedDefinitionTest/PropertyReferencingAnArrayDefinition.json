@@ -26,6 +26,29 @@
       ],
       "unevaluatedItems": false
     },
+    "compositionChain": {
+      "$ref": "#/definitions/composition",
+      "maxItems": 4
+    },
+    "openComposition": {
+      "type": "array",
+      "anyOf": [
+        {
+          "prefixItems": [
+            {
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "maxItems": 0
+        }
+      ]
+    },
+    "openChain": {
+      "$ref": "#/definitions/openComposition",
+      "maxItems": 4
+    },
     "withoutType": {
       "unevaluatedItems": false
     }
