@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
@@ -769,6 +770,17 @@ class SchemaProcessor
             // object of the class by RefResolver, the keywords of other types never apply to it.
             if (!is_a($validator, AbstractComposedPropertyValidator::class)) {
                 continue;
+            }
+
+            // The composition of a referenced definition is bound to the property which was built for the definition.
+            // It validates the object of the class now, like a composition of the class: its exceptions name the
+            // class, which is no location (see PropertyValidatorInterface::validatesGeneratedClass()). Transferring
+            // the validator as it is was rejected: the class name became a segment of the instance pointer of each
+            // error below the composition.
+            if (!$property instanceof BaseProperty) {
+                $validator = $validator->withProperty(
+                    new BaseProperty($property->getName(), new PropertyType('object'), $property->getJsonSchema()),
+                );
             }
 
             // If the transferred validator of the composed property is also a composed property

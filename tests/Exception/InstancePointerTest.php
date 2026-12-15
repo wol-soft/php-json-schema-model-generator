@@ -213,6 +213,34 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * The composition of a definition which is referenced by the root validates the object of the class like a
+     * composition of the root: the name of the class is no segment of the pointers.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionOfADefinitionReferencedByTheRootIsLocatedAtTheRootOfTheInstance(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('RootReferenceToAComposition.json', $configuration);
+
+        $this->assertExceptionTree(
+            <<<'TREE'
+            AllOfException []
+              InvalidAdditionalPropertiesException []
+                InvalidTypeException [/b]
+            TREE,
+            $this->getValidationException($className, ['b' => 'x']),
+        );
+        $this->assertExceptionTree(
+            <<<'TREE'
+            AllOfException []
+              ConditionalException []
+                MinimumException [/a]
+            TREE,
+            $this->getValidationException($className, ['a' => 1]),
+        );
+    }
+
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('validationMethodDataProvider')]
     public function testUnevaluatedPropertiesFalseOfTheClassOfAnObjectPropertyIsLocatedAtTheProperty(
