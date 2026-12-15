@@ -95,7 +95,8 @@ class ArrayItemFilterScope
     public static function filtersOfItems(PropertyInterface $arrayProperty, bool $includeUnevaluatedItems = true): array
     {
         $filters = [];
-        self::collectFiltersOfLevel($arrayProperty, $includeUnevaluatedItems, [], $filters);
+        $visitedProperties = [];
+        self::collectFiltersOfLevel($arrayProperty, $includeUnevaluatedItems, $visitedProperties, $filters);
 
         return $filters;
     }
@@ -346,23 +347,27 @@ class ArrayItemFilterScope
     }
 
     /**
-     * @param array<int, true> $path Identities of the array properties on the way to $arrayProperty, a reference cycle
-     *                               must not be walked endlessly.
+     * The walk collects the filters of every array property which is reachable from the items, so visiting a property
+     * once is enough whichever way leads to it. Remembering only the properties on the way to the current one was
+     * rejected: it ends a reference cycle as well, but follows every path through the references, whose number is the
+     * factorial of the number of references a definition has to itself.
+     *
+     * @param array<int, true> $visitedProperties Identities of the array properties visited by the whole walk
      * @param array<string, FilterValidator> $filters
      */
     private static function collectFiltersOfLevel(
         PropertyInterface $arrayProperty,
         bool $includeUnevaluatedItems,
-        array $path,
+        array &$visitedProperties,
         array &$filters,
     ): void {
         $identity = self::identityOf($arrayProperty);
 
-        if (isset($path[$identity])) {
+        if (isset($visitedProperties[$identity])) {
             return;
         }
 
-        $path[$identity] = true;
+        $visitedProperties[$identity] = true;
 
         foreach (self::declarationsOf($arrayProperty) as $declaration) {
             if (!$includeUnevaluatedItems && $declaration->validator instanceof UnevaluatedItemsValidator) {
@@ -378,7 +383,7 @@ class ArrayItemFilterScope
                     continue;
                 }
 
-                self::collectFiltersOfLevel($itemProperty, false, $path, $filters);
+                self::collectFiltersOfLevel($itemProperty, false, $visitedProperties, $filters);
             }
         }
     }

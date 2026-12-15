@@ -1153,4 +1153,71 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
             MSG,
         );
     }
+
+    /**
+     * An expression grammar: the operators are tuples which reference the expression again, eight times in total. The
+     * generator looks for the filters of the items on every level of the recursion. It has to visit each definition
+     * once: following every path through the references takes minutes for this schema (the number of paths is the
+     * factorial of the number of references), the bound is far above the fraction of a second the generation takes.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testDefinitionWhichReferencesItselfManyTimesIsGeneratedWithoutFollowingEveryPath(): void
+    {
+        $start = hrtime(true);
+        $className = $this->generateClassFromFile(
+            'ExpressionWithManySelfReferences.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+        $this->assertLessThan(30, (hrtime(true) - $start) / 1e9, 'The generation follows every path');
+
+        $expressions = [
+            1.5,
+            'a',
+            ['not', 'a'],
+            ['+', 1.5, ['if', ['==', 'a', 1.5], ['not', 'b'], 2.5]],
+        ];
+
+        foreach ($expressions as $expression) {
+            $this->assertSame($expression, (new $className(['expression' => $expression]))->getExpression());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['expression' => ['not', ['+', 1]]],
+            AnyOfException::class,
+            <<<'MSG'
+            Invalid value for 'expression' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid type for 'expression': requires 'float', got 'array'
+              - Composition element #2: Failed
+                * Invalid type for 'expression': requires 'string', got 'array'
+              - Composition element #3: Failed
+                * Array 'expression' must not contain less than 3 items
+              - Composition element #4: Failed
+                * Array 'expression' must not contain less than 4 items
+              - Composition element #5: Failed
+                * Array 'expression' must not contain less than 3 items
+              - Composition element #6: Failed
+                * Invalid tuple item in array 'expression':
+                  - invalid tuple #1
+                    * Invalid value for 'tuple item #1 of array expression' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Invalid type for 'tuple item #1 of array expression': requires 'float', got 'array'
+                      - Composition element #2: Failed
+                        * Invalid type for 'tuple item #1 of array expression': requires 'string', got 'array'
+                      - Composition element #3: Failed
+                        * Array 'tuple item #1 of array expression' must not contain less than 3 items
+                      - Composition element #4: Failed
+                        * Array 'tuple item #1 of array expression' must not contain less than 4 items
+                      - Composition element #5: Failed
+                        * Array 'tuple item #1 of array expression' must not contain less than 3 items
+                      - Composition element #6: Failed
+                        * Invalid tuple item in array 'tuple item #1 of array expression':
+                          - invalid tuple #0
+                            * Value for 'tuple item #0 of array tuple item #1 of array expression' must be "not", got "+"
+            MSG,
+        );
+    }
 }
