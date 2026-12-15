@@ -61,6 +61,36 @@ final class EvaluatedItemsScope
     }
 
     /**
+     * Whether a composition of the property (or a composition nested in one of its branches) annotates the items its
+     * branches evaluated: the validation of the property then writes the slot of the composition
+     * (`_compositionAnnotated`, see AbstractComposedPropertyValidator::setSlotKey()). The slots are assigned when the
+     * tracking is activated by the UnevaluatedPropertiesPostProcessor, the result is only valid while rendering.
+     */
+    public static function hasAnnotatingComposition(PropertyInterface $property): bool
+    {
+        foreach ($property->getValidators() as $propertyValidator) {
+            $validator = $propertyValidator->getValidator();
+
+            if (!$validator instanceof AbstractComposedPropertyValidator) {
+                continue;
+            }
+
+            if ($validator->getSlotKey() !== null) {
+                return true;
+            }
+
+            // No guard against a cycle, see directElementPropertiesOf()
+            foreach ($validator->getComposedProperties() as $branch) {
+                if (self::hasAnnotatingComposition($branch)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The properties which validate one element of the array property, on every level (the elements of an element
      * and so on) and including the elements of the arrays validated by the branches of the compositions of the
      * property. An element which is an object is validated by a class of its own and not considered: the class

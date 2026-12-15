@@ -1031,4 +1031,126 @@ class RecursiveArrayKeywordTest extends AbstractPHPModelGeneratorTestCase
                 MSG,
         );
     }
+
+    /**
+     * A node with two compositions: the first one evaluates the leading items, the second one validates an item as a
+     * node again. The nested node evaluates its own compositions between the two compositions of the enclosing node and
+     * the unevaluatedItems reading what they evaluated. From the third level on the nested node is validated by the
+     * very same composition as the enclosing one: what it evaluated must replace neither more nor fewer evaluated
+     * items of the enclosing node.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testItemsEvaluatedByACompositionAreKeptIfASecondCompositionContainsANestedNode(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'ContainsInASecondCompositionReferencingTheOwningDefinition.json',
+            $configuration,
+        );
+
+        $declined = [
+            'anyOfTree' => [
+                AnyOfException::class,
+                <<<'MSG'
+                Invalid value for 'anyOfTree' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * No item in array 'anyOfTree' matches the 'contains' constraint
+                  - Composition element #2: Failed
+                    * Array 'anyOfTree' must not contain more than 2 items
+                MSG,
+            ],
+            'thenTree' => [
+                ConditionalException::class,
+                <<<'MSG'
+                Invalid value for 'thenTree' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * No item in array 'thenTree' matches the 'contains' constraint
+                MSG,
+            ],
+        ];
+
+        foreach ($declined as $property => [$exceptionClass, $message]) {
+            // The innermost node evaluates one item, the node around it evaluates three
+            foreach ([['a', 'b'], ['a', 'b', ['x']], ['a', 'b', ['a', 'b', ['x']]]] as $tree) {
+                $this->assertSame($tree, (new $className([$property => $tree]))->{'get' . ucfirst($property)}());
+            }
+
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a', 5]],
+                $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+                "Provided JSON for '$property' contains not allowed unevaluated items [#1]",
+            );
+
+            // The innermost node evaluates two items, the node around it evaluates #0 and #2 only: it is no valid node
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a', 'b', ['a', 5, ['x', 'y']]]],
+                $this->getExpectedExceptionClass($configuration, $exceptionClass),
+                $configuration->collectErrors()
+                    ? <<<MSG
+                    $message
+                    Provided JSON for '$property' contains not allowed unevaluated items [#2]
+                    MSG
+                    : $message,
+            );
+        }
+    }
+
+    /**
+     * The same for a tuple which references the owning definition inside of the second composition.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testItemsEvaluatedByACompositionAreKeptIfATupleOfASecondCompositionHoldsANestedNode(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TupleInASecondCompositionReferencingTheOwningDefinition.json',
+            $configuration,
+        );
+
+        $trees = [
+            ['x', 'y'],
+            // The nested node evaluates fewer items than the node around it
+            [['x'], 'b', 'c'],
+            [[['x'], 'b', 'c'], 'b'],
+            [[['x'], 'b', 'c'], 'b', 'c'],
+            // ... and as many
+            [['x', 'y', 'z'], 'b', 'c'],
+        ];
+
+        foreach ($trees as $tree) {
+            $this->assertSame($tree, (new $className(['tree' => $tree]))->getTree());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tree' => [['x'], 5]],
+            $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+            "Provided JSON for 'tree' contains not allowed unevaluated items [#1]",
+        );
+
+        // The innermost node evaluates three items, the node around it only the first one
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tree' => [[['x', 'y', 'z'], 5]]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'tree' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid tuple item in array 'tree':
+                  - invalid tuple #0
+                    * Provided JSON for 'tuple item #0 of array tree' contains not allowed unevaluated items [#1]
+              - Composition element #2: Failed
+                * Invalid tuple item in array 'tree':
+                  - invalid tuple #0
+                    * Invalid type for 'tuple item #0 of array tree': requires 'string', got 'array'
+            MSG,
+        );
+    }
 }

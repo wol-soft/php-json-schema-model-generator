@@ -381,6 +381,13 @@ class RenderHelper
      * were credited to the level enclosing it. Nothing outside of the element reads the indices while it is
      * validated, an empty set for every array is the state the element has to start with.
      *
+     * The slots in which the compositions of the element annotate the items their branches evaluated belong to the
+     * scope as well: the levels of a recursion are validated by the same composition validators, so a nested node
+     * writes the slots of the node enclosing it. If the nested node is validated between the compositions of the
+     * enclosing node and its unevaluatedItems (the nested node is an item of a second composition) the enclosing node
+     * would read what the nested node evaluated. The slots are not reset: a composition writes its slot whenever it
+     * is evaluated, before the slot is read.
+     *
      * The scope is restored in a `finally` block, a failing element (the exception is collected by the caller) and a
      * `continue` of the caller must not leave the credits of the element behind. Resetting the set without restoring
      * it was rejected: the set of the enclosing array holds the indices a sibling `contains` credited before the
@@ -400,16 +407,29 @@ class RenderHelper
 
         $code = implode("\n", $renderedValidators);
 
+        $openScope = [];
+        $closeScope = [];
+
         if ($this->hasUnevaluatedItemsValidator($property)) {
+            $openScope[] = '$savedEvaluatedItemIndices = $this->_evaluatedItemIndices;';
+            $openScope[] = '$this->_evaluatedItemIndices = [];';
+            $closeScope[] = '    $this->_evaluatedItemIndices = $savedEvaluatedItemIndices;';
+        }
+
+        if (EvaluatedItemsScope::hasAnnotatingComposition($property)) {
+            $openScope[] = '$savedCompositionAnnotated = $this->_compositionAnnotated;';
+            $closeScope[] = '    $this->_compositionAnnotated = $savedCompositionAnnotated;';
+        }
+
+        if ($openScope !== []) {
             $code = implode(
                 "\n",
                 [
-                    '$savedEvaluatedItemIndices = $this->_evaluatedItemIndices;',
-                    '$this->_evaluatedItemIndices = [];',
+                    ...$openScope,
                     'try {',
                     '    ' . self::indent($code, 1),
                     '} finally {',
-                    '    $this->_evaluatedItemIndices = $savedEvaluatedItemIndices;',
+                    ...$closeScope,
                     '}',
                 ],
             );
