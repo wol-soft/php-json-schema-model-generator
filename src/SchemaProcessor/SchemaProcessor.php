@@ -18,6 +18,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
@@ -25,7 +26,9 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\ComposedPropertiesValidatorFactoryInterface;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
+use PHPModelGenerator\Model\Validator\NoUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
 use PHPModelGenerator\PropertyProcessor\Composition\CompositionCycleDetector;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
@@ -1024,14 +1027,25 @@ class SchemaProcessor
     ): PropertyInterface {
         $compositionProcessor = $validator->getCompositionProcessor();
 
+        // The unevaluated items are converted on the transferred property, which has to know the items evaluated by a
+        // contains next to them
+        $convertsUnevaluatedItems = array_filter(
+            $property->getValidators(),
+            static fn(Validator $container): bool => $container->getValidator() instanceof UnevaluatedItemsValidator,
+        ) !== [];
+
         // A property referencing a definition must not change the definition, which other properties share.
         // A dependency validates the keys of the object only if the branch applies: the composition validates it.
         // Keeping it on the transferred property was rejected: the model then enforces the dependency of a
         // oneOf/anyOf branch also for data matching another branch, and reports a violation of an allOf branch twice.
+        // The same holds for a contains and an unevaluatedItems: false, which never convert the value.
         $transferredProperty = ($property instanceof PropertyProxy ? $property->detach() : clone $property)
-            ->filterValidators(static fn(Validator $container): bool =>
-                is_a($container->getValidator(), PropertyTemplateValidator::class)
-                && !$container->getValidator() instanceof DependencyValidatorInterface)
+            ->filterValidators(static fn(Validator $container): bool => match (true) {
+                $container->getValidator() instanceof DependencyValidatorInterface,
+                $container->getValidator() instanceof NoUnevaluatedItemsValidator => false,
+                $container->getValidator() instanceof ArrayContainsValidator => $convertsUnevaluatedItems,
+                default => $container->getValidator() instanceof PropertyTemplateValidator,
+            })
             ->setDefaultValue(null)
             ->filterDecorators(static fn($decorator): bool =>
                 !($decorator instanceof DefaultArrayToEmptyArrayDecorator));

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "allOf": [
+    {
+      "properties": {
+        "containing": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          },
+          "unevaluatedItems": false
+        }
+      }
+    }
+  ]
+}

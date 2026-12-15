@@ -1024,4 +1024,50 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->expectException(AllOfException::class);
         new $className(['kind' => 'a', 'other' => 'second']);
     }
+
+    /**
+     * The branch validates its properties, so a violated `contains` or `unevaluatedItems: false` is reported by the
+     * branch only and not once more by the copy of the property on the schema.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testViolatedArrayConstraintsOfABranchAreReportedOnce(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayConstraintsOfABranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(true)->setImmutable(false),
+        );
+
+        $object = new $className(['containing' => [1, 'x'], 'closed' => ['x']]);
+        $this->assertSame([1, 'x'], $object->getContaining());
+        $this->assertSame(['x'], $object->getClosed());
+
+        $exception = $this->catchException(
+            static fn(): mixed => new $className(['containing' => [1], 'closed' => ['x', 1]]),
+        );
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * No item in array 'containing' matches the 'contains' constraint
+                * Provided JSON for 'closed' contains not allowed unevaluated items [#1]
+            MSG,
+            $exception?->getMessage(),
+        );
+
+        // the setter validates the branch as well
+        $exception = $this->catchException(static fn(): mixed => $object->setContaining([2]));
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * No item in array 'containing' matches the 'contains' constraint
+            MSG,
+            $exception?->getMessage(),
+        );
+        $this->assertSame([1, 'x'], $object->getContaining());
+    }
 }

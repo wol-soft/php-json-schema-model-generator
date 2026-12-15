@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "a"
+        },
+        "containing": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          },
+          "unevaluatedItems": false
+        },
+        "evaluated": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          },
+          "unevaluatedItems": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "b"
+        }
+      }
+    }
+  ],
+  "required": [
+    "kind"
+  ]
+}
