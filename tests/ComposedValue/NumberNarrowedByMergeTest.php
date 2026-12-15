@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -255,5 +257,58 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
                 * Invalid type for 'narrowedByAllOf': requires ['int', 'null'], got 'double'
             ERROR,
         );
+    }
+
+    /**
+     * The narrowed type accepts null only if both declarations allow it. The type of an optional property may be
+     * nullable without a declared null: a composition marks it, as the getter returns null for an absent property.
+     * Taking null over from the type was rejected for that reason, the properties accepted a null no declaration
+     * allows.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testOptionalNumberNarrowedToIntRejectsANullNotAllowedByBothDeclarations(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NumberNarrowedToIntRejectingNull.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        $object = new $className([
+            'withACompositionNextToTheReference' => 3.0,
+            'withACompositionMatchingAPattern' => 3.0,
+            'object' => ['withNullNextToTheReference' => 3.0, 'withACompositionNextToTheReference' => 3.0],
+        ]);
+        $this->assertSame(3, $object->getWithACompositionNextToTheReference());
+        $this->assertSame(3, $object->getWithACompositionMatchingAPattern());
+        $this->assertSame(3, $object->getObject()->getWithNullNextToTheReference());
+        $this->assertSame(3, $object->getObject()->getWithACompositionNextToTheReference());
+
+        $emptyObject = new $className(['object' => []]);
+        $this->assertNull($emptyObject->getWithACompositionNextToTheReference());
+        $this->assertNull($emptyObject->getWithACompositionMatchingAPattern());
+        $this->assertNull($emptyObject->getObject()->getWithNullNextToTheReference());
+        $this->assertNull($emptyObject->getObject()->getWithACompositionNextToTheReference());
+
+        foreach (['withACompositionNextToTheReference', 'withACompositionMatchingAPattern'] as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => null],
+                InvalidTypeException::class,
+                "Invalid type for '$propertyName': requires 'int', got 'NULL'",
+            );
+        }
+
+        foreach (['withNullNextToTheReference', 'withACompositionNextToTheReference'] as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['object' => [$propertyName => null]],
+                NestedObjectException::class,
+                <<<ERROR
+                Invalid nested object for property 'object':
+                  - Invalid type for '$propertyName': requires 'int', got 'NULL'
+                ERROR,
+            );
+        }
     }
 }

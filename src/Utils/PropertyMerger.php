@@ -441,7 +441,14 @@ class PropertyMerger
             $hasNull = true;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor);
+        $this->applyNarrowedType(
+            $existing,
+            $existingOutput,
+            $intersection,
+            $hasNull,
+            self::declaresNull($existing) && self::declaresNull($incoming),
+            $schemaProcessor,
+        );
         $this->reapplyTypeSpecificConstraintsIfNeeded(
             $existing,
             $incoming,
@@ -487,17 +494,20 @@ class PropertyMerger
             return;
         }
 
+        $acceptsNull = self::declaresNull($existing) && $constraintType->isNullable() === true;
+
         $this->applyNarrowedType(
             $existing,
             $existingOutput,
             $intersection,
             in_array('null', $intersection, true),
+            $acceptsNull,
             $schemaProcessor,
         );
 
         // A pattern property declares no schema of the property to rebuild the type-specific keywords from (see
         // reapplyTypeSpecificConstraints()), so the removed type check is replaced by the check of the narrowed type.
-        $this->addTypeCheckOfNarrowedType($existing, $schemaProcessor);
+        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor);
     }
 
     /**
@@ -552,6 +562,8 @@ class PropertyMerger
      * the getter of the int property can't return.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
+     * @param bool $hasNull whether the property may hold null, e.g. as it is absent
+     * @param bool $acceptsNull whether both declarations allow a null value (see addTypeCheckOfNarrowedType())
      *
      * @throws LogicException when a number is narrowed to int without $schemaProcessor
      */
@@ -560,6 +572,7 @@ class PropertyMerger
         PropertyType $existingOutput,
         array $intersection,
         bool $hasNull,
+        bool $acceptsNull,
         ?SchemaProcessor $schemaProcessor,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
@@ -595,7 +608,7 @@ class PropertyMerger
         }
 
         // The default is fitted to the type checks of the property, so the check is added before the retyping
-        $this->addTypeCheckOfNarrowedType($existing, $schemaProcessor);
+        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor);
         (new NumberRetyper($schemaProcessor))->retypeForNarrowedType($existing);
     }
 
@@ -604,9 +617,16 @@ class PropertyMerger
      * checked like a declared `type`, several types (or a type and an explicit null) like a type list. The draft
      * skips its own type check later for a type this check accepts (see TypeCheckModifier), so the rebuild of the
      * type-specific keywords adds no second one.
+     *
+     * $acceptsNull states whether both declarations allow null. Reading it from the nullability of the narrowed type
+     * was rejected: a composition marks the type of an optional property as nullable, as the getter returns null for an
+     * absent property, so the check accepted a null no declaration allows.
      */
-    private function addTypeCheckOfNarrowedType(PropertyInterface $existing, SchemaProcessor $schemaProcessor): void
-    {
+    private function addTypeCheckOfNarrowedType(
+        PropertyInterface $existing,
+        bool $acceptsNull,
+        SchemaProcessor $schemaProcessor,
+    ): void {
         foreach ($existing->getValidators() as $validator) {
             if ($validator->getValidator() instanceof TypeCheckInterface) {
                 return;
@@ -614,14 +634,13 @@ class PropertyMerger
         }
 
         // Both callers run applyNarrowedType() first, which types $existing
-        $narrowedType = $existing->getType();
-        $typeNames = $narrowedType->getNames();
+        $typeNames = $existing->getType()->getNames();
         $allowImplicitNull = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
             && !$existing->isRequired();
 
-        // The intersection counts the implicit null of an optional property like a declared null, so null is checked
-        // as a type of its own only where no implicit null lets it pass, like the draft checks a declared `type`.
-        if ($narrowedType->isNullable() === true && !$allowImplicitNull && !in_array('null', $typeNames, true)) {
+        // Null is checked as a type of its own only where no implicit null lets it pass, like the draft checks a
+        // declared `type`.
+        if ($acceptsNull && !$allowImplicitNull && !in_array('null', $typeNames, true)) {
             $typeNames[] = 'null';
         }
 
@@ -781,6 +800,24 @@ class PropertyMerger
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
+    }
+
+    /**
+     * Whether a declaration allows a null value. Its type check knows the declared types, its type doesn't (see
+     * addTypeCheckOfNarrowedType()). A property without a type check is typed by its composition, whose branches check
+     * the value.
+     */
+    private static function declaresNull(PropertyInterface $property): bool
+    {
+        foreach ($property->getValidators() as $validator) {
+            $validator = $validator->getValidator();
+
+            if ($validator instanceof TypeCheckInterface) {
+                return in_array('null', $validator->getTypes(), true);
+            }
+        }
+
+        return $property->getType(true)?->isNullable() === true;
     }
 
     /**
