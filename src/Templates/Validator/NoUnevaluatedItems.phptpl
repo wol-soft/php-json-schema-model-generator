@@ -1,4 +1,4 @@
-is_array($value) && ($unevaluatedItems = $this->collectUnevaluatedIndices(
+is_array($value) && array_is_list($value) && ($unevaluatedItems = $this->collectUnevaluatedIndices(
     $value,
     {{ arrayPropertyNameLiteral }},
     {{ compositionSlotKeys }},

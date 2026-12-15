@@ -2895,4 +2895,84 @@ MSG,
 
         new $className(['tags' => [1]]);
     }
+
+    /**
+     * A JSON object is a PHP array with keys which are no indices. The keyword only applies to arrays: a property
+     * without a type accepts the object, a property with the type array reports the type only. `false` took every
+     * key for an unevaluated index, a string key ended in a TypeError of the exception. A schema validated the values
+     * of the object.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testUnevaluatedItemsIgnoresAnObject(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile('ValuesWhichMayBeObjects.json', $configuration);
+
+        foreach ([['key' => 1], ['1' => 1], ['key' => 1, '0' => 2]] as $value) {
+            $object = new $className(
+                ['noItems' => $value, 'stringItems' => $value, 'branch' => $value, 'nested' => [$value]],
+            );
+
+            $this->assertSame($value, $object->getNoItems());
+            $this->assertSame($value, $object->getStringItems());
+            $this->assertSame($value, $object->getBranch());
+            $this->assertSame([$value], $object->getNested());
+
+            foreach (['arrayWithoutItems', 'arrayOfStrings'] as $property) {
+                $this->assertInstantiationFailsWithMessage(
+                    $className,
+                    [$property => $value],
+                    $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+                    "Invalid type for '$property': requires 'array', got 'object'",
+                );
+            }
+        }
+
+        // The items of an array are evaluated
+        $rejections = [
+            [
+                ['noItems' => [1]],
+                UnevaluatedItemsException::class,
+                "Provided JSON for 'noItems' contains not allowed unevaluated items [#0]",
+            ],
+            [
+                ['stringItems' => ['a', 1]],
+                InvalidUnevaluatedItemsException::class,
+                <<<'MSG'
+                Invalid unevaluated items in array 'stringItems':
+                  - invalid unevaluated item #1
+                    * Invalid type for 'unevaluated item': requires 'string', got 'integer'
+                MSG,
+            ],
+            [
+                ['branch' => [1]],
+                AnyOfException::class,
+                <<<'MSG'
+                Invalid value for 'branch' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Provided JSON for 'branch' contains not allowed unevaluated items [#0]
+                  - Composition element #2: Failed
+                    * Invalid type for 'branch': requires 'string', got 'array'
+                MSG,
+            ],
+            [
+                ['nested' => [[], [1]]],
+                InvalidItemException::class,
+                <<<'MSG'
+                Invalid items in array 'nested':
+                  - invalid item #1
+                    * Provided JSON for 'nested' contains not allowed unevaluated items [#0]
+                MSG,
+            ],
+        ];
+
+        foreach ($rejections as [$data, $exceptionClass, $message]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $data,
+                $this->getExpectedExceptionClass($configuration, $exceptionClass),
+                $message,
+            );
+        }
+    }
 }

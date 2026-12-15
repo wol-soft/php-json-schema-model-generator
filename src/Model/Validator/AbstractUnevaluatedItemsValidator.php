@@ -15,6 +15,9 @@ use PHPModelGenerator\Utils\RenderHelper;
  * Both emit a template that calls `$this->collectUnevaluatedIndices(...)` from
  * `CompositionEvaluationTrait` with the array property's name and a list of slot keys
  * identifying the sibling composition validators whose annotations should contribute.
+ * Both checks only apply to a list. `is_array()` alone was rejected: a JSON object is a PHP array as well, its keys
+ * are no indices, and the keyword has no effect on an object.
+ *
  * The slot-key list is resolved at `getCheck()` time because the owning property's
  * composition validators receive their slot keys during the post-processor pass that runs
  * after the validator is constructed.

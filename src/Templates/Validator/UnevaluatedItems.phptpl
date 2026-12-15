@@ -1,4 +1,4 @@
-is_array($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
+is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
