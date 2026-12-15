@@ -520,12 +520,13 @@ by a passing ``contains`` match (Draft 2020-12 and later; Draft 2019-09 gives ``
 annotation, its matches don't count), or by a **successful** composition branch (``allOf``,
 ``anyOf``, ``oneOf``, ``if``/``then``/``else``, ``$ref``) count as evaluated. A ``$ref`` next to
 ``unevaluatedItems`` counts the same way: the indices the referenced definition evaluates are
-evaluated. ``not`` is a negative applicator and contributes nothing.
+evaluated. A definition or a branch which declares ``unevaluatedItems`` itself evaluates every index
+of an array it accepts. ``not`` is a negative applicator and contributes nothing.
 
 The other way round, an ``unevaluatedItems`` declared by the referenced definition only sees what the definition
-evaluates: a tuple or a composition next to the ``$ref`` doesn't count for it. The items matched by a ``contains`` or
-accepted by an ``unevaluatedItems`` schema next to the ``$ref`` are currently counted for the definition as well, which
-accepts arrays the definition should reject.
+evaluates: a tuple, a composition or an ``unevaluatedItems`` next to the ``$ref`` doesn't count for it. The items matched
+by a ``contains`` next to the ``$ref`` are currently counted for the definition as well, which accepts arrays the
+definition should reject.
 
 Unlike ``additionalItems``, ``unevaluatedItems`` looks across composition branches: an index
 covered by a branch that ended up succeeding is credited, and an index covered only by a branch

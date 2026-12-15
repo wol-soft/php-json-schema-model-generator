@@ -57,7 +57,7 @@ class UnevaluatedItemsValidatorFactory extends AbstractValidatorFactory
         }
 
         $draft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($propertySchema);
-        $siblingCoverage = ArrayItemsCoverage::fromJson($json, $draft);
+        $siblingCoverage = ArrayItemsCoverage::ofSiblingKeywords($json, $draft);
 
         if ($this->isDeadCode($schemaProcessor, $schema, $property, $json, $siblingCoverage)) {
             return;

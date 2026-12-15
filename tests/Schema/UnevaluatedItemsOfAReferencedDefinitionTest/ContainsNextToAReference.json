@@ -9,9 +9,6 @@
         }
       ],
       "unevaluatedItems": false
-    },
-    "withoutItems": {
-      "unevaluatedItems": false
     }
   },
   "properties": {
@@ -19,12 +16,6 @@
       "$ref": "#/definitions/tuple",
       "contains": {
         "type": "integer"
-      }
-    },
-    "unevaluatedItems": {
-      "$ref": "#/definitions/withoutItems",
-      "unevaluatedItems": {
-        "type": "string"
       }
     }
   }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Basic;
 
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\InvalidUnevaluatedItemsException;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
@@ -162,6 +163,56 @@ class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGenera
                       - Composition element #1: Valid
                     MSG,
                 ],
+                // A definition with its own unevaluatedItems leaves no item unevaluated, whatever the value of the
+                // keyword is: an array the definition accepts is accepted next to it as well
+                'unevaluatedItems next to a reference to a definition without a type validating every item' => [
+                    '{"$ref": "#/definitions/stringsWithoutType", "unevaluatedItems": false}',
+                    [[], ['a', 'b']],
+                    ['a', 1],
+                    InvalidUnevaluatedItemsException::class,
+                    <<<'MSG'
+                    Invalid unevaluated items in array 'tags':
+                      - invalid unevaluated item #1
+                        * Invalid type for 'unevaluated item': requires 'string', got 'integer'
+                    MSG,
+                ],
+                'unevaluatedItems of an array next to a reference to a definition without a type' => [
+                    '{"type": "array", "$ref": "#/definitions/stringsWithoutType", "unevaluatedItems": false}',
+                    [[], ['a', 'b']],
+                    ['a', 1],
+                    InvalidUnevaluatedItemsException::class,
+                    <<<'MSG'
+                    Invalid unevaluated items in array 'tags':
+                      - invalid unevaluated item #1
+                        * Invalid type for 'unevaluated item': requires 'string', got 'integer'
+                    MSG,
+                ],
+                'unevaluatedItems next to a reference to a definition validating every item behind a tuple' => [
+                    '{"$ref": "#/definitions/stringsBehindATuple", "unevaluatedItems": false}',
+                    [[], [1], [1, 'a']],
+                    [1, 2],
+                    InvalidUnevaluatedItemsException::class,
+                    <<<'MSG'
+                    Invalid unevaluated items in array 'tags':
+                      - invalid unevaluated item #1
+                        * Invalid type for 'unevaluated item': requires 'string', got 'integer'
+                    MSG,
+                ],
+                'unevaluatedItems next to a composition with a definition without a type validating every item' => [
+                    '{"anyOf": [{"$ref": "#/definitions/stringsWithoutType"}, {"maxItems": 1}], '
+                        . '"unevaluatedItems": false}',
+                    [[], ['a', 'b']],
+                    [1],
+                    UnevaluatedItemsException::class,
+                    "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
+                ],
+                'unevaluatedItems next to a reference to a definition denying every item' => [
+                    '{"$ref": "#/definitions/withoutType", "unevaluatedItems": {"type": "string"}}',
+                    [[]],
+                    ['a'],
+                    UnevaluatedItemsException::class,
+                    "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
+                ],
                 // The other way round the keyword next to the reference sees the composition of every definition
                 'keyword next to a reference to a chain with a composition' => [
                     '{"$ref": "#/definitions/openChain", "unevaluatedItems": false}',
@@ -300,23 +351,20 @@ class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGenera
 
     /**
      * Known gap: the unevaluatedItems of a definition must not see the items evaluated by the keywords next to the
-     * reference. The items matched by a contains and the ones accepted by an unevaluatedItems schema next to the
-     * reference are recorded for the property, not for the schema object holding the keyword, so the definition takes
-     * them for evaluated and accepts an array it should reject (compositions and tuples are told apart). The test pins
-     * the current behaviour; it must be updated together with the fix.
+     * reference. The items matched by a contains next to the reference are recorded for the property, not for the
+     * schema object holding the keyword, so the definition takes them for evaluated and accepts an array it should
+     * reject (compositions, tuples and an unevaluatedItems are told apart). The test pins the current behaviour; it
+     * must be updated together with the fix.
      */
-    public function testKnownGapDefinitionSeesTheItemsOfAContainsOrUnevaluatedItemsNextToTheReference(): void
+    public function testKnownGapDefinitionSeesTheItemsOfAContainsNextToTheReference(): void
     {
         $className = $this->generateClassFromFile(
-            'KeywordsNextToAReferenceEvaluatingItems.json',
+            'ContainsNextToAReference.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
         // The tuple of the definition evaluates the first item only, the definition should reject the second one
         $this->assertSame(['a', 1], (new $className(['contains' => ['a', 1]]))->getContains());
-
-        // The definition evaluates no item, it should reject every item
-        $this->assertSame(['a'], (new $className(['unevaluatedItems' => ['a']]))->getUnevaluatedItems());
 
         // An item which no keyword evaluates is rejected by the definition
         $this->assertInstantiationFailsWithMessage(

@@ -82,6 +82,18 @@ final class ArrayItemsCoverage
     }
 
     /**
+     * What the node evaluates for the `unevaluatedItems` of the node itself: its positional keywords only.
+     *
+     * @param array<string, mixed> $json The schema node as written
+     */
+    public static function ofSiblingKeywords(array $json, Draft $draft): self
+    {
+        return self::fromJson(array_diff_key($json, ['unevaluatedItems' => true]), $draft);
+    }
+
+    /**
+     * What the node evaluates for the schema objects which apply it: a reference, a composition.
+     *
      * @param array<string, mixed> $json The schema node as written
      */
     public static function fromJson(array $json, Draft $draft): self
@@ -91,7 +103,7 @@ final class ArrayItemsCoverage
             : 'items';
         $tailKeyword = self::TAIL_KEYWORD[$tupleKeyword];
         $tuple = $json[$tupleKeyword] ?? null;
-        $evaluatesEveryItem = ($json['unevaluatedItems'] ?? null) === true
+        $evaluatesEveryItem = array_key_exists('unevaluatedItems', $json)
             && $draft->getTypesForKeyword('unevaluatedItems') !== [];
 
         if (!is_array($tuple) || $tuple === [] || !array_is_list($tuple)) {
@@ -140,8 +152,11 @@ final class ArrayItemsCoverage
      * without a tuple, the schema form of `items` (also `true` and the empty schema). An empty PHP
      * array is the empty schema, see getTupleLength().
      *
-     * `unevaluatedItems: true` evaluates every item the other keywords of the node left over, so every
-     * index as well. A draft which doesn't know the keyword (Draft 7) evaluates nothing by it.
+     * `unevaluatedItems` evaluates every item the other keywords of the node left over, so every index as
+     * well, whatever its value is: `true` and a schema accept these items, and an array which is valid
+     * for `false` has none. Crediting `true` only was rejected: the `unevaluatedItems` next to a reference
+     * to the node rejected the items which the node evaluates, or accepted them in place of a node denying
+     * them. A draft which doesn't know the keyword (Draft 7) evaluates nothing by it.
      *
      * The tail keyword claims the tail only behind a tuple and with a value other than `false`,
      * which rejects the tail instead of evaluating it. A lone `additionalItems` claims nothing, it

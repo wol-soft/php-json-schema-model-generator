@@ -67,6 +67,22 @@
     },
     "withoutType": {
       "unevaluatedItems": false
+    },
+    "stringsWithoutType": {
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    },
+    "stringsBehindATuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "unevaluatedItems": {
+        "type": "string"
+      }
     }
   },
   "properties": {

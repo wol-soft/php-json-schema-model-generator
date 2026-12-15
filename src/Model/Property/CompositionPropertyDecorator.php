@@ -332,8 +332,8 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     /**
      * True when a successful branch evaluates every index of the validated array: `items` as a
-     * schema object, an explicit `items: true`, an empty `items` (`{}`), an explicit
-     * `unevaluatedItems: true`, or a tuple with a trailing keyword other than `false` next to it
+     * schema object, an explicit `items: true`, an empty `items` (`{}`), an
+     * `unevaluatedItems` of any value, or a tuple with a trailing keyword other than `false` next to it
      * in the same schema object (`additionalItems` behind a tuple `items`, `items` behind a
      * `prefixItems` tuple: the tuple evaluates the leading indices, the trailing keyword every index
      * behind them). Each validates trivially or per index and annotates the whole array; only an
