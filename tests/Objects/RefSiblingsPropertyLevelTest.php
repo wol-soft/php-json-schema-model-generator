@@ -1076,4 +1076,69 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('x', (new $className(['withSibling' => ['a' => 'x']]))->getWithSibling()->getA());
     }
+
+    /**
+     * The keywords of a referenced array definition are applied once if the reference is next to another keyword, also
+     * if the definition is a reference next to another keyword itself: an invalid value is reported once per keyword.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testViolationOfAReferencedArrayDefinitionNextToAnotherKeywordIsReportedOnce(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayDefinitionsNextToAnotherKeyword.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $validData = ['items' => ['a'], 'tuple' => ['a', 1], 'contains' => [1, 'a'], 'chain' => ['a']];
+        $object = new $className($validData);
+        $this->assertSame($validData['items'], $object->getItems());
+        $this->assertSame($validData['tuple'], $object->getTuple());
+        $this->assertSame($validData['contains'], $object->getContains());
+        $this->assertSame($validData['chain'], $object->getChain());
+
+        $rejections = [
+            [
+                ['items' => ['a', 1]],
+                <<<'MSG'
+                Invalid items in array 'items':
+                  - invalid item #1
+                    * Invalid type for 'items': requires 'string', got 'integer'
+                MSG,
+            ],
+            // Both keywords of the tuple are violated, each of them is reported once
+            [
+                ['tuple' => [1, 'a']],
+                <<<'MSG'
+                Tuple array 'tuple' contains invalid additional items
+                  - invalid additional item '1'
+                    * Invalid type for 'additional item': requires 'int', got 'string'
+                Invalid tuple item in array 'tuple':
+                  - invalid tuple #0
+                    * Invalid type for 'tuple item #0 of array tuple': requires 'string', got 'integer'
+                MSG,
+            ],
+            [
+                ['contains' => [1]],
+                "No item in array 'contains' matches the 'contains' constraint",
+            ],
+            // The keywords of every definition of the chain and the one next to the reference are applied
+            [
+                ['chain' => [1, 'a', 'a', 'a', 'a', 'a']],
+                <<<'MSG'
+                Array 'chain' must not contain more than 5 items
+                Invalid items in array 'chain':
+                  - invalid item #0
+                    * Invalid type for 'chain': requires 'string', got 'integer'
+                MSG,
+            ],
+            [
+                ['chain' => []],
+                "Array 'chain' must not contain less than 1 items",
+            ],
+        ];
+
+        foreach ($rejections as [$data, $message]) {
+            $this->assertInstantiationFailsWithMessage($className, $data, ErrorRegistryException::class, $message);
+        }
+    }
 }

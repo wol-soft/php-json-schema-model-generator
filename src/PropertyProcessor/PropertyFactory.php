@@ -27,6 +27,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConstValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
@@ -1050,9 +1051,8 @@ class PropertyFactory
      * for the produced type, the target property carries its own.
      *
      * A validator the target property already holds for the same keyword of the same schema is
-     * skipped: the reapplied type-specific constraints of the definition (see PropertyMerger)
-     * check a number by its value like the ones of the definition, so both would report every
-     * violation.
+     * skipped: PropertyMerger reapplies the type-specific constraints of the definition, so both
+     * would validate the value (also every item of an array) and report every violation twice.
      *
      * The validators are bound to $targetProperty, like a PropertyProxy binds the validators of
      * the definition to itself. Transferring them as they are was rejected: the property of a
@@ -1078,7 +1078,7 @@ class PropertyFactory
 
             $validator = $validator->withProperty($targetProperty);
 
-            if ($validator instanceof PropertyValidator && $validator->isDuplicateIn($targetProperty)) {
+            if ($validator instanceof AbstractPropertyValidator && $validator->isDuplicateIn($targetProperty)) {
                 continue;
             }
 

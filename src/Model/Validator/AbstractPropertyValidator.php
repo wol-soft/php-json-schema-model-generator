@@ -86,6 +86,33 @@ abstract class AbstractPropertyValidator implements PropertyValidatorInterface
     }
 
     /**
+     * Whether $property already holds a validator which was built from the same keyword of the same schema. The
+     * origin of the validators is compared, not their checks: a check rendered from a template may consist of further
+     * properties (the items of an array) which are not resolved yet while the schema is processed.
+     */
+    public function isDuplicateIn(PropertyInterface $property): bool
+    {
+        if ($this->keywordSchema === null) {
+            return false;
+        }
+
+        foreach ($property->getValidators() as $validator) {
+            $heldValidator = $validator->getValidator();
+
+            if (
+                $heldValidator instanceof self
+                && $heldValidator::class === static::class
+                && $heldValidator->getJsonPointer() === $this->jsonPointer
+                && $heldValidator->getKeywordSchema()?->getFile() === $this->keywordSchema->getFile()
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * @inheritDoc
      */
     public function getExceptionParams(): array
