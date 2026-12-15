@@ -70,7 +70,12 @@ class BranchTypeInheritance
                 }
         }
 
-        return [$propertySchema->withJson($json), $injectedTypeBranchIndices];
+        return [
+            $propertySchema->withJson($json)->withBranchesInheritingTheType(
+                array_map(fn(int $index): string => "$this->key/$index", array_keys($injectedTypeBranchIndices)),
+            ),
+            $injectedTypeBranchIndices,
+        ];
     }
 
     /**
@@ -79,6 +84,7 @@ class BranchTypeInheritance
     private function inheritIfPropertyType(JsonSchema $propertySchema): JsonSchema
     {
         $json = $propertySchema->getJson();
+        $branchesInheritingTheType = [];
 
         foreach (['if', 'then', 'else'] as $keyword) {
             if (!isset($json[$keyword]) || is_bool($json[$keyword])) {
@@ -90,10 +96,11 @@ class BranchTypeInheritance
                 && $this->canInheritPropertyType($propertySchema, $keyword)
             ) {
                 $json[$keyword]['type'] = $json['type'];
+                $branchesInheritingTheType[] = $keyword;
             }
         }
 
-        return $propertySchema->withJson($json);
+        return $propertySchema->withJson($json)->withBranchesInheritingTheType($branchesInheritingTheType);
     }
 
     /**

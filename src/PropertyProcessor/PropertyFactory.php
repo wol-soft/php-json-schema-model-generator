@@ -1341,13 +1341,15 @@ class PropertyFactory
      * The type checks of the merged property are built from the keywords next to the reference. Without a `type` among
      * them the definition (or a definition it references itself) declares the type, so the checks take over the schema
      * pointer of its type check: the pointer of the keywords next to the reference led to a `type` which doesn't exist.
+     * A type a composition branch inherits isn't declared next to the reference either. A value it excludes is rejected
+     * by the owner of the composition already, so the branch fails for the type of the definition.
      */
     private function locateTypeChecksAtTheDefinition(
         PropertyInterface $targetProperty,
         PropertyInterface $refProperty,
         JsonSchema $siblingSchema,
     ): void {
-        if (isset($siblingSchema->getJson()['type'])) {
+        if ($siblingSchema->declaresType()) {
             return;
         }
 

@@ -11,6 +11,7 @@ use PHPModelGenerator\Exception\Arrays\UniqueItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
+use PHPModelGenerator\Exception\ComposedValue\InvalidComposedValueException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
@@ -1133,6 +1134,64 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
                 $exception->getInvalidItems()[1][0]->getJsonPointer()->pointer,
             );
         }
+    }
+
+    /**
+     * A composition branch without a type inherits the type of the property. The schema doesn't contain this type, so
+     * the type error of a referenced definition points to the type of the definition, not to a type of the branch.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testTypeErrorOfAReferenceInABranchInheritingTheTypePointsToTheDefinition(): void
+    {
+        $className = $this->generateClassFromFile(
+            'TypePointersOfBranchesInheritingTheType.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        foreach (
+            [
+                'text' => ['/properties/text/anyOf', '/definitions/text/type'],
+                'textOrNumber' => ['/properties/textOrNumber/oneOf', '/definitions/textOrNumber/type'],
+                'nestedText' => [
+                    '/properties/nestedText/allOf',
+                    '/properties/nestedText/allOf/0/allOf',
+                    '/definitions/text/type',
+                ],
+                'node' => ['/properties/node/anyOf', '/definitions/node/type'],
+                'conditional' => ['/properties/conditional/if', '/definitions/text/type'],
+                'declared' => ['/properties/declared/anyOf', '/properties/declared/anyOf/0/type'],
+            ] as $propertyName => $expectedPointers
+        ) {
+            try {
+                new $className([$propertyName => [1]]);
+                $this->fail("Expected an array to be rejected for '$propertyName'");
+            } catch (ErrorRegistryException $exception) {
+                $this->assertCount(1, $exception->getErrors());
+                $this->assertSame($expectedPointers, $this->collectPointers($exception->getErrors()[0]), $propertyName);
+            }
+        }
+    }
+
+    /**
+     * @return string[] The schema pointers of the exception and of the errors of its composition branches
+     */
+    private function collectPointers(ValidationException $exception): array
+    {
+        $branchErrors = match (true) {
+            $exception instanceof ConditionalException => [$exception->getThenException()],
+            $exception instanceof InvalidComposedValueException => $exception->getCompositionErrorCollection(),
+            default => [],
+        };
+
+        $pointers = [$exception->getJsonPointer()->pointer];
+
+        foreach ($branchErrors as $branchError) {
+            foreach ($branchError->getErrors() as $error) {
+                $pointers = [...$pointers, ...$this->collectPointers($error)];
+            }
+        }
+
+        return $pointers;
     }
 
     /**

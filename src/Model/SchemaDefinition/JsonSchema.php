@@ -105,6 +105,20 @@ class JsonSchema
     private bool $referenced = false;
 
     /**
+     * The branches of the compositions of this schema which got the `type` of this schema handed down, as pointers
+     * relative to this schema. navigate() hands the information over to the branch, see $typeInherited.
+     *
+     * @var string[]
+     */
+    private array $branchesInheritingTheType = [];
+
+    /**
+     * Whether the `type` in the JSON was handed down by the schema which owns the composition: the source doesn't
+     * contain it, so no schema pointer may lead to it.
+     */
+    private bool $typeInherited = false;
+
+    /**
      * The nearest enclosing $id, normalized to always start with '#' (matching
      * SchemaDefinitionDictionary's dictionary key format). Defaults to the document root ('#')
      * and is updated by navigate() whenever it descends into a node carrying its own $id. Used to
@@ -296,6 +310,25 @@ class JsonSchema
     }
 
     /**
+     * @param string[] $branchPointers
+     */
+    public function withBranchesInheritingTheType(array $branchPointers): JsonSchema
+    {
+        $jsonSchema = clone $this;
+        $jsonSchema->branchesInheritingTheType = $branchPointers;
+
+        return $jsonSchema;
+    }
+
+    /**
+     * Whether the schema itself declares a `type`, rather than none or one the owner of the composition handed down
+     */
+    public function declaresType(): bool
+    {
+        return isset($this->json['type']) && !$this->typeInherited;
+    }
+
+    /**
      * Whether every value this schema is applied to is known to be an object: the schema declares the object type
      * itself (a list holding only "object" is the same declaration), or an enclosing schema asserts it.
      */
@@ -424,6 +457,8 @@ class JsonSchema
         $jsonSchema = clone $this;
         $jsonSchema->objectAssertedByContext = false;
         $jsonSchema->referenced = false;
+        $jsonSchema->typeInherited = in_array(implode('/', $pathSegments), $this->branchesInheritingTheType, true);
+        $jsonSchema->branchesInheritingTheType = [];
 
         foreach ($pathSegments as $pathSegment) {
             $jsonSchema->pointer .= "/$pathSegment";
