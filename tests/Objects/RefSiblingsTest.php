@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Attributes\JsonSchema as JsonSchemaAttribute;
+use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\MaxItemsException;
+use PHPModelGenerator\Exception\Arrays\UniqueItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
@@ -1086,6 +1089,48 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
                 [$propertyName => $value],
                 $exceptionClass,
                 $message,
+            );
+        }
+    }
+
+    /**
+     * The schema pointer of a type error leads to the `type` keyword which declares the violated type: the one of the
+     * definition, also behind a further reference, unless a type next to the reference narrows it.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testTypeErrorOfAReferenceNextToOtherKeywordsPointsToTheDeclaredType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'TypePointersOfReferencedDefinitions.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        foreach (
+            [
+                'text' => '/definitions/text/type',
+                'nullableText' => '/definitions/nullableText/type',
+                'chained' => '/definitions/nullableText/type',
+                'narrowedText' => '/properties/narrowedText/type',
+                'node' => '/definitions/node/type',
+                'extendedNode' => '/definitions/node/type',
+                'nullableNode' => '/definitions/nullableNode/type',
+            ] as $propertyName => $expectedPointer
+        ) {
+            try {
+                new $className([$propertyName => 1]);
+                $this->fail("Expected an integer to be rejected for '$propertyName'");
+            } catch (InvalidTypeException $exception) {
+                $this->assertSame($expectedPointer, $exception->getJsonPointer()->pointer);
+            }
+        }
+
+        try {
+            new $className(['texts' => ['a', 1]]);
+            $this->fail('Expected an integer item to be rejected');
+        } catch (InvalidItemException $exception) {
+            $this->assertSame(
+                '/definitions/nullableText/type',
+                $exception->getInvalidItems()[1][0]->getJsonPointer()->pointer,
             );
         }
     }

@@ -28,6 +28,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConstValidator;
@@ -35,6 +36,7 @@ use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\Type\DeclaredTypeNames;
+use PHPModelGenerator\Model\Validator\InstanceOfValidator;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
@@ -727,6 +729,11 @@ class PropertyFactory
             );
         });
 
+        // registered last, so every path above has merged the definition
+        $refProperty->onResolve(
+            fn() => $this->locateTypeChecksAtTheDefinition($targetProperty, $refProperty, $siblingSchema),
+        );
+
         return $targetProperty;
     }
 
@@ -1328,6 +1335,42 @@ class PropertyFactory
         }
 
         return $siblingSchema->withJson($json);
+    }
+
+    /**
+     * The type checks of the merged property are built from the keywords next to the reference. Without a `type` among
+     * them the definition (or a definition it references itself) declares the type, so the checks take over the schema
+     * pointer of its type check: the pointer of the keywords next to the reference led to a `type` which doesn't exist.
+     */
+    private function locateTypeChecksAtTheDefinition(
+        PropertyInterface $targetProperty,
+        PropertyInterface $refProperty,
+        JsonSchema $siblingSchema,
+    ): void {
+        if (isset($siblingSchema->getJson()['type'])) {
+            return;
+        }
+
+        $isTypeCheck = static fn(Validator $validator): bool =>
+            $validator->getValidator() instanceof TypeCheckInterface
+            || $validator->getValidator() instanceof InstanceOfValidator;
+
+        $typeCheckOfDefinition = array_values(array_filter($refProperty->getValidators(), $isTypeCheck))[0] ?? null;
+
+        if ($typeCheckOfDefinition === null) {
+            return;
+        }
+
+        $typeChecks = array_filter($targetProperty->getValidators(), $isTypeCheck);
+        $targetProperty->filterValidators(static fn(Validator $validator): bool => !$isTypeCheck($validator));
+
+        foreach ($typeChecks as $typeCheck) {
+            $targetProperty->addValidator(
+                $typeCheck->getValidator()->withJsonPointer($typeCheckOfDefinition->getValidator()->getJsonPointer()),
+                $typeCheck->getPriority(),
+                $typeCheck->getSourceKey(),
+            );
+        }
     }
 
     /**
