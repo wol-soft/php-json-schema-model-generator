@@ -71,6 +71,38 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * An expression for the exceptions of the branches, for the code which handles a failed composition
+     */
+    abstract protected function getBranchExceptionsExpression(): string;
+
+    /**
+     * The code which locates the errors of the branches at the value of the composition. The exception of a composition
+     * drops the name of a branch error from its location if it equals its own name: both validate the same value. The
+     * names differ if the composition was bound to another property than the one its branches were created for
+     * (withProperty()): the position of a recursive reference, the class of the object. Empty if they are equal.
+     *
+     * Binding the branches to the other property as well was rejected: the state of a branch (its resolution, the
+     * affected properties, the evaluated items) is looked up by the identity of the branch.
+     */
+    public function getBranchErrorLocationCode(): string
+    {
+        // an empty composition (`"anyOf": []`) has no branches
+        $branchName = ($this->composedProperties[0] ?? $this->property)->getName();
+
+        if ($branchName === $this->property->getName()) {
+            return '';
+        }
+
+        return $this->getRenderer()->renderTemplate(
+            DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'BranchErrorLocation.phptpl',
+            [
+                'branchExceptions' => $this->getBranchExceptionsExpression(),
+                'branchName' => RenderHelper::exportScalar($branchName),
+            ],
+        );
+    }
+
+    /**
      * How the result of the composition may change with an update of the key: the strongest dependency of its branches,
      * see CompositionPropertyDecorator::getObjectUpdateDependency().
      */

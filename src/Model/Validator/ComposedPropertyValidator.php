@@ -127,6 +127,11 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
         return implode("\n", $setUp);
     }
 
+    protected function getBranchExceptionsExpression(): string
+    {
+        return '$compositionErrorCollection';
+    }
+
     /**
      * Create a subset of this validator containing only the composition branches at the
      * given indices. Used by FilterProcessor to split an allOf validator whose branches

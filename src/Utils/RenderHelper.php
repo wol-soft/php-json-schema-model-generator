@@ -11,6 +11,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\PropertyValidationMethod;
 use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
+use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ExtractedMethodValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
@@ -209,11 +210,14 @@ class RenderHelper
             $exceptionConstructor = "($exceptionConstructor)->withPlaceholderPropertyName()";
         }
 
-        if ($this->generatorConfiguration->collectErrors()) {
-            return "\$this->_errorRegistry->addError($exceptionConstructor);";
-        }
+        $branchErrorLocation = $validator instanceof AbstractComposedPropertyValidator
+            ? $validator->getBranchErrorLocationCode()
+            : '';
 
-        return "throw $exceptionConstructor;";
+        return ($branchErrorLocation === '' ? '' : "$branchErrorLocation\n\n")
+            . ($this->generatorConfiguration->collectErrors()
+                ? "\$this->_errorRegistry->addError($exceptionConstructor);"
+                : "throw $exceptionConstructor;");
     }
 
     /**

@@ -366,6 +366,71 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * A recursive reference binds the composition of the definition to the property of the recursive position, while
+     * the branches keep the name of the property the definition was resolved for first. The branches validate the same
+     * value, so their name is no segment of the pointers. The same applies to a composition nested in the definition a
+     * branch of a class references, whose branches are named by the property instead of the class.
+     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_07)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testBranchesNamedByAnotherPropertyAreLocatedAtTheComposition(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('BranchesNamedByAnotherProperty.json', $configuration);
+
+        $this->assertExceptionTree(
+            <<<'TREE'
+            AllOfException [/node]
+              InvalidTupleException [/node]
+                AllOfException [/node/0]
+                  InvalidTupleException [/node/0]
+                    AllOfException [/node/0/0]
+                      InvalidTupleException [/node/0/0]
+                        AllOfException [/node/0/0/0]
+                          InvalidTupleException [/node/0/0/0]
+                            InvalidTypeException [/node/0/0/0/0]
+            TREE,
+            $this->getValidationException($className, ['node' => [[[[1]]]]]),
+        );
+        // the innermost array enters the else branch
+        $this->assertExceptionTree(
+            <<<'TREE'
+            ConditionalException [/conditionalNode]
+              InvalidTupleException [/conditionalNode]
+                ConditionalException [/conditionalNode/0]
+                  InvalidTupleException [/conditionalNode/0]
+                    ConditionalException [/conditionalNode/0/0]
+                      MaxItemsException [/conditionalNode/0/0]
+                      MaxItemsException [/conditionalNode/0/0]
+            TREE,
+            $this->getValidationException($className, ['conditionalNode' => [[[[], [], []]]]]),
+        );
+        $this->assertExceptionTree(
+            <<<'TREE'
+            ConditionalException [/conditionalNode]
+              InvalidTupleException [/conditionalNode]
+                ConditionalException [/conditionalNode/0]
+                  InvalidTupleException [/conditionalNode/0]
+                    ConditionalException [/conditionalNode/0/0]
+                      InvalidTupleException [/conditionalNode/0/0]
+                        InvalidTypeException [/conditionalNode/0/0/0]
+            TREE,
+            $this->getValidationException($className, ['conditionalNode' => [[[1]]]]),
+        );
+        $this->assertExceptionTree(
+            <<<'TREE'
+            NestedObjectException [/bounded]
+              AllOfException [/bounded]
+                AllOfException [/bounded]
+                  AnyOfException [/bounded]
+                    InvalidAdditionalPropertiesException [/bounded]
+                      MaximumException [/bounded/a]
+            TREE,
+            $this->getValidationException($className, ['bounded' => ['a' => 11]]),
+        );
+    }
+
     private function getValidationException(string $className, array $input): JSONModelValidationException
     {
         return $this->catchValidationException(static fn() => new $className($input));

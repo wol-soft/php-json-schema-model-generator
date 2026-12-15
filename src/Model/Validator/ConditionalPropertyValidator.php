@@ -155,4 +155,9 @@ class ConditionalPropertyValidator extends AbstractComposedPropertyValidator
 
         return implode("\n", $setUp);
     }
+
+    protected function getBranchExceptionsExpression(): string
+    {
+        return '[$ifException, $thenException, $elseException]';
+    }
 }
