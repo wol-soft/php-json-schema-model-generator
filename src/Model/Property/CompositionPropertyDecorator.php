@@ -8,6 +8,7 @@ use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\ResolvedDefinitionsCollection;
+use PHPModelGenerator\Model\SchemaDefinition\SchemaInDraft;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\AbstractUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\AdditionalItemsValidator;
@@ -47,8 +48,7 @@ class CompositionPropertyDecorator extends PropertyProxy
     /**
      * @param Draft $draft The draft the branch is evaluated under; decides which keywords of the
      *                     branch's JSON mean anything (`prefixItems` is only a tuple from Draft 2020-12 on)
-     * @param array<int, array<string, mixed>> $referencedBranchJsons The JSON of the definitions the branch references
-     *                                                               (see getBranchJsons())
+     * @param SchemaInDraft[] $referencedSchemas The definitions the branch references (see getBranchSchemas())
      *
      * @throws SchemaException
      */
@@ -57,7 +57,7 @@ class CompositionPropertyDecorator extends PropertyProxy
         JsonSchema $jsonSchema,
         PropertyInterface $property,
         private readonly Draft $draft,
-        private readonly array $referencedBranchJsons = [],
+        private readonly array $referencedSchemas = [],
     ) {
         parent::__construct(
             $propertyName,
@@ -354,10 +354,10 @@ class CompositionPropertyDecorator extends PropertyProxy
      */
     public function branchClaimsAllIndices(): bool
     {
-        foreach ($this->getBranchJsons() as $branchJson) {
+        foreach ($this->getBranchSchemas() as $branchSchema) {
             if (
-                ($branchJson['unevaluatedItems'] ?? null) === true
-                || ArrayItemsCoverage::fromJson($branchJson, $this->draft)->claimsEveryIndex()
+                ($branchSchema->json['unevaluatedItems'] ?? null) === true
+                || ArrayItemsCoverage::fromJson($branchSchema->json, $branchSchema->draft)->claimsEveryIndex()
             ) {
                 return true;
             }
@@ -379,10 +379,10 @@ class CompositionPropertyDecorator extends PropertyProxy
     {
         $tupleItemsCount = 0;
 
-        foreach ($this->getBranchJsons() as $branchJson) {
+        foreach ($this->getBranchSchemas() as $branchSchema) {
             $tupleItemsCount = max(
                 $tupleItemsCount,
-                ArrayItemsCoverage::fromJson($branchJson, $this->draft)->getTupleLength(),
+                ArrayItemsCoverage::fromJson($branchSchema->json, $branchSchema->draft)->getTupleLength(),
             );
         }
 
@@ -427,16 +427,17 @@ class CompositionPropertyDecorator extends PropertyProxy
             || $this->branchClaimsAllIndices()
             || $this->branchHasContains();
         $hasObjectApplicator = false;
-        $positionalKeywords = ArrayItemsCoverage::positionalKeywords($this->draft);
 
-        foreach ($this->getBranchJsons() as $branchJson) {
+        foreach ($this->getBranchSchemas() as $branchSchema) {
+            $positionalKeywords = ArrayItemsCoverage::positionalKeywords($branchSchema->draft);
+
             $hasArrayApplicator = $hasArrayApplicator
-                || array_intersect($positionalKeywords, array_keys($branchJson)) !== [];
+                || array_intersect($positionalKeywords, array_keys($branchSchema->json)) !== [];
 
             $hasObjectApplicator = $hasObjectApplicator
-                || array_key_exists('properties', $branchJson)
-                || array_key_exists('additionalProperties', $branchJson)
-                || array_key_exists('patternProperties', $branchJson);
+                || array_key_exists('properties', $branchSchema->json)
+                || array_key_exists('additionalProperties', $branchSchema->json)
+                || array_key_exists('patternProperties', $branchSchema->json);
         }
 
         return $hasArrayApplicator && !$hasObjectApplicator;
@@ -444,7 +445,8 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     /**
      * The JSON of the branch and, if the branch references a definition, the JSON of the definition (of every
-     * definition along a chain of references): the JSON of the branch is the reference with the keywords next to it.
+     * definition along a chain of references), each with its own draft: the JSON of the branch is the reference with
+     * the keywords next to it.
      *
      * Reading the keywords of a referenced definition from the validators of the wrapped property only was rejected: a
      * keyword which accepts every item (`items: true`, `additionalItems: true`) creates no validator, a branch
@@ -452,17 +454,17 @@ class CompositionPropertyDecorator extends PropertyProxy
      * was rejected as well: a reference next to other keywords (the type a branch inherits) is merged into a property
      * built from those keywords, whose JSON doesn't show the definition.
      *
-     * @return array<int, array<string, mixed>>
+     * @return SchemaInDraft[]
      */
-    private function getBranchJsons(): array
+    private function getBranchSchemas(): array
     {
-        return [$this->jsonSchema->getJson(), ...$this->referencedBranchJsons];
+        return [new SchemaInDraft($this->jsonSchema->getJson(), $this->draft), ...$this->referencedSchemas];
     }
 
     /**
      * The validators of the wrapped property of the given type. A branch which references a definition carries the
      * array keywords of the definition (contains, items, ...) as validators of its property. They complement the JSON
-     * of the definitions (see getBranchJsons()) for keywords which reach the definition through a composition of it.
+     * of the definitions (see getBranchSchemas()) for keywords which reach the definition through a composition of it.
      *
      * @template T of PropertyValidatorInterface
      *

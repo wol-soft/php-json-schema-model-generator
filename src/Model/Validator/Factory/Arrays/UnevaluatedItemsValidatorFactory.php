@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\SchemaDefinition\SchemaInDraft;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\NoUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
@@ -72,9 +73,9 @@ class UnevaluatedItemsValidatorFactory extends AbstractValidatorFactory
         $siblingCoverages = [
             $siblingCoverage,
             ...array_map(
-                static fn(array $referencedJson): ArrayItemsCoverage => ArrayItemsCoverage::fromJson(
-                    $referencedJson,
-                    $draft,
+                static fn(SchemaInDraft $referencedSchema): ArrayItemsCoverage => ArrayItemsCoverage::fromJson(
+                    $referencedSchema->json,
+                    $referencedSchema->draft,
                 ),
                 $schema->getSchemaDictionary()->getReferencedSchemaChain($propertySchema, $schemaProcessor),
             ),

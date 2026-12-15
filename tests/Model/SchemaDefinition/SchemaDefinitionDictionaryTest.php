@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\SchemaDefinition\SchemaInDraft;
 use PHPModelGenerator\SchemaProcessor\RenderQueue;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
@@ -54,9 +55,12 @@ class SchemaDefinitionDictionaryTest extends TestCase
                 ['$ref' => '#/$defs/b', 'minItems' => 1],
                 ['$ref' => '#/$defs/a', 'maxItems' => 2],
             ],
-            $schema->getSchemaDictionary()->getReferencedSchemaChain(
-                new JsonSchema('ReferenceCycle.json', ['$ref' => '#/$defs/a']),
-                $schemaProcessor,
+            array_map(
+                static fn(SchemaInDraft $referencedSchema): array => $referencedSchema->json,
+                $schema->getSchemaDictionary()->getReferencedSchemaChain(
+                    new JsonSchema('ReferenceCycle.json', ['$ref' => '#/$defs/a']),
+                    $schemaProcessor,
+                ),
             ),
         );
     }

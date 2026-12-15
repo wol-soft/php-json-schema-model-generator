@@ -23,6 +23,8 @@ use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
  */
 class AutoDetectedDraftSubschemaTest extends AbstractPHPModelGeneratorTestCase
 {
+    protected const EXTERNAL_JSON_DIRECTORIES = ['../AutoDetectedDraftSubschemaTest_external'];
+
     /**
      * `unevaluatedProperties` declared on an object-typed property subschema must be applied
      * when the document root declares the 2019-09 `$schema` URI. The rejection surfaces
@@ -101,5 +103,54 @@ class AutoDetectedDraftSubschemaTest extends AbstractPHPModelGeneratorTestCase
         );
 
         new $className(['pair' => ['a', 1, 'b']]);
+    }
+
+    /**
+     * The keywords of a referenced definition mean what the draft of the referenced file says, not what they mean in
+     * the draft of the reference: `prefixItems` is a tuple in Draft 2020-12 only.
+     */
+    public function testItemsEvaluatedByADefinitionOfANewerDraftAreCredited(): void
+    {
+        $className = $this->generateClassFromFile('Draft2019ReferencingArraysOfDraft2020.json');
+
+        foreach (['sibling', 'branch', 'condition'] as $reference) {
+            $this->assertOnlyTheFirstItemIsEvaluated($className, "{$reference}PrefixItems");
+
+            $property = "{$reference}PrefixItemsWithTail";
+            $this->assertSame(['a'], (new $className([$property => ['a']]))->{'get' . ucfirst($property)}());
+        }
+    }
+
+    /**
+     * See testItemsEvaluatedByADefinitionOfANewerDraftAreCredited(): `prefixItems` is an unknown keyword in Draft
+     * 2019-09 which evaluates nothing, the list form of `items` is a tuple.
+     */
+    public function testItemsEvaluatedByADefinitionOfAnOlderDraftAreCredited(): void
+    {
+        $className = $this->generateClassFromFile('Draft2020ReferencingArraysOfDraft2019.json');
+
+        foreach (['sibling', 'branch', 'condition'] as $reference) {
+            $this->assertOnlyTheFirstItemIsEvaluated($className, "{$reference}Tuple");
+
+            $property = "{$reference}PrefixItems";
+            $this->assertSame([], (new $className([$property => []]))->{'get' . ucfirst($property)}());
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a']],
+                UnevaluatedItemsException::class,
+                "Provided JSON for '$property' contains not allowed unevaluated items [#0]",
+            );
+        }
+    }
+
+    private function assertOnlyTheFirstItemIsEvaluated(string $className, string $property): void
+    {
+        $this->assertSame(['a'], (new $className([$property => ['a']]))->{'get' . ucfirst($property)}());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            [$property => ['a', 'b']],
+            UnevaluatedItemsException::class,
+            "Provided JSON for '$property' contains not allowed unevaluated items [#1]",
+        );
     }
 }

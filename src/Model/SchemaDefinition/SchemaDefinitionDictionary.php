@@ -184,19 +184,23 @@ class SchemaDefinitionDictionary extends ArrayObject
     }
 
     /**
-     * The JSON of the schemas the `$ref` of the provided schema leads to (see getReferencedSchemas()). In Draft 2019-09
-     * and later a reference next to other keywords (also the type a composition branch inherits) is merged into a
-     * property built from the keywords next to the reference, which only takes over the validators of the definition:
-     * a keyword without a validator (`items: true`) is only visible in the JSON of the definition.
+     * The JSON of the schemas the `$ref` of the provided schema leads to (see getReferencedSchemas()), each with the
+     * draft it is written in. In Draft 2019-09 and later a reference next to other keywords (also the type a
+     * composition branch inherits) is merged into a property built from the keywords next to the reference, which only
+     * takes over the validators of the definition: a keyword without a validator (`items: true`) is only visible in
+     * the JSON of the definition.
      *
-     * @return array<int, array<string, mixed>>
+     * @return SchemaInDraft[]
      *
      * @throws SchemaException A failure of a referenced file which is processed for the lookup
      */
     public function getReferencedSchemaChain(JsonSchema $schema, SchemaProcessor $schemaProcessor): array
     {
         return array_map(
-            static fn(JsonSchema $referencedSchema): array => $referencedSchema->getJson(),
+            static fn(JsonSchema $referencedSchema): SchemaInDraft => new SchemaInDraft(
+                $referencedSchema->getJson(),
+                $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($referencedSchema),
+            ),
             $this->getReferencedSchemas($schema, $schemaProcessor),
         );
     }
