@@ -780,4 +780,48 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
             "Provided JSON for 'tags' contains not allowed unevaluated items [#1]",
         );
     }
+
+    /**
+     * The unevaluatedItems of an untyped property is processed before its composition narrows the type of the property
+     * to one which can't hold an array. The keyword ignores every other value, but its validator is rendered. Skipping
+     * the properties without an array type when the evaluation is prepared crashed the validation of every value.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testUnevaluatedItemsOfAPropertyNarrowedToAnotherTypeIgnoresTheValue(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('PropertiesNarrowedToANonArrayType.json', $configuration);
+
+        $object = new $className(['denied' => 'a', 'schema' => 1, 'branch' => 'ab']);
+        $this->assertSame('a', $object->getDenied());
+        $this->assertSame(1, $object->getSchema());
+        $this->assertSame('ab', $object->getBranch());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['denied' => 1],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'denied' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid type for 'denied': requires 'string', got 'integer'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['branch' => 'abc'],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'branch' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'branch' declined by conditional composition constraint
+                  - Condition: Valid
+                  - Conditional branch failed:
+                    * Invalid type for 'branch': requires 'array', got 'string'
+            MSG,
+        );
+    }
 }

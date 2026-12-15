@@ -449,18 +449,12 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      */
     private function activateArrayProperty(PropertyInterface $arrayProperty): array
     {
-        // The unevaluatedItems factory is registered on the `array` type only, so a
-        // property whose type cannot hold an array never produces an unevaluatedItems
-        // validator at runtime. Activating compositions in that case would write
-        // `_compositionAnnotated` slots that nobody reads — wasted state.
-        $typeNames = $arrayProperty->getType()?->getNames() ?? [];
-        if ($typeNames !== [] && !in_array('array', $typeNames, true)) {
-            return [false, false];
-        }
-
         // A composition branch may carry unevaluatedItems even when the array property itself
         // does not (e.g. allOf: [{unevaluatedItems: {schema}}]). The branch's validator still
-        // needs the _evaluatedItemIndices field declared on the class.
+        // needs the _evaluatedItemIndices field declared on the class. Skipping a property whose
+        // type can't hold an array was rejected: a composition narrows the type of an untyped
+        // property after its unevaluatedItems validator was added, and a branch may declare
+        // another type than its property. The validators are rendered, so they need the field.
         if (!EvaluatedItemsScope::isTracked($arrayProperty)) {
             return [false, false];
         }
