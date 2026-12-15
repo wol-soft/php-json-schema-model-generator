@@ -88,7 +88,9 @@ abstract class AbstractPropertyValidator implements PropertyValidatorInterface
     /**
      * Whether $property already holds a validator which was built from the same keyword of the same schema. The
      * origin of the validators is compared, not their checks: a check rendered from a template may consist of further
-     * properties (the items of an array) which are not resolved yet while the schema is processed.
+     * properties (the items of an array) which are not resolved yet while the schema is processed. A validator which
+     * wasn't built from a keyword of its own (the content validator of a media type) doesn't know its schema, so it is
+     * never a duplicate.
      */
     public function isDuplicateIn(PropertyInterface $property): bool
     {

@@ -12,12 +12,14 @@ use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
+use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\AlwaysInvalidContentValidator;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 
@@ -258,6 +260,34 @@ class DefinitionsOfAnotherFileTest extends AbstractPHPModelGeneratorTestCase
               - Invalid items in array 'list':
                   - invalid item #0
                     * Invalid type for 'list': requires 'string', got 'integer'
+            MSG,
+        );
+    }
+
+    /**
+     * A definition references the definition with the same name of another file and repeats its media type, so both
+     * content validators carry the same pointer. They stem from different schemas, so each of them is applied. A
+     * content validator is created together with the conversion of the media type and not by a keyword of its own, so
+     * it doesn't know its schema and can't be told apart by the file.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContentValidatorsOfEquallyNamedDefinitionsOfDifferentFilesAreBothApplied(): void
+    {
+        $className = $this->generateClassFromFile(
+            'EquallyNamedDefinitionsWithAMediaType.json',
+            (new GeneratorConfiguration())
+                ->setCollectErrors(true)
+                ->addContentValidator('text/plain', null, new AlwaysInvalidContentValidator()),
+        );
+
+        $this->assertNull((new $className(['text' => null]))->getText());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['text' => 'abc'],
+            ErrorRegistryException::class,
+            <<<'MSG'
+            Value for 'text' does not match the expected content (mediaType 'text/plain')
+            Value for 'text' does not match the expected content (mediaType 'text/plain')
             MSG,
         );
     }
