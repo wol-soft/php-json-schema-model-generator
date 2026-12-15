@@ -8,6 +8,7 @@ use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Utils\ArrayHash;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\SchemaSignatureNormalizer;
 
 class JsonSchema
@@ -57,6 +58,20 @@ class JsonSchema
         'patternProperties',
         'unevaluatedProperties',
         'unevaluatedItems',
+    ];
+
+    /**
+     * The keywords whose value is a non-negative integer, see normalizeCounts()
+     */
+    private const array COUNT_KEYWORDS = [
+        'minLength',
+        'maxLength',
+        'minItems',
+        'maxItems',
+        'minContains',
+        'maxContains',
+        'minProperties',
+        'maxProperties',
     ];
 
     protected array $json;
@@ -129,7 +144,7 @@ class JsonSchema
         private string $pointer = '',
         private ?string $rawSource = null,
     ) {
-        $json = $this->normalizeTypeDeclaration($json);
+        $json = $this->normalizeKeywords($json);
 
         $this->schemaUri = $this->deriveSchemaUri($json);
         $this->json = $json;
@@ -139,6 +154,34 @@ class JsonSchema
         if ($declaredId !== null) {
             $this->baseId = self::normalizeId($declaredId);
         }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function normalizeKeywords(array $json): array
+    {
+        return $this->normalizeTypeDeclaration($this->normalizeCounts($json));
+    }
+
+    /**
+     * JSON Schema decides by the value whether a number is an integer, so `"maxItems": 2.0` is the same limit as
+     * `"maxItems": 2`. The limits are counts in the generated code and integers of the exceptions, thus the float is
+     * replaced by the integer. Converting the value in the validator factories was rejected: post processors read the
+     * limits as well. Any other value is kept, the factories reject it.
+     *
+     * Only the keywords of this node are normalized, for the reason given for the `type`: the same key inside of a
+     * `const`, an `enum` or a `default` is data.
+     */
+    private function normalizeCounts(array $json): array
+    {
+        foreach (self::COUNT_KEYWORDS as $keyword) {
+            if (is_float($json[$keyword] ?? null)) {
+                $json[$keyword] = NumericLiteral::toInteger($json[$keyword]) ?? $json[$keyword];
+            }
+        }
+
+        return $json;
     }
 
     /**
@@ -319,7 +362,7 @@ class JsonSchema
     public function withJson(array $json): JsonSchema
     {
         $jsonSchema = clone $this;
-        $jsonSchema->json = $jsonSchema->normalizeTypeDeclaration($json);
+        $jsonSchema->json = $jsonSchema->normalizeKeywords($json);
         $jsonSchema->booleanValue = null;
         $jsonSchema->schemaUri = $jsonSchema->deriveSchemaUri($json);
 
@@ -412,7 +455,7 @@ class JsonSchema
             }
         }
 
-        $jsonSchema->json = $jsonSchema->normalizeTypeDeclaration($jsonSchema->json);
+        $jsonSchema->json = $jsonSchema->normalizeKeywords($jsonSchema->json);
         $jsonSchema->schemaUri = $jsonSchema->deriveSchemaUri($jsonSchema->json);
 
         return $jsonSchema;

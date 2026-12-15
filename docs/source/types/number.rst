@@ -91,6 +91,9 @@ The validation keywords judge a number by its value, not by its PHP type: ``{"ty
 composition branch, ``if`` / ``then`` / ``else``, ``not``) never casts the number, so the branches of a composition
 see, and leave, the number in the form the property stores it.
 
+The same applies to the keywords which expect an integer (``minLength``, ``maxLength``, ``minItems``, ``maxItems``,
+``minContains``, ``maxContains``, ``minProperties`` and ``maxProperties``): ``"maxItems": 2.0`` is the limit ``2``.
+
 **Compositions narrowing a number**
 
 A ``number`` whose composition only admits integers becomes an ``int`` property: ``{"type": "number", "allOf":
