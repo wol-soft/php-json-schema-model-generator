@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -1487,6 +1489,63 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 ['keyword' => 'anyOf', 'branch' => 1, 'property' => 'property', 'branchType' => "'integer'"],
             ),
             'Expected a warning for the dead branch at the end of the reference chain.',
+        );
+    }
+
+    /**
+     * A composition narrows the number to an integer and a `not` next to it rejects every integer: no value satisfies
+     * both. Leaving the int out of the output type left a type without any name, the generation raised a warning. The
+     * property keeps the int. As a branch of an anyOf such a schema only excludes the branch, the property accepts what
+     * the other branch accepts.
+     */
+    public function testNumberNarrowedToAnIntegerNextToANotRejectingEveryInteger(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NumberNarrowedToIntegerAndNotInteger.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            ['int'],
+            array_values(array_diff($this->getReturnTypeNames($className, 'getUnsatisfiable'), ['null'])),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['int', 'float', 'null'],
+            $this->getReturnTypeNames($className, 'getUnsatisfiableBranch'),
+        );
+
+        foreach ([6, 5.5] as $number) {
+            $this->assertSame(
+                $number,
+                (new $className(['unsatisfiableBranch' => $number]))->getUnsatisfiableBranch(),
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['unsatisfiable' => 6],
+            NotException::class,
+            <<<'MSG'
+            Invalid value for 'unsatisfiable' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['unsatisfiableBranch' => 1],
+            AnyOfException::class,
+            <<<'MSG'
+            Invalid value for 'unsatisfiableBranch' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'unsatisfiableBranch' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+              - Composition element #2: Failed
+                * Value for 'unsatisfiableBranch' must not be smaller than 5
+            MSG,
         );
     }
 

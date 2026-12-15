@@ -94,7 +94,8 @@ class NumberRetyper
      * A `not` whose schema accepts every int rejects every int, so the property hands out a float only: the output type
      * leaves the int out, while the input type keeps it like for every other integer schema, so an int reaches the
      * `not` as provided and is rejected. The `not` judges a number by its value, so it rejects the integral float 5.0
-     * like the int 5.
+     * like the int 5. A property which another composition already narrowed to `int` keeps it, no value satisfies both.
+     * Rejecting such a schema was ruled out: it may be a branch of an `anyOf` whose other branches are satisfiable.
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
      * @param bool $integersRejected whether the schemas reject every int (a `not` of a schema accepting every int)
@@ -127,12 +128,11 @@ class NumberRetyper
         }
 
         $typeNames = array_values(array_unique(array_merge(['int'], $type->getNames())));
+        $typeNamesWithoutInt = array_values(array_diff($typeNames, ['int']));
         $property->setType(
             new PropertyType($typeNames, $type->isNullable()),
             new PropertyType(
-                $integersRejected
-                    ? array_values(array_diff($typeNames, ['int']))
-                    : $typeNames,
+                $integersRejected && $typeNamesWithoutInt !== [] ? $typeNamesWithoutInt : $typeNames,
                 $type->isNullable(),
             ),
         );
