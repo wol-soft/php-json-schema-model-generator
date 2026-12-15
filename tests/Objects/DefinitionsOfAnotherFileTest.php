@@ -4,13 +4,22 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use PHPModelGenerator\Exception\Arrays\ContainsException;
+use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
+use PHPModelGenerator\Exception\Arrays\MaxItemsException;
+use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 
 /**
  * The validators of a definition of another file are created by the schema of that file, but rendered into the class
@@ -175,6 +184,80 @@ class DefinitionsOfAnotherFileTest extends AbstractPHPModelGeneratorTestCase
                 * Invalid items in array 'conditionalList':
                   - invalid item #0
                     * Invalid type for 'conditionalList': requires 'string', got 'integer'
+            MSG,
+        );
+    }
+
+    /**
+     * The keywords of an array definition are taken over by a property which has further keywords next to the
+     * reference. A reference inside of the definition leads to a definition of the same file, here to a string. The
+     * file holding the property declares a definition with the same name which is an integer.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testReferencesInsideOfAnArrayDefinitionNextToAnotherKeywordAreResolvedInTheirOwnFile(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayDefinitionsNextToAnotherKeyword.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        foreach (['list', 'containing', 'tuple', 'closedTuple'] as $property) {
+            $this->assertSame(['a'], (new $className([$property => ['a']]))->{'get' . ucfirst($property)}(), $property);
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a', 'b', 'c', 'd']],
+                MaxItemsException::class,
+                "Array '$property' must not contain more than 3 items",
+            );
+        }
+
+        $this->assertSame(['a'], (new $className(['listed' => ['list' => ['a']]]))->getListed()->getList());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['list' => [1]],
+            InvalidItemException::class,
+            <<<'MSG'
+            Invalid items in array 'list':
+              - invalid item #0
+                * Invalid type for 'list': requires 'string', got 'integer'
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['containing' => [1]],
+            ContainsException::class,
+            "No item in array 'containing' matches the 'contains' constraint",
+        );
+
+        foreach (['tuple', 'closedTuple'] as $property) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => [1]],
+                InvalidTupleException::class,
+                <<<MSG
+                Invalid tuple item in array '$property':
+                  - invalid tuple #0
+                    * Invalid type for 'tuple item #0 of array $property': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['closedTuple' => ['a', 'b']],
+            UnevaluatedItemsException::class,
+            "Provided JSON for 'closedTuple' contains not allowed unevaluated items [#1]",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['listed' => ['list' => [1]]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'listed':
+              - Invalid items in array 'list':
+                  - invalid item #0
+                    * Invalid type for 'list': requires 'string', got 'integer'
             MSG,
         );
     }

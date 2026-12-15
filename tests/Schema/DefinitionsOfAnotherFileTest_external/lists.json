@@ -1,0 +1,42 @@
+{
+  "definitions": {
+    "element": {
+      "type": "string"
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/element"
+      }
+    },
+    "containing": {
+      "type": "array",
+      "contains": {
+        "$ref": "#/definitions/element"
+      }
+    },
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/definitions/element"
+        }
+      ]
+    },
+    "closedTuple": {
+      "$ref": "#/definitions/tuple",
+      "unevaluatedItems": false
+    },
+    "listed": {
+      "type": "object",
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/element"
+          }
+        }
+      }
+    }
+  }
+}

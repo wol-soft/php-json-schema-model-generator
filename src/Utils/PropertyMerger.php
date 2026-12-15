@@ -13,6 +13,7 @@ use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
+use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
@@ -111,7 +112,13 @@ class PropertyMerger
             && $incoming->getType(true) === null
         ) {
             $this->reconcileAllOfDefaults($existing, $incoming);
-            $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+            $this->reapplyTypeSpecificConstraintsIfNeeded(
+                $existing,
+                $incoming,
+                $rebuildFrom,
+                $schemaProcessor,
+                $schema,
+            );
             return false;
         }
 
@@ -131,7 +138,13 @@ class PropertyMerger
         ) {
             if ($isAllOf) {
                 $this->reconcileAllOfDefaults($existing, $incoming);
-                $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+                $this->reapplyTypeSpecificConstraintsIfNeeded(
+                    $existing,
+                    $incoming,
+                    $rebuildFrom,
+                    $schemaProcessor,
+                    $schema,
+                );
             }
             return false;
         }
@@ -408,7 +421,13 @@ class PropertyMerger
         // reapplyTypeSpecificConstraints()'s own effective-type check, so this is a no-op
         // whenever there's genuinely nothing to reapply.
         if ($intersection === null) {
-            $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+            $this->reapplyTypeSpecificConstraintsIfNeeded(
+                $existing,
+                $incoming,
+                $rebuildFrom,
+                $schemaProcessor,
+                $schema,
+            );
 
             return;
         }
@@ -422,7 +441,13 @@ class PropertyMerger
         }
 
         $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor);
-        $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+        $this->reapplyTypeSpecificConstraintsIfNeeded(
+            $existing,
+            $incoming,
+            $rebuildFrom,
+            $schemaProcessor,
+            $schema,
+        );
     }
 
     /**
@@ -608,6 +633,7 @@ class PropertyMerger
 
     private function reapplyTypeSpecificConstraintsIfNeeded(
         PropertyInterface $existing,
+        PropertyInterface $incoming,
         ?JsonSchema $rebuildFrom,
         ?SchemaProcessor $schemaProcessor,
         ?Schema $schema,
@@ -616,7 +642,7 @@ class PropertyMerger
             return;
         }
 
-        $this->reapplyTypeSpecificConstraints($existing, $rebuildFrom, $schemaProcessor, $schema);
+        $this->reapplyTypeSpecificConstraints($existing, $incoming, $rebuildFrom, $schemaProcessor, $schema);
     }
 
     /**
@@ -627,11 +653,14 @@ class PropertyMerger
      * using the correct type-check function for the effective type (e.g. is_int after narrowing
      * from number to integer).
      *
+     * The keywords of an array are taken over from $incoming instead (see takeOverArrayKeywords()).
+     *
      * Only operates for single scalar types. Multi-type and untyped results use different
      * validation paths and are left untouched.
      */
     private function reapplyTypeSpecificConstraints(
         PropertyInterface $existing,
+        PropertyInterface $incoming,
         JsonSchema $rebuildFrom,
         SchemaProcessor $schemaProcessor,
         Schema $schema,
@@ -656,6 +685,10 @@ class PropertyMerger
             }
 
             foreach ($coveredType->getModifiers() as $modifier) {
+                if ($effectiveTypeName === 'array' && $modifier instanceof AbstractValidatorFactory) {
+                    continue;
+                }
+
                 $countBefore = count($existing->getValidators());
                 $modifier->modify($schemaProcessor, $schema, $existing, $rebuildFromWithEffectiveType);
 
@@ -665,6 +698,46 @@ class PropertyMerger
                     }
                 }
             }
+        }
+
+        if ($effectiveTypeName === 'array') {
+            $this->takeOverArrayKeywords($existing, $incoming, $schemaProcessor->getGeneratorConfiguration());
+        }
+    }
+
+    /**
+     * Adds the validators of the array keywords of $incoming to $existing. The checks of an array don't depend on the
+     * type the merge results in, so nothing has to be rebuilt for a narrowed type.
+     *
+     * Building them once more from the JSON of $incoming was rejected: the JSON says less than the property. A `$ref`
+     * inside of the keywords (`items`, `contains`, ...) is relative to the document of $incoming, $existing may belong
+     * to another document, where the same reference leads to a different definition or to none. The JSON of a reference
+     * next to other keywords doesn't hold the reference, so a rebuilt unevaluatedItems rejected the items the
+     * referenced definition evaluates.
+     *
+     * The draft of the schema a validator was built from decides whether its keyword belongs to an array, not the
+     * draft of $incoming: the property of a Draft 2019-09 schema holds the validator of the `prefixItems` of a Draft
+     * 2020-12 definition it references, a keyword its own draft doesn't know.
+     */
+    private function takeOverArrayKeywords(
+        PropertyInterface $existing,
+        PropertyInterface $incoming,
+        GeneratorConfiguration $generatorConfiguration,
+    ): void {
+        foreach ($incoming->getValidators() as $validatorWrapper) {
+            $validator = $validatorWrapper->getValidator();
+            $keywordSchema = $validator instanceof AbstractPropertyValidator ? $validator->getKeywordSchema() : null;
+            $draft = $generatorConfiguration->getBuiltDraft($keywordSchema ?? $incoming->getJsonSchema());
+
+            if (!in_array($validatorWrapper->getSourceKey(), $draft->getKeywordsForType('array'), true)) {
+                continue;
+            }
+
+            $existing->addValidator(
+                $validator->withProperty($existing),
+                $validatorWrapper->getPriority(),
+                $validatorWrapper->getSourceKey(),
+            );
         }
     }
 

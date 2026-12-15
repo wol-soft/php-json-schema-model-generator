@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Draft;
 
 use PHPModelGenerator\Exception\Arrays\AdditionalTupleItemsException;
+use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
@@ -141,6 +142,28 @@ class AutoDetectedDraftSubschemaTest extends AbstractPHPModelGeneratorTestCase
                 "Provided JSON for '$property' contains not allowed unevaluated items [#0]",
             );
         }
+    }
+
+    /**
+     * The property of a Draft 2019-09 object references a Draft 2020-12 tuple and is merged with a property of the
+     * schema referencing the object: the keywords of each definition are applied, also the ones the draft of the
+     * object doesn't know.
+     */
+    public function testKeywordsOfADefinitionOfANewerDraftAreKeptIfItsPropertyIsMerged(): void
+    {
+        $className = $this->generateClassFromFile('ObjectOfDraft2019WithArraysOfDraft2020.json');
+
+        $this->assertOnlyTheFirstItemIsEvaluated($className, 'tags');
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tags' => [1]],
+            InvalidTupleException::class,
+            <<<'MSG'
+            Invalid tuple item in array 'tags':
+              - invalid tuple #0
+                * Invalid type for 'tuple item #0 of array tags': requires 'string', got 'integer'
+            MSG,
+        );
     }
 
     /**

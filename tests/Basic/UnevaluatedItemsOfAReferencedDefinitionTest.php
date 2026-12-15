@@ -8,6 +8,8 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
@@ -125,6 +127,41 @@ class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGenera
                     UnevaluatedItemsException::class,
                     "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
                 ],
+                // The keyword sees the items evaluated by the definition its own schema references, also if the keyword
+                // is merged into another property
+                'reference to a definition closing a referenced tuple next to an annotation' => [
+                    '{"$ref": "#/definitions/closedTuple", "description": "Closed tuple"}',
+                    [[], ['a']],
+                    ...$secondItemNotEvaluated,
+                ],
+                'reference to a definition closing a referenced composition next to an array keyword' => [
+                    '{"$ref": "#/definitions/closedComposition", "maxItems": 5}',
+                    [[], ['a']],
+                    ...$secondItemNotEvaluated,
+                ],
+                'branch of a composition of an array referencing a definition closing a referenced tuple' => [
+                    '{"type": "array", "anyOf": [{"$ref": "#/definitions/closedTuple"}]}',
+                    [[], ['a']],
+                    ['a', 'b'],
+                    AnyOfException::class,
+                    <<<'MSG'
+                    Invalid value for 'tags' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Provided JSON for 'tags' contains not allowed unevaluated items [#1]
+                    MSG,
+                ],
+                'not of an array referencing a definition closing a referenced tuple' => [
+                    '{"type": "array", "not": {"$ref": "#/definitions/closedTuple"}}',
+                    [['a', 'b'], [1]],
+                    ['a'],
+                    NotException::class,
+                    <<<'MSG'
+                    Invalid value for 'tags' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                    MSG,
+                ],
                 // The other way round the keyword next to the reference sees the composition of every definition
                 'keyword next to a reference to a chain with a composition' => [
                     '{"$ref": "#/definitions/openChain", "unevaluatedItems": false}',
@@ -197,6 +234,40 @@ class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGenera
                     MSG,
                 ],
             ],
+        );
+    }
+
+    /**
+     * The properties of an object definition are merged with the properties next to the reference: the unevaluatedItems
+     * of such a property sees the items evaluated by the definition the property of the object definition references.
+     */
+    public function testUnevaluatedItemsOfAPropertyMergedFromAnObjectDefinitionSeesTheReferencedTuple(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PropertyMergedFromAnObjectDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        foreach ([[], ['a']] as $value) {
+            $object = new $className(['tags' => $value, 'nested' => ['tags' => $value]]);
+            $this->assertSame($value, $object->getTags());
+            $this->assertSame($value, $object->getNested()->getTags());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tags' => ['a', 'b']],
+            UnevaluatedItemsException::class,
+            "Provided JSON for 'tags' contains not allowed unevaluated items [#1]",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nested' => ['tags' => ['a', 'b']]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'nested':
+              - Provided JSON for 'tags' contains not allowed unevaluated items [#1]
+            MSG,
         );
     }
 

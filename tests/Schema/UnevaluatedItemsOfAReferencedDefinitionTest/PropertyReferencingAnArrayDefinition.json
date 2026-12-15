@@ -49,6 +49,22 @@
       "$ref": "#/definitions/openComposition",
       "maxItems": 4
     },
+    "openTuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "closedTuple": {
+      "$ref": "#/definitions/openTuple",
+      "unevaluatedItems": false
+    },
+    "closedComposition": {
+      "$ref": "#/definitions/openComposition",
+      "unevaluatedItems": false
+    },
     "withoutType": {
       "unevaluatedItems": false
     }

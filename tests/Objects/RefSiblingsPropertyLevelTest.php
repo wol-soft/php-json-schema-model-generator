@@ -1125,10 +1125,10 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
             [
                 ['chain' => [1, 'a', 'a', 'a', 'a', 'a']],
                 <<<'MSG'
-                Array 'chain' must not contain more than 5 items
                 Invalid items in array 'chain':
                   - invalid item #0
                     * Invalid type for 'chain': requires 'string', got 'integer'
+                Array 'chain' must not contain more than 5 items
                 MSG,
             ],
             [
