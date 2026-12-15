@@ -48,6 +48,7 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\CompositionBranchPosition;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
 use PHPModelGenerator\Utils\TypeIntersection;
@@ -663,8 +664,14 @@ class PropertyFactory
                 return;
             }
 
+            if ($this->excludesTypeOfSiblings($refProperty, $siblingSchema, $propertyName)) {
+                $this->applyReferenceExcludingTheTypeOfTheSiblings($targetProperty, $refProperty, $siblingSchema);
+
+                return;
+            }
+
             if (
-                $refProperty->getType(true) === null
+                !$this->assertsType($refProperty)
                 && ($siblingSchema->getJson()['type'] ?? null) === 'object'
                 && $this->hasCompositionValidator($refProperty)
             ) {
@@ -680,7 +687,7 @@ class PropertyFactory
                 return;
             }
 
-            if ($mergedSchema !== null && $refProperty->getType(true) === null) {
+            if ($mergedSchema !== null && !$this->assertsType($refProperty)) {
                 $this->applyObjectSiblingsNextToAnUntypedReference(
                     $targetProperty,
                     $refProperty,
@@ -767,9 +774,7 @@ class PropertyFactory
         Schema $schema,
         string $propertyName,
     ): void {
-        $producedType = $refProperty->getType(true);
-
-        if ($producedType === null) {
+        if (!$this->assertsType($refProperty)) {
             $this->applySiblingKeywordsNextToAnUntypedReference(
                 $targetProperty,
                 $siblingSchema,
@@ -821,7 +826,7 @@ class PropertyFactory
             // as intentionally unbounded ("any") and deliberately leaves it untouched, which is
             // wrong here — $targetProperty is a blank placeholder, not a schema that actually
             // declares no type constraint.
-            $targetProperty->setType($producedType, $producedType);
+            $targetProperty->setType($refProperty->getType(true), $refProperty->getType(true));
         }
 
         // Apply any-type sibling keywords (default, enum, const) before merging: PropertyMerger's
@@ -832,7 +837,11 @@ class PropertyFactory
         $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
 
         if ($typesOfTypeList === null) {
-            $this->assertSiblingTypeCompatibleWithRef($producedType->getNames(), $siblingSchema, $propertyName);
+            $this->assertSiblingTypeCompatibleWithRef(
+                $refProperty->getType(true)->getNames(),
+                $siblingSchema,
+                $propertyName,
+            );
         }
 
         (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge(
@@ -998,7 +1007,14 @@ class PropertyFactory
         PropertyInterface $refProperty,
         SchemaProcessor $schemaProcessor,
     ): void {
-        (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge($targetProperty, $refProperty, true);
+        if ($targetProperty->getNestedSchema() === null) {
+            if ($targetProperty->getType(true) === null && $refProperty->getType(true) !== null) {
+                $targetProperty->setType($refProperty->getType(), $refProperty->getType(true));
+            }
+
+            (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))
+                ->reconcileAllOfDefaults($targetProperty, $refProperty);
+        }
 
         $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
     }
@@ -1103,15 +1119,112 @@ class PropertyFactory
         );
     }
 
+    /**
+     * Whether the composition of a definition which declares no type (`{"allOf": [{"type": "integer"}]}`) accepts no
+     * value of the type next to the reference. The schema can't be satisfied then, which fails the generation like a
+     * composition next to the type itself, unless it belongs to a branch of an anyOf, oneOf, not, if, then or else:
+     * the branch is dead only, e.g. `{"type": "string", "not": {"$ref": <definition>}}` accepts every string.
+     *
+     * The type an enum or a const derives isn't compared: an object of an enum is an array in PHP. The literal value
+     * validation reports an enum without a value of the type, see assertsType().
+     *
+     * @throws SchemaException
+     */
+    private function excludesTypeOfSiblings(
+        PropertyInterface $refProperty,
+        JsonSchema $siblingSchema,
+        string $propertyName,
+    ): bool {
+        $derivedType = $refProperty->getType(true);
+        $siblingTypes = DeclaredTypeNames::normalize($siblingSchema->getJson()['type'] ?? null);
+
+        if (
+            $derivedType === null
+            || $siblingTypes === null
+            || $this->assertsType($refProperty)
+            || !$this->hasCompositionValidator($refProperty)
+            || self::hasValidator($refProperty, self::isValueKeywordValidator(...))
+        ) {
+            return false;
+        }
+
+        $acceptedTypes = [...$derivedType->getNames(), ...($derivedType->isNullable() === true ? ['null'] : [])];
+
+        if (TypeIntersection::compute($siblingTypes, $acceptedTypes) !== []) {
+            return false;
+        }
+
+        if (!CompositionBranchPosition::isInsideNonAllOfBranch($siblingSchema->getPointer())) {
+            // without the null, which may be the implicit null of an optional property
+            $this->assertSiblingTypeCompatibleWithRef($derivedType->getNames(), $siblingSchema, $propertyName);
+        }
+
+        return true;
+    }
+
+    /**
+     * The property accepts no value: it checks the type next to the reference and validates the definition, which
+     * excludes it. The other keywords next to the reference have nothing to add. Building the model of an object type
+     * was rejected: the class can't hold a composition without any object, and the branch would accept the model.
+     */
+    private function applyReferenceExcludingTheTypeOfTheSiblings(
+        PropertyInterface $targetProperty,
+        PropertyInterface $refProperty,
+        JsonSchema $siblingSchema,
+    ): void {
+        $targetProperty->addValidator(
+            (new MultiTypeCheckValidator(
+                DeclaredTypeNames::normalize($siblingSchema->getJson()['type']),
+                $targetProperty,
+                allowImplicitNull: false,
+                treatObjectAsUninstantiatedShape: true,
+            ))->withJsonPointer($siblingSchema->getPointer() . '/type'),
+            2,
+        );
+
+        $this->transferProducedValidators($targetProperty, $refProperty, skipTypeCheck: false);
+    }
+
     private function hasCompositionValidator(PropertyInterface $property): bool
     {
+        return self::hasValidator(
+            $property,
+            static fn(PropertyValidatorInterface $validator): bool =>
+                $validator instanceof AbstractComposedPropertyValidator,
+        );
+    }
+
+    /**
+     * @param Closure(PropertyValidatorInterface): bool $condition
+     */
+    private static function hasValidator(PropertyInterface $property, Closure $condition): bool
+    {
         foreach ($property->getValidators() as $validator) {
-            if ($validator->getValidator() instanceof AbstractComposedPropertyValidator) {
+            if ($condition($validator->getValidator())) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Whether the definition asserts a type: its property checks the type of the value. The type of the property alone
+     * says nothing about it: an enum, a const or the branches of a composition derive a type for the declarations of
+     * the property (`{"enum": ["on", null]}` holds a nullable string), which the enum or the composition validates.
+     *
+     * Intersecting the derived type with the type next to the reference was rejected: it added a type check the
+     * definition doesn't assert, which rejected the null of the enum, and an enum of objects was intersected as an
+     * array (the PHP type of the value). A type a branch inherits (see BranchTypeInheritance) failed the generation
+     * for a value the enum excludes anyway. A contradiction of the values with the type next to the reference is
+     * reported like the one of an enum without a reference, see LiteralValueValidationPostProcessor.
+     */
+    private function assertsType(PropertyInterface $property): bool
+    {
+        return self::hasValidator(
+            $property,
+            static fn(PropertyValidatorInterface $validator): bool => $validator instanceof TypeCheckInterface,
+        );
     }
 
     private static function isValueKeywordValidator(PropertyValidatorInterface $validator): bool

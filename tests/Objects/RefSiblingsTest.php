@@ -14,6 +14,7 @@ use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\Number\MinimumException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\String\MaxLengthException;
 use PHPModelGenerator\Exception\String\MinLengthException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\Attributes\PhpAttribute;
@@ -21,6 +22,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
 /**
@@ -864,6 +866,159 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
                 "Invalid type for '$propertyName': requires 'object', got 'string'",
             );
         }
+    }
+
+    /**
+     * An enum, a const or a composition only derives a type for the declarations of the property, the definition
+     * asserts none: next to a reference nothing is added to what the definition accepts (a null, an object), and a
+     * branch which inherits another type is dead instead of failing the generation.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testDefinitionWithoutADeclaredTypeNextToAReferenceIsNotNarrowedToItsDerivedType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'DefinitionsWithoutADeclaredType.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        foreach (
+            [
+                'status' => ['on', null],
+                'typedStatus' => ['on', null],
+                'amount' => [2.5, null],
+                'name' => ['abc', null],
+                'names' => [['abc', null]],
+                'origin' => [['x' => 0]],
+                'textNotListed' => ['abc', null],
+                'shortText' => ['a'],
+                'conditionalText' => ['abc'],
+            ] as $propertyName => $values
+        ) {
+            foreach ($values as $value) {
+                $object = new $className([$propertyName => $value]);
+                $this->assertSame($value, $object->{'get' . ucfirst($propertyName)}());
+            }
+        }
+
+        foreach (['originObject', 'objectNotWhole'] as $propertyName) {
+            $object = new $className([$propertyName => ['x' => 0]]);
+            $this->assertSame(['x' => 0], $object->{'get' . ucfirst($propertyName)}()->meta()->rawInput());
+        }
+
+        foreach (
+            [
+                ['status', 'x', EnumException::class, <<<'MSG'
+                    Value for 'status' must be one of ["on","off",null], got "x"
+                    MSG],
+                ['typedStatus', 1, InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'typedStatus': requires ['string', 'null'], got 'integer'
+                    MSG],
+                ['amount', 1, MinimumException::class, <<<'MSG'
+                    Value for 'amount' must not be smaller than 2
+                    MSG],
+                ['amount', 'a', AllOfException::class, <<<'MSG'
+                    Invalid value for 'amount' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Invalid type for 'amount': requires ['float', 'null'], got 'string'
+                    MSG],
+                ['name', 'abcd', MaxLengthException::class, <<<'MSG'
+                    Value for 'name' must not be longer than 3
+                    MSG],
+                ['origin', ['x' => 1], EnumException::class, <<<'MSG'
+                    Value for 'origin' must be one of [{"x":0}], got {"x":1}
+                    MSG],
+                ['originObject', ['x' => 1], EnumException::class, <<<'MSG'
+                    Value for 'originObject' must be one of [{"x":0}], got {"x":1}
+                    MSG],
+                ['textNotListed', 1, InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'textNotListed': requires ['string', 'null'], got 'integer'
+                    MSG],
+                ['shortText', 'ab', AnyOfException::class, <<<'MSG'
+                    Invalid value for 'shortText' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Value for 'shortText' must be one of [1,2], got "ab"
+                      - Composition element #2: Failed
+                        * Value for 'shortText' must be 3, got "ab"
+                      - Composition element #3: Failed
+                        * Invalid value for 'shortText' declined by composition constraint
+                          Requires to match all composition elements but matched 0 elements
+                          - Composition element #1: Failed
+                            * Invalid type for 'shortText': requires 'int', got 'string'
+                      - Composition element #4: Failed
+                        * Value for 'shortText' must not be longer than 1
+                    MSG],
+                ['conditionalText', 'a', ConditionalException::class, <<<'MSG'
+                    Invalid value for 'conditionalText' declined by conditional composition constraint
+                      - Condition: Failed
+                        * Value for 'conditionalText' must be one of [1,2], got "a"
+                      - Conditional branch failed:
+                        * Value for 'conditionalText' must not be shorter than 2
+                    MSG],
+                ['objectNotWhole', 1, InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'objectNotWhole': requires 'object', got 'integer'
+                    MSG],
+            ] as [$propertyName, $value, $exceptionClass, $message]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => $value],
+                $exceptionClass,
+                $message,
+            );
+        }
+
+        // the derived types are the declared types of the accessors
+        foreach (
+            [
+                'getStatus' => ['string', 'null'],
+                'getAmount' => ['float', 'null'],
+                'getName' => ['string', 'null'],
+                'getOrigin' => ['array', 'null'],
+                'getTextNotListed' => ['string', 'null'],
+            ] as $getter => $types
+        ) {
+            $this->assertEqualsCanonicalizing($types, $this->getReturnTypeNames($className, $getter));
+        }
+    }
+
+    public static function definitionExcludingAStringDataProvider(): array
+    {
+        return [
+            'enum without a string' => [
+                '{"enum": [1, 2]}',
+                "can never be valid: every enum value violates the schema of the property: 1 ('type' 'string'),"
+                    . " 2 ('type' 'string')",
+            ],
+            'const of another type' => [
+                '{"const": 3}',
+                "can never be valid: its const 3 violates 'type' 'string'",
+            ],
+            'composition of another type' => [
+                '{"allOf": [{"type": "integer"}]}',
+                ": \$ref resolves to type 'integer' but sibling 'type' declares 'string'; the types are incompatible",
+            ],
+        ];
+    }
+
+    /**
+     * A definition which excludes every value of the type next to the reference can never be satisfied
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('definitionExcludingAStringDataProvider')]
+    public function testDefinitionExcludingTheTypeNextToTheReferenceThrowsSchemaException(
+        string $definition,
+        string $expectedReason,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'value' in file [^ ]+\\.json ?" . preg_quote($expectedReason, '/')
+                . '( at line 1, column \d+)?$/',
+        );
+
+        $this->generateClassFromFileTemplate('StringNextToAReference.json', [$definition], escape: false);
     }
 
     /**
