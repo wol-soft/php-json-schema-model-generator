@@ -46,7 +46,6 @@ class RefResolver implements PropertyProducerInterface
                 $schema,
                 $propertyName,
                 $propertySchema,
-                $required,
                 $isArrayItem,
             );
         }
@@ -154,7 +153,6 @@ class RefResolver implements PropertyProducerInterface
         Schema $schema,
         string $propertyName,
         JsonSchema $propertySchema,
-        bool $required,
         bool $isArrayItem = false,
     ): PropertyInterface {
         $reference = $propertySchema->getJson()['$ref'];
@@ -176,13 +174,16 @@ class RefResolver implements PropertyProducerInterface
 
         $schema->getSchemaDictionary()->setUpDefinitionDictionary($schemaProcessor, $schema);
 
-        // The referenced schema becomes (the base of) the class of this schema, so it describes an object.
+        // The referenced schema becomes (the base of) the class of this schema, so it describes an object. The object
+        // is always provided, so the reference is resolved as required: as an optional property the compositions of the
+        // definition looked for a key named like the class to find out whether there is a value to validate, a `not`
+        // never rejected anything.
         $property = $this->resolveReference(
             $schemaProcessor,
             $schema,
             $propertyName,
             $propertySchema->withObjectAssertedByContext(),
-            $required,
+            true,
             $isArrayItem,
         );
 

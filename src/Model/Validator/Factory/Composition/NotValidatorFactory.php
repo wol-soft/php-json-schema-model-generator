@@ -6,7 +6,6 @@ namespace PHPModelGenerator\Model\Validator\Factory\Composition;
 
 use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\Generic\DeniedPropertyException;
-use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
@@ -111,9 +110,7 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
         // An optional property which isn't provided isn't validated. The presence of the key decides, the check of
         // the other compositions ($value !== null) was rejected: it also skips an explicitly provided null, which is a
         // value the not validates (`"not": {"type": "null"}` rejects it).
-        $providedPropertyCheck = $property instanceof BaseProperty || $property->isRequired()
-            ? ''
-            : 'array_key_exists(' . RenderHelper::exportScalar($property->getName()) . ', $modelData)';
+        $providedPropertyCheck = self::getProvidedCheck($property) ?? '';
 
         $property->addValidator(
             (new ComposedPropertyValidator(
@@ -148,9 +145,7 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
      * validator does not fire, the branch succeeds, and the not constraint is violated — throwing
      * NotException.
      *
-     * For `not: true` on the schema itself the branch never fails: the validated object is always
-     * present. Checking the absence there was rejected: the check looked for a key named like the
-     * class, `not: true` accepted any object without such a key.
+     * For a value which is always provided the branch never fails (see getProvidedCheck()).
      */
     private function buildNotTrueComposition(
         SchemaProcessor $schemaProcessor,
@@ -177,9 +172,8 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
         // The negated schema is `true`, which accepts every value.
         $branchProperty->markAsVacuousBranch();
 
-        $absenceCheck = $property instanceof BaseProperty
-            ? 'false'
-            : '!array_key_exists(' . RenderHelper::exportScalar($property->getName()) . ', $modelData)';
+        $providedCheck = self::getProvidedCheck($property);
+        $absenceCheck = $providedCheck === null ? 'false' : "!$providedCheck";
 
         $branchProperty->onResolve(
             function () use ($branchProperty, $absenceCheck): void {

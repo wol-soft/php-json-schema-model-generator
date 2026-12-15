@@ -577,13 +577,27 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
     }
 
     /**
+     * The check whether the value validated by a composition of the property is provided, null for a value which is
+     * always provided: only an optional property may be absent, the presence of its key decides (an explicitly provided
+     * null is a value).
+     *
+     * The validated object itself and a value without a name of its own (an additional property, a property matching a
+     * pattern, an item: they are created as required) are always provided. Checking the key for them as well was
+     * rejected: the model data contains no key named like the class or like the label of the value, so the value was
+     * taken for absent and a composition which rejects everything accepted it.
+     */
+    protected static function getProvidedCheck(PropertyInterface $property): ?string
+    {
+        return $property instanceof BaseProperty || $property->isRequired()
+            ? null
+            : 'array_key_exists(' . RenderHelper::exportScalar($property->getName()) . ', $modelData)';
+    }
+
+    /**
      * Create a composition branch for a boolean `false` schema element.
      *
-     * The branch of a property always fails when the property key is present in $modelData, so
-     * absent optional properties are not denied. The branch of a composition of the schema itself
-     * always fails: the validated object is always present. Checking the presence there was
-     * rejected: the check looked for a key named like the class, the false branch matched any
-     * object without such a key. Used for false branches in allOf/anyOf/oneOf compositions.
+     * The branch fails for every value which is provided, so an absent optional property is not
+     * denied (see getProvidedCheck()). Used for false branches in allOf/anyOf/oneOf compositions.
      */
     protected function createAlwaysFalseBranchProperty(
         SchemaProcessor $schemaProcessor,
@@ -609,18 +623,16 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
 
         $branchProperty->markAsAlwaysFalseBranch();
 
-        $presenceCheck = $property instanceof BaseProperty
-            ? 'true'
-            : 'array_key_exists(' . RenderHelper::exportScalar($property->getName()) . ', $modelData)';
+        $providedCheck = self::getProvidedCheck($property) ?? 'true';
 
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
         $branchProperty->onResolve(
-            function () use ($branchProperty, $presenceCheck): void {
+            function () use ($branchProperty, $providedCheck): void {
                 $branchProperty->addValidator(
                     new PropertyValidator(
                         $branchProperty,
-                        $presenceCheck,
+                        $providedCheck,
                         DeniedPropertyException::class,
                     ),
                 );
