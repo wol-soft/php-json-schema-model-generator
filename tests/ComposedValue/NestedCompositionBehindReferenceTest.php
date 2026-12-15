@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 
 /**
  * The composition of a definition without a type which is referenced as a branch of a composition of an object
@@ -58,6 +60,35 @@ class NestedCompositionBehindReferenceTest extends AbstractPHPModelGeneratorTest
             // an allOf definition of untyped branches: the code is missing
             ['bothProperty' => ['name' => 'Hannes']],
         ]);
+    }
+
+    /**
+     * The root references a definition whose allOf contains a not: the branch has no class which validates the not.
+     */
+    public function testNestedCompositionOfADefinitionReferencedByTheRootIsEnforced(): void
+    {
+        $className = $this->generateClassFromFile('RootReferenceToANotInAComposition.json');
+
+        $this->assertSame(['name' => 'Hannes'], (new $className(['name' => 'Hannes']))->meta()->rawInput());
+
+        try {
+            new $className(['blocked' => true]);
+            $this->fail('Violated nested composition accepted');
+        } catch (AllOfException $exception) {
+            $shortClassName = (new ReflectionClass($className))->getShortName();
+
+            $this->assertSame(
+                <<<MSG
+                Invalid value for '$shortClassName' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid value for '$shortClassName' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                MSG,
+                $exception->getMessage(),
+            );
+        }
     }
 
     /**

@@ -177,22 +177,17 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     {
         $validator = clone $this;
 
-        // A branch of a class-root composition (the only case reaching this method - see the
-        // caller) can never carry its own nested composed/conditional validator while also
-        // lacking a nested schema: the class-root property is always forced to "type": "object"
-        // (PropertyFactory::createBaseProperty()), so AbstractCompositionValidatorFactory::
-        // BranchTypeInheritance injects that "object" type into every untyped branch, routing it
-        // through PropertyFactory::createObjectProperty() into its own generated class - where a
-        // branch with a nested schema is never given a composed validator of its own in the first
-        // place (its composition is processed entirely inside that nested class instead). A branch
-        // that instead declares its own explicit non-object type to escape this inheritance is
-        // rejected outright by transferComposedPropertiesToSchema()'s "No nested schema for
-        // composed property" check before generation ever completes. So the strip below always
-        // targets a branch with a nested schema, and unconditionally removing its (never
-        // co-occurring) composed validator is safe.
+        // Only a branch with a nested schema has a class which validates the nested composition. A branch which is a
+        // reference to a definition without a type (a definition consisting of a composition) has none, its nested
+        // composition is validated nowhere else. Stripping the composition of every branch was rejected: each object
+        // which violates the composition of such a definition was accepted.
         /** @var CompositionPropertyDecorator $composedProperty */
         foreach ($validator->composedProperties as $composedProperty) {
             $composedProperty->onResolve(static function () use ($composedProperty): void {
+                if ($composedProperty->getNestedSchema() === null) {
+                    return;
+                }
+
                 $composedProperty->filterValidators(
                     static fn(Validator $validator): bool =>
                         !is_a($validator->getValidator(), AbstractComposedPropertyValidator::class),
