@@ -548,9 +548,8 @@ class RenderHelper
     }
 
     /**
-     * Returns a PHP array literal whose values are each raw $patterns entry wrapped with `/`
-     * delimiters and with any embedded `/` characters escaped so they cannot terminate the
-     * delimiter early. The result is ready for direct `preg_match` use at runtime.
+     * Returns a PHP array literal whose values are each raw $patterns entry as regular expression
+     * for direct `preg_match` use at runtime, see PcrePattern::fromSchemaPattern().
      *
      * @param string[] $rawPatterns Raw patternProperties regexes from a JSON Schema.
      */
@@ -558,7 +557,7 @@ class RenderHelper
     {
         return self::varExportArray(
             array_map(
-                static fn(string $rawPattern): string => '/' . addcslashes($rawPattern, '/') . '/',
+                PcrePattern::fromSchemaPattern(...),
                 $rawPatterns,
             ),
         );
@@ -576,7 +575,7 @@ class RenderHelper
     {
         $keyed = [];
         foreach ($rawPatternMap as $rawPattern => $value) {
-            $keyed['/' . addcslashes((string) $rawPattern, '/') . '/'] = $value;
+            $keyed[PcrePattern::fromSchemaPattern((string) $rawPattern)] = $value;
         }
 
         return self::varExportArray($keyed);

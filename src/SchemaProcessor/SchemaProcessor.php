@@ -37,6 +37,7 @@ use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
 use PHPModelGenerator\Utils\NumericLiteral;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
 
@@ -1189,7 +1190,7 @@ class SchemaProcessor
                 continue;
             }
 
-            if (!preg_match('/' . addcslashes($pattern, '/') . '/', $branchProperty->getName())) {
+            if (!preg_match(PcrePattern::fromSchemaPattern((string) $pattern), $branchProperty->getName())) {
                 continue;
             }
 

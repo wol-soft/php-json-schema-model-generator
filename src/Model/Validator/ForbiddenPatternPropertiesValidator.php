@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\RenderHelper;
 
 /**
@@ -53,7 +54,7 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
 
     public function getCheck(): string
     {
-        $patternLiteral = RenderHelper::exportScalar('/' . addcslashes($this->pattern, '/') . '/');
+        $patternLiteral = RenderHelper::exportScalar(PcrePattern::fromSchemaPattern($this->pattern));
         $pointerLiteral = RenderHelper::exportScalar($this->patternPointer);
 
         return <<<PHP
@@ -81,7 +82,7 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
      */
     public function getObjectUpdateDependency(string $key): ObjectUpdateDependency
     {
-        return preg_match('/' . addcslashes($this->pattern, '/') . '/', $key) === 1
+        return preg_match(PcrePattern::fromSchemaPattern($this->pattern), $key) === 1
             ? ObjectUpdateDependency::AddedKey
             : ObjectUpdateDependency::None;
     }

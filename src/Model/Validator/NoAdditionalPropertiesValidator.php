@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Exception\Object\AdditionalPropertiesException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class NoAdditionalPropertiesValidator extends PropertyTemplateValidator implements
@@ -46,7 +47,7 @@ class NoAdditionalPropertiesValidator extends PropertyTemplateValidator implemen
         }
 
         return RenderHelper::exportScalar(
-            '/' . addcslashes(join('|', array_keys($json['patternProperties'])), '/') . '/',
+            PcrePattern::fromSchemaPattern(join('|', array_keys($json['patternProperties']))),
         );
     }
 

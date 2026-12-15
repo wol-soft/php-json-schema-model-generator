@@ -13,6 +13,7 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class PatternPropertiesValidator extends PropertyTemplateValidator implements ObjectUpdateDependentValidatorInterface
@@ -50,7 +51,7 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'PatternProperties.phptpl',
             [
                 'patternHash' => $this->key,
-                'pattern' => base64_encode('/' . addcslashes($this->pattern, '/') . '/'),
+                'pattern' => base64_encode(PcrePattern::fromSchemaPattern($this->pattern)),
                 'validationProperty' => $this->validationProperty,
                 'schema' => $schema,
                 'generatorConfiguration' => $schemaProcessor->getGeneratorConfiguration(),
@@ -117,7 +118,7 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
      */
     public function getObjectUpdateDependency(string $key): ObjectUpdateDependency
     {
-        return preg_match('/' . addcslashes($this->pattern, '/') . '/', $key) === 1
+        return preg_match(PcrePattern::fromSchemaPattern($this->pattern), $key) === 1
             ? ObjectUpdateDependency::Value
             : ObjectUpdateDependency::None;
     }

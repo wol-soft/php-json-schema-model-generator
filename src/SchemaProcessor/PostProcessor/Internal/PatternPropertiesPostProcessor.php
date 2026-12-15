@@ -14,6 +14,7 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\SchemaProcessor\Hook\ConstructorBeforeValidationHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class PatternPropertiesPostProcessor extends PostProcessor
@@ -49,7 +50,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 ): array {
                     if (
                         in_array($property->getName(), $schemaProperties) &&
-                        preg_match('/' . addcslashes($validator->getPattern(), '/') . '/', $property->getName())
+                        preg_match(PcrePattern::fromSchemaPattern($validator->getPattern()), $property->getName())
                     ) {
                         $carry[] = $property;
                     }
