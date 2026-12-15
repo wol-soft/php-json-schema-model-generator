@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\Objects;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
+use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\EnumException;
@@ -16,15 +17,18 @@ use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
 use PHPModelGenerator\Exception\Object\InvalidPropertyNamesException;
 use PHPModelGenerator\Exception\Object\MinPropertiesException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
+use PHPModelGenerator\Exception\String\ContentException;
 use PHPModelGenerator\Exception\String\MaxLengthException;
 use PHPModelGenerator\Exception\String\MinLengthException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\AlwaysInvalidContentValidator;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPModelGenerator\ValueObject\ImmutableMediaString;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 use TypeError;
@@ -1010,14 +1014,173 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     // -------------------------------------------------------------------------
+    // A referenced definition with a type list (Draft 2019-09+)
+    // -------------------------------------------------------------------------
+
+    /**
+     * A reference to a definition with a type list next to other keywords is a property with a type list: the types
+     * are checked, the keywords of the definition and the ones next to the reference are applied, each of them once. A
+     * type next to the reference leaves the types both sides allow.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testReferenceToADefinitionWithATypeListIsValidatedNextToOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ReferenceToATypeListNextToOtherKeywords.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+            implicitNull: false,
+        );
+
+        $validValues = [
+            'annotated' => ['ab', 1],
+            'constrained' => ['ab', 'abcd', 3],
+            'nullable' => ['ab', null],
+            'nullOnly' => [null],
+            'integerOrNull' => [1, null],
+            'integerOnly' => [3],
+            'array' => ['ab', [1], []],
+            'chained' => ['abcde', 3],
+            'composed' => ['ab', 1],
+            'composedNumber' => [3],
+            'elements' => [['ab', 1], []],
+        ];
+
+        foreach ($validValues as $property => $values) {
+            foreach ($values as $value) {
+                $this->assertSame(
+                    $value,
+                    (new $className([$property => $value]))->{'get' . ucfirst($property)}(),
+                    $property,
+                );
+            }
+        }
+
+        $rejections = [
+            [['annotated' => 2.5], "Invalid type for 'annotated': requires ['string', 'int'], got 'double'"],
+            [['annotated' => [1]], "Invalid type for 'annotated': requires ['string', 'int'], got 'array'"],
+            [['annotated' => null], "Invalid type for 'annotated': requires ['string', 'int'], got 'NULL'"],
+            // the keyword of the definition
+            [['annotated' => 'a'], "Value for 'annotated' must not be shorter than 2"],
+            // the keywords next to the reference
+            [['constrained' => 'abcde'], "Value for 'constrained' must not be longer than 4"],
+            [['constrained' => 2], "Value for 'constrained' must not be smaller than 3"],
+            [['nullable' => 'abcde'], "Value for 'nullable' must not be longer than 4"],
+            [['nullable' => 1], "Invalid type for 'nullable': requires ['string', 'null'], got 'integer'"],
+            [['nullOnly' => 'ab'], "Invalid type for 'nullOnly': requires 'null', got 'string'"],
+            [['integerOrNull' => 2.5], "Invalid type for 'integerOrNull': requires ['null', 'int'], got 'double'"],
+            [['integerOnly' => 2], "Value for 'integerOnly' must not be smaller than 3"],
+            [['integerOnly' => 'ab'], "Invalid type for 'integerOnly': requires 'int', got 'string'"],
+            [['integerOnly' => true], "Invalid type for 'integerOnly': requires 'int', got 'boolean'"],
+            [['array' => [1, 2]], "Array 'array' must not contain more than 1 items"],
+            [['chained' => 'abcdef'], "Value for 'chained' must not be longer than 5"],
+            [['chained' => 'a'], "Value for 'chained' must not be shorter than 2"],
+            [['chained' => 2], "Value for 'chained' must not be smaller than 3"],
+            [['chained' => true], "Invalid type for 'chained': requires ['string', 'int'], got 'boolean'"],
+            // a composition next to the reference neither widens nor drops the types
+            [['composed' => true], "Invalid type for 'composed': requires ['string', 'int'], got 'boolean'"],
+            [['composedNumber' => 3.5], "Invalid type for 'composedNumber': requires ['null', 'int'], got 'double'"],
+            [
+                ['array' => ['a']],
+                <<<'MSG'
+                Invalid items in array 'array':
+                  - invalid item #0
+                    * Invalid type for 'array': requires 'int', got 'string'
+                MSG,
+            ],
+            [
+                ['elements' => ['ab', 'a', true, 'abcde']],
+                <<<'MSG'
+                Invalid items in array 'elements':
+                  - invalid item #1
+                    * Value for 'elements' must not be shorter than 2
+                  - invalid item #2
+                    * Invalid type for 'elements': requires ['string', 'int'], got 'boolean'
+                  - invalid item #3
+                    * Value for 'elements' must not be longer than 4
+                MSG,
+            ],
+        ];
+
+        foreach ($rejections as [$input, $message]) {
+            $this->assertInstantiationFailsWithMessage($className, $input, ErrorRegistryException::class, $message);
+        }
+
+        // the default of the definition
+        $this->assertNull((new $className([]))->getIntegerOrNull());
+        $this->assertSame(5, (new $className([]))->getComposedNumber());
+
+        $this->assertSame(
+            ['string', 'int', 'null'],
+            $this->getReturnTypeNames($className, 'getAnnotated'),
+        );
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getIntegerOrNull'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getComposedNumber'));
+    }
+
+    /**
+     * No value satisfies a type list next to a reference and the type list of the definition if they share no type.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContradictingTypeListNextToAReferenceToATypeListThrowsAnException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'value' in file \\S+: \\\$ref resolves to type \\['string', 'integer'\\] but sibling 'type' "
+                . "declares \\['boolean', 'null'\\]; the types are incompatible/",
+        );
+
+        $this->generateClassFromFile('ReferenceToATypeListNextToAContradictingTypeList.json');
+    }
+
+    /**
+     * The transforming filter and the media type of a definition with a type list convert the value next to other
+     * keywords like behind a plain reference, and the content validator of the media type is applied.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testFilterOfADefinitionWithATypeListIsAppliedNextToOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ReferenceToATypeListWithAFilterNextToOtherKeywords.json',
+            (new GeneratorConfiguration())
+                ->setCollectErrors(false)
+                ->addContentValidator('text/plain', null, new AlwaysInvalidContentValidator()),
+        );
+
+        $object = new $className(['date' => '2020-12-10', 'json' => '{}', 'text' => null]);
+        $this->assertSame('2020-12-10', $object->getDate()->format('Y-m-d'));
+        $this->assertInstanceOf(ImmutableMediaString::class, $object->getJson());
+        $this->assertSame('{}', $object->getJson()->getValue());
+        $this->assertNull($object->getText());
+        $this->assertNull((new $className(['date' => null]))->getDate());
+
+        $rejections = [
+            [
+                ['date' => 1],
+                InvalidTypeException::class,
+                "Invalid type for 'date': requires ['DateTime', 'string | null'], got 'integer'",
+            ],
+            [['json' => '[1, 2]'], MaxLengthException::class, "Value for 'json' must not be longer than 5"],
+            [
+                ['text' => 'abc'],
+                ContentException::class,
+                "Value for 'text' does not match the expected content (mediaType 'text/plain')",
+            ],
+        ];
+
+        foreach ($rejections as [$input, $exceptionClass, $message]) {
+            $this->assertInstantiationFailsWithMessage($className, $input, $exceptionClass, $message);
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // A referenced definition with a type list containing object (Draft 2019-09+)
     // -------------------------------------------------------------------------
 
     /**
-     * Known gap: a reference next to other keywords to a definition typed `["object", "string"]` applies the keywords
-     * of the definition to a string, but neither checks the type, nor validates and instantiates an object value, nor
-     * applies the keyword next to the reference. The same reference without other keywords works. The test turns
-     * green by itself once the merge handles the type list.
+     * A reference to a definition with a type list containing object is validated next to other keywords like without
+     * them: an object value is validated and instantiated by the class of the definition, the keywords next to the
+     * reference apply to the other types. A type next to the reference which leaves only the object type makes the
+     * property an object property.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     public function testReferenceToADefinitionWithATypeListContainingObjectIsValidatedNextToOtherKeywords(): void
@@ -1025,56 +1188,135 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
         $className = $this->generateClassFromFile(
             'ReferenceToATypeListWithObjectNextToOtherKeywords.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
         );
 
-        $this->assertSame('abc', (new $className(['withSibling' => 'abc']))->getWithSibling());
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['withSibling' => 'a'],
-            MinLengthException::class,
-            "Value for 'withSibling' must not be shorter than 2",
-        );
+        // The properties which accept a string as well
+        foreach (['plain', 'withSibling', 'chained'] as $property) {
+            $getter = 'get' . ucfirst($property);
 
-        $rejections = [
-            [
-                ['withSibling' => 5],
+            $this->assertSame('abc', (new $className([$property => 'abc']))->$getter(), $property);
+            $this->assertSame('x', (new $className([$property => ['a' => 'x']]))->$getter()->getA(), $property);
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => 'a'],
+                MinLengthException::class,
+                "Value for '$property' must not be shorter than 2",
+            );
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => 5],
                 InvalidTypeException::class,
-                "Invalid type for 'withSibling': requires ['object', 'string'], got 'integer'",
-            ],
-            [
-                ['withSibling' => 'abcdef'],
-                MaxLengthException::class,
-                "Value for 'withSibling' must not be longer than 4",
-            ],
-            [
-                ['withSibling' => ['a' => 1]],
-                NestedObjectException::class,
-                <<<'MSG'
-                Invalid nested object for property 'withSibling':
-                  - Invalid type for 'a': requires 'string', got 'integer'
-                MSG,
-            ],
-        ];
-
-        // Only the known failure (every invalid value accepted) ends the test incomplete; a partial fix is a new state
-        // the assertions below report.
-        $acceptedInputs = array_filter(
-            $rejections,
-            fn(array $rejection): bool => $this->catchException(static fn() => new $className($rejection[0])) === null,
-        );
-
-        if (count($acceptedInputs) === count($rejections)) {
-            $this->markTestIncomplete(
-                'Known gap: a reference next to other keywords to a definition with a type list containing object '
-                    . 'skips the validation of the type, of an object value and of the keywords next to the reference.',
+                "Invalid type for '$property': requires ['object', 'string'], got 'integer'",
+            );
+            $this->assertSame(
+                $this->getReturnTypeAnnotation($className, 'getPlain'),
+                $this->getReturnTypeAnnotation($className, $getter),
+                $property,
             );
         }
 
-        foreach ($rejections as [$input, $exceptionClass, $message]) {
-            $this->assertInstantiationFailsWithMessage($className, $input, $exceptionClass, $message);
+        foreach (['withSibling', 'chained'] as $property) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => 'abcdef'],
+                MaxLengthException::class,
+                "Value for '$property' must not be longer than 4",
+            );
         }
 
-        $this->assertSame('x', (new $className(['withSibling' => ['a' => 'x']]))->getWithSibling()->getA());
+        // The properties which accept an object only
+        foreach (['objectOnly', 'objectOfTypeLists', 'extended'] as $property) {
+            $getter = 'get' . ucfirst($property);
+
+            $this->assertSame('x', (new $className([$property => ['a' => 'x']]))->$getter()->getA(), $property);
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => 'abc'],
+                InvalidTypeException::class,
+                "Invalid type for '$property': requires 'object', got 'string'",
+            );
+        }
+
+        foreach (['plain', 'withSibling', 'chained', 'objectOnly', 'objectOfTypeLists', 'extended'] as $property) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a' => 1]],
+                NestedObjectException::class,
+                <<<MSG
+                Invalid nested object for property '$property':
+                  - Invalid type for 'a': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        // The object keywords next to the reference extend the class of the definition
+        $extended = (new $className(['extended' => ['a' => 'x', 'b' => 1]]))->getExtended();
+        $this->assertSame(1, $extended->getB());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['extended' => ['b' => 'x']],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'extended':
+              - Invalid type for 'b': requires 'int', got 'string'
+            MSG,
+        );
+    }
+
+    /**
+     * See testReferenceToADefinitionWithATypeListContainingObjectIsValidatedNextToOtherKeywords(): the composition of
+     * the definition validates and instantiates an object value.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testReferenceToADefinitionWithATypeListAndACompositionIsValidatedNextToOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ReferenceToATypeListWithACompositionNextToOtherKeywords.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        foreach (['plain', 'withSibling', 'chained'] as $property) {
+            $getter = 'get' . ucfirst($property);
+
+            $this->assertSame('abc', (new $className([$property => 'abc']))->$getter(), $property);
+            $this->assertSame('x', (new $className([$property => ['a' => 'x']]))->$getter()->getA(), $property);
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => 5],
+                InvalidTypeException::class,
+                "Invalid type for '$property': requires ['object', 'string'], got 'integer'",
+            );
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a' => 1]],
+                AllOfException::class,
+                <<<MSG
+                Invalid value for '$property' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid type for 'a': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        foreach (['withSibling', 'chained'] as $property) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => 'abcdef'],
+                MaxLengthException::class,
+                "Value for '$property' must not be longer than 4",
+            );
+        }
+
+        $this->assertSame('x', (new $className(['objectOnly' => ['a' => 'x']]))->getObjectOnly()->getA());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['objectOnly' => 'abc'],
+            InvalidTypeException::class,
+            "Invalid type for 'objectOnly': requires 'object', got 'string'",
+        );
     }
 
     /**

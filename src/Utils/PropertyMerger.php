@@ -179,14 +179,15 @@ class PropertyMerger
      * check is a no-op for those paths — the composition validator handles branch defaults
      * separately). This method has effect only for direct allOf merges that bypass the
      * composition machinery: $ref + sibling at base level and object×object property-level
-     * merges in PropertyFactory.
+     * merges in PropertyFactory. PropertyFactory calls it on its own for a $ref + sibling which
+     * leaves several types, as nothing but the default is left to merge.
      *
      * When both sides declare non-identical non-null defaults the schema is contradictory.
      * When only the incoming side carries a default it is propagated to the existing slot.
      *
      * @throws SchemaException when both sides declare non-identical non-null defaults
      */
-    private function reconcileAllOfDefaults(
+    public function reconcileAllOfDefaults(
         PropertyInterface $existing,
         PropertyInterface $incoming,
     ): void {

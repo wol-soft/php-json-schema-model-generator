@@ -413,13 +413,20 @@ apply on top: ``{"$ref": "#/$defs/notEmpty", "type": "string", "maxLength": 10}`
 accepts strings of 1 to 10 characters only. A ``default`` of the definition is applied like a ``default`` of the
 siblings.
 
+A reference to a definition with a list of types (``"type": ["string", "integer"]``) leaves the types both sides allow:
+without a sibling ``type`` the list of the definition, next to ``"type": ["integer", "boolean"]`` only ``integer``. Every
+keyword of both sides applies to the values of its type: a sibling ``maxLength`` restricts the strings, a sibling
+``minimum`` the numbers. If the list contains ``object``, an object value is an instance of the class of the definition. A
+**SchemaException** is thrown if no type is left.
+
 .. note::
 
     Sibling ``properties`` and ``required`` next to a reference to a definition without a ``type`` describe the object
     values of the property: with a sibling ``"type": "object"`` the property holds the model of the generated class;
     without a sibling ``type`` an object is validated by the generated class, every other value passes, and a warning is
     logged during the generation, as for the same keywords without the reference. Next to a reference to a definition
-    of another type (e.g. ``"type": "string"``) they are rejected with a **SchemaException**.
+    of another type (e.g. ``"type": "string"``) they are rejected with a **SchemaException**. Next to a reference to a
+    definition with a list of types which contains ``object`` they require a sibling ``"type": "object"``.
 
 Property and item evaluation propagation
 ----------------------------------------

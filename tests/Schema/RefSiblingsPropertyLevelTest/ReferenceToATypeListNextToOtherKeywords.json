@@ -1,0 +1,123 @@
+{
+  "type": "object",
+  "$defs": {
+    "textOrInteger": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "minLength": 2
+    },
+    "optionalText": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 2
+    },
+    "numberOrNull": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "default": null
+    },
+    "integerOrTextOrNull": {
+      "type": [
+        "integer",
+        "string",
+        "null"
+      ],
+      "default": 5
+    },
+    "textOrIntegers": {
+      "type": [
+        "string",
+        "array"
+      ],
+      "items": {
+        "type": "integer"
+      }
+    },
+    "chain": {
+      "$ref": "#/$defs/textOrInteger",
+      "maxLength": 5
+    }
+  },
+  "properties": {
+    "annotated": {
+      "$ref": "#/$defs/textOrInteger",
+      "description": "A text or an integer"
+    },
+    "constrained": {
+      "$ref": "#/$defs/textOrInteger",
+      "maxLength": 4,
+      "minimum": 3
+    },
+    "nullable": {
+      "$ref": "#/$defs/optionalText",
+      "maxLength": 4
+    },
+    "nullOnly": {
+      "type": "null",
+      "$ref": "#/$defs/optionalText"
+    },
+    "integerOrNull": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "$ref": "#/$defs/numberOrNull"
+    },
+    "integerOnly": {
+      "type": [
+        "integer",
+        "boolean"
+      ],
+      "$ref": "#/$defs/textOrInteger",
+      "minimum": 3
+    },
+    "array": {
+      "$ref": "#/$defs/textOrIntegers",
+      "maxItems": 1
+    },
+    "chained": {
+      "$ref": "#/$defs/chain",
+      "minimum": 3
+    },
+    "composed": {
+      "$ref": "#/$defs/textOrInteger",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "pattern": "^a"
+        }
+      ]
+    },
+    "composedNumber": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "$ref": "#/$defs/integerOrTextOrNull",
+      "oneOf": [
+        {
+          "maximum": 2
+        },
+        true
+      ]
+    },
+    "elements": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/textOrInteger",
+        "maxLength": 4
+      }
+    }
+  }
+}
