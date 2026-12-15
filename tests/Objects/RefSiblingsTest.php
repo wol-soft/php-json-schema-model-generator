@@ -11,6 +11,7 @@ use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Number\MaximumException;
 use PHPModelGenerator\Exception\Number\MinimumException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
@@ -1019,6 +1020,74 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
         );
 
         $this->generateClassFromFileTemplate('StringNextToAReference.json', [$definition], escape: false);
+    }
+
+    /**
+     * A reference to a definition with a type list next to one of its types builds a property of this type: a
+     * composition next to the reference, whose branches accept other types as well, doesn't replace the type.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testSingleTypeOfAReferencedTypeListIsKeptNextToAComposition(): void
+    {
+        $className = $this->generateClassFromFile(
+            'SingleTypeOfAReferencedTypeList.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        $object = new $className(['nothing' => null, 'nothingByReference' => null, 'text' => 'abc']);
+        $this->assertNull($object->getNothing());
+        $this->assertNull($object->getNothingByReference());
+        $this->assertSame('abc', $object->getText());
+        // the default of the definition is converted to the type which is left
+        $this->assertSame(5, $object->getInteger());
+        $this->assertSame(6, (new $className(['integer' => 6.0]))->getInteger());
+
+        foreach (
+            [
+                ['nothing', 'abc', InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'nothing': requires 'null', got 'string'
+                    MSG],
+                ['nothingByReference', 'abc', InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'nothingByReference': requires 'null', got 'string'
+                    MSG],
+                ['text', null, InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'text': requires 'string', got 'NULL'
+                    MSG],
+                ['text', 'a', MinLengthException::class, <<<'MSG'
+                    Value for 'text' must not be shorter than 2
+                    MSG],
+                ['text', 'abcd', AnyOfException::class, <<<'MSG'
+                    Invalid value for 'text' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Invalid type for 'text': requires 'null', got 'string'
+                      - Composition element #2: Failed
+                        * Value for 'text' must not be longer than 3
+                    MSG],
+                ['integer', 2.5, InvalidTypeException::class, <<<'MSG'
+                    Invalid type for 'integer': requires 'int', got 'double'
+                    MSG],
+                ['integer', 11, MaximumException::class, <<<'MSG'
+                    Value for 'integer' must not be larger than 10
+                    MSG],
+                ['integer', 1, AnyOfException::class, <<<'MSG'
+                    Invalid value for 'integer' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Invalid type for 'integer': requires 'string', got 'integer'
+                      - Composition element #2: Failed
+                        * Value for 'integer' must not be smaller than 2
+                    MSG],
+            ] as [$propertyName, $value, $exceptionClass, $message]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => $value],
+                $exceptionClass,
+                $message,
+            );
+        }
     }
 
     /**

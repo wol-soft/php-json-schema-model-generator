@@ -754,8 +754,8 @@ class PropertyFactory
      *    already cover (e.g. enum, const, or filter validators on the referenced definition).
      *
      * A definition without a type has nothing to intersect with: see
-     * applySiblingKeywordsNextToAnUntypedReference(). Several types left by a type list on one of the
-     * sides make the property a multi type property: see applySiblingKeywordsNextToAReferenceToATypeList().
+     * applySiblingKeywordsNextToAnUntypedReference(). A type list on one of the sides leaves the types both
+     * sides allow: see applySiblingKeywordsNextToAReferenceToATypeList().
      *
      * The type-specific sibling modifiers see the `$ref` next to the siblings (see
      * withReference()), the `$ref` itself is never produced again here.
@@ -789,7 +789,7 @@ class PropertyFactory
             return;
         }
 
-        if ($typesOfTypeList !== null && count($typesOfTypeList) > 1) {
+        if ($typesOfTypeList !== null) {
             $this->applySiblingKeywordsNextToAReferenceToATypeList(
                 $targetProperty,
                 $refProperty,
@@ -802,12 +802,6 @@ class PropertyFactory
             );
 
             return;
-        }
-
-        if ($typesOfTypeList !== null) {
-            $siblingSchema = $siblingSchema->withJson(
-                array_merge($siblingSchema->getJson(), ['type' => $typesOfTypeList[0]]),
-            );
         }
 
         $siblingJson = $siblingSchema->getJson();
@@ -836,13 +830,11 @@ class PropertyFactory
         // resolved rather than ever being compared against it.
         $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
 
-        if ($typesOfTypeList === null) {
-            $this->assertSiblingTypeCompatibleWithRef(
-                $refProperty->getType(true)->getNames(),
-                $siblingSchema,
-                $propertyName,
-            );
-        }
+        $this->assertSiblingTypeCompatibleWithRef(
+            $refProperty->getType(true)->getNames(),
+            $siblingSchema,
+            $propertyName,
+        );
 
         (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge(
             $targetProperty,
@@ -925,14 +917,16 @@ class PropertyFactory
     }
 
     /**
-     * Apply the keywords next to a `$ref` if several types are left by the definition and the siblings: the property is
-     * a multi type property like a property which declares the types itself, the definition adds its default and its
-     * validators, which gate themselves on the type of the value. An object value is validated and instantiated by the
-     * class of the definition.
+     * Apply the keywords next to a `$ref` if the definition or the siblings declare a type list: the property is built
+     * like a property which declares the types which are left itself (a multi type property for several types), the
+     * definition adds its default and its validators, which gate themselves on the type of the value. An object value
+     * is validated and instantiated by the class of the definition.
      *
      * Narrowing the types by PropertyMerger and applying the keywords to the result, like for a single type, was
      * rejected: the type check and the type-specific keywords are built per type, the property accepted values of every
-     * type and ignored the keywords next to the reference.
+     * type and ignored the keywords next to the reference. A single type which is left was narrowed after a composition
+     * next to the reference changed it to the type of its branches: `{"type": "null", "anyOf": [{"type": "string"},
+     * ...]}` next to a nullable string accepted strings and rejected null.
      *
      * The property declares the types which are left, so a composition next to the reference narrows them like the ones
      * of any other type list. Intersecting the type of the property with the definition afterwards was rejected: the
@@ -953,19 +947,29 @@ class PropertyFactory
         Schema $schema,
         string $propertyName,
     ): void {
-        $targetProperty->setJsonSchema(
-            $siblingSchema->withJson(array_merge($siblingSchema->getJson(), ['type' => $types])),
-        );
+        $siblingSchema = $siblingSchema->withJson(array_merge($siblingSchema->getJson(), ['type' => $types]));
+        $targetProperty->setJsonSchema($siblingSchema);
 
-        $this->populateMultiTypeProperty(
-            $schemaProcessor,
-            $schema,
-            $targetProperty,
-            $propertyName,
-            $this->withReference($siblingSchema, $reference, ['type' => $types]),
-            $types,
-            $this->getObjectVariant($refProperty),
-        );
+        if (count($types) === 1) {
+            $this->applySiblingKeywordsNextToAnUntypedReference(
+                $targetProperty,
+                $siblingSchema,
+                $reference,
+                $schemaProcessor,
+                $schema,
+                $propertyName,
+            );
+        } else {
+            $this->populateMultiTypeProperty(
+                $schemaProcessor,
+                $schema,
+                $targetProperty,
+                $propertyName,
+                $this->withReference($siblingSchema, $reference),
+                $types,
+                $this->getObjectVariant($refProperty),
+            );
+        }
 
         (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))
             ->reconcileAllOfDefaults($targetProperty, $refProperty);
