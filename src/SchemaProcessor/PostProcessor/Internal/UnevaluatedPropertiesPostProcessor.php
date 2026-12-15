@@ -17,6 +17,7 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\AbstractUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\AbstractUnevaluatedPropertiesValidator;
 use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
@@ -227,11 +228,10 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
     /**
      * A branch's own JSON, or - when it has no nested `Schema` of its own (true for every
      * array-typed branch, and for a self/mutually-referencing `$ref` branch) - the JSON of
-     * whatever composition is nested directly inside it instead, recursing the same way
-     * `propertyHasBranchUnevaluatedItems()` does. `$seen` is shared by the branches of the
-     * composition: a definition referenced by two branches has its nested JSON collected by the
-     * first one only. Keyed on file+pointer, not object identity - `getOrderedValidators()`
-     * returns fresh clones on every call.
+     * whatever composition is nested directly inside it instead, on every level. `$seen` is
+     * shared by the branches of the composition: a definition referenced by two branches has its
+     * nested JSON collected by the first one only. Keyed on file+pointer, not object identity -
+     * `getOrderedValidators()` returns fresh clones on every call.
      *
      * @param array<string, bool> $seen
      */
@@ -458,22 +458,19 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             return [false, false];
         }
 
-        $propertyJson = $arrayProperty->getJsonSchema()->getJson();
-        $hasDirectUnevaluatedItems = array_key_exists('unevaluatedItems', $propertyJson);
         // A composition branch may carry unevaluatedItems even when the array property itself
         // does not (e.g. allOf: [{unevaluatedItems: {schema}}]). The branch's validator still
         // needs the _evaluatedItemIndices field declared on the class.
-        $hasBranchUnevaluatedItems = $this->propertyHasBranchUnevaluatedItems($arrayProperty);
-
-        if (!$hasDirectUnevaluatedItems && !$hasBranchUnevaluatedItems) {
+        if (!EvaluatedItemsScope::isTracked($arrayProperty)) {
             return [false, false];
         }
 
         // Composition activation and sibling crediting of the property itself are only relevant when the property
         // carries an unevaluatedItems check that reads those annotations. A branch-only unevaluatedItems validates
         // within its own branch and needs no outer crediting, but it still evaluates the items of the contains and
-        // of the compositions of its own branch.
-        if (!$hasDirectUnevaluatedItems) {
+        // of the compositions of its own branch. The check may be the one of a referenced definition, which is not
+        // part of the JSON of the property.
+        if (!$this->holdsUnevaluatedItemsValidator($arrayProperty)) {
             return [true, $this->activateBranchEvaluation($arrayProperty)];
         }
 
@@ -558,59 +555,11 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
         return $compositionActivated;
     }
 
-    /**
-     * True when any composition validator directly on the property carries a branch declaring
-     * `unevaluatedItems` — either directly in the branch's own JSON, or nested one or more
-     * levels deeper inside a composition the branch itself carries. Such a branch's validator
-     * writes and reads `_evaluatedItemIndices`, so the field must be declared even though the
-     * array property itself has no unevaluatedItems.
-     *
-     * An array-typed branch never gets its own nested `Schema` (unlike an object-typed branch,
-     * which always routes through `processSchema()`), so a further composition keyword nested
-     * inside the branch's own JSON — e.g. the branch is itself `{oneOf: [{unevaluatedItems:
-     * ...}]}` — has no `Schema` object for `getNestedSchema()` to recurse into. Recursing
-     * through the branch's wrapped property's own validators instead mirrors how
-     * `activateValidatorsInBranch()` already walks this exact structure for the activation step
-     * itself.
-     *
-     * `$seen` holds the answer for each property already walked: a definition referenced by two
-     * branches (`anyOf: [{$ref: "#/$defs/x"}, {$ref: "#/$defs/x"}]`) is walked once. Keyed on
-     * file+pointer rather than object identity because `getOrderedValidators()` returns fresh
-     * clones on every call (see `activateValidatorsInBranch()`'s own comment on this), so the
-     * wrapped `PropertyInterface` instance is not guaranteed stable across recursive calls even
-     * for the same schema location.
-     */
-    private function propertyHasBranchUnevaluatedItems(PropertyInterface $property, array &$seen = []): bool
+    private function holdsUnevaluatedItemsValidator(PropertyInterface $property): bool
     {
-        $propertyKey = $property->getJsonSchema()->getFile() . '#' . $property->getJsonSchema()->getPointer();
-
-        if (array_key_exists($propertyKey, $seen)) {
-            return $seen[$propertyKey];
-        }
-
-        $seen[$propertyKey] = false;
-
-        foreach ($property->getOrderedValidators() as $validator) {
-            if (!$validator instanceof AbstractComposedPropertyValidator) {
-                continue;
-            }
-
-            foreach ($validator->getComposedProperties() as $composedProperty) {
-                // The validator is looked up as well: the branch may be a reference to a definition which declares
-                // the keyword, which is not part of the JSON of the branch.
-                if (
-                    array_key_exists('unevaluatedItems', $composedProperty->getBranchSchema()->getJson())
-                    || $composedProperty->getEvaluatedItemsKey() !== null
-                ) {
-                    return $seen[$propertyKey] = true;
-                }
-
-                if (
-                    $composedProperty->getNestedSchema() === null
-                    && $this->propertyHasBranchUnevaluatedItems($composedProperty->getWrappedProperty(), $seen)
-                ) {
-                    return $seen[$propertyKey] = true;
-                }
+        foreach ($property->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof AbstractUnevaluatedItemsValidator) {
+                return true;
             }
         }
 
@@ -1019,16 +968,15 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             return true;
         }
 
-        // Check each array property: its own JSON and any composition sitting directly on it. Array
-        // properties never carry a nested schema — their unevaluatedItems lives in the property's
-        // own JSON or in a composition branch on the property (e.g.
-        // {tags: {type: array, allOf: [{unevaluatedItems: {schema}}]}}), so both must be checked.
-        // The same holds for the arrays nested in those properties (the items of an array which is
-        // an item of another array, ...): this class validates them.
+        // Check each array property: its own validators and the ones of the compositions sitting directly on it.
+        // Array properties never carry a nested schema — this class validates their unevaluatedItems and the one of
+        // a composition branch on the property (e.g. {tags: {type: array, allOf: [{unevaluatedItems: {schema}}]}}).
+        // The same holds for the arrays nested in those properties (the items of an array which is an item of
+        // another array, ...). The validators decide, as they are what the class renders. Looking for the keyword
+        // in the JSON of the property and of its branches was rejected: the JSON of a reference to a definition
+        // doesn't hold the keywords of the definition, the class rendered a validator it couldn't execute.
         foreach ($this->arrayPropertiesOf($schema) as $arrayProperty) {
-            $propertyJson = $arrayProperty->getJsonSchema()->getJson();
-
-            if (array_key_exists('unevaluatedItems', $propertyJson)) {
+            if (EvaluatedItemsScope::isTracked($arrayProperty)) {
                 return true;
             }
 

@@ -13,6 +13,7 @@ use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\UnevaluatedPropertiesValidator;
 
@@ -38,26 +39,11 @@ final class EvaluatedItemsScope
      */
     public static function isTracked(PropertyInterface $property): bool
     {
-        foreach ($property->getValidators() as $propertyValidator) {
-            $validator = $propertyValidator->getValidator();
-
-            if ($validator instanceof AbstractUnevaluatedItemsValidator) {
-                return true;
-            }
-
-            if (!$validator instanceof AbstractComposedPropertyValidator) {
-                continue;
-            }
-
-            // No guard against a cycle, see directElementPropertiesOf()
-            foreach ($validator->getComposedProperties() as $branch) {
-                if (self::isTracked($branch)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return self::holdsValidator(
+            $property,
+            static fn(PropertyValidatorInterface $validator): bool =>
+                $validator instanceof AbstractUnevaluatedItemsValidator,
+        );
     }
 
     /**
@@ -68,26 +54,11 @@ final class EvaluatedItemsScope
      */
     public static function hasAnnotatingComposition(PropertyInterface $property): bool
     {
-        foreach ($property->getValidators() as $propertyValidator) {
-            $validator = $propertyValidator->getValidator();
-
-            if (!$validator instanceof AbstractComposedPropertyValidator) {
-                continue;
-            }
-
-            if ($validator->getSlotKey() !== null) {
-                return true;
-            }
-
-            // No guard against a cycle, see directElementPropertiesOf()
-            foreach ($validator->getComposedProperties() as $branch) {
-                if (self::hasAnnotatingComposition($branch)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
+        return self::holdsValidator(
+            $property,
+            static fn(PropertyValidatorInterface $validator): bool =>
+                $validator instanceof AbstractComposedPropertyValidator && $validator->getSlotKey() !== null,
+        );
     }
 
     /**
@@ -132,6 +103,50 @@ final class EvaluatedItemsScope
             $valueProperties,
             static fn(PropertyInterface $valueProperty): bool => $valueProperty->getNestedSchema() === null,
         ));
+    }
+
+    /**
+     * Whether the property or a branch of one of its compositions, on any level, holds a matching validator.
+     *
+     * A definition which is referenced by several branches is visited once. It needs no guard against a cycle, see
+     * directElementPropertiesOf(), but following every path to a definition would double the work with every level
+     * on which two branches reference the same definition.
+     *
+     * @param callable(PropertyValidatorInterface): bool $matches
+     * @param array<int, true> $visitedProperties Identities of the properties which hold no matching validator
+     */
+    private static function holdsValidator(
+        PropertyInterface $property,
+        callable $matches,
+        array &$visitedProperties = [],
+    ): bool {
+        $identity = ArrayItemFilterScope::identityOf($property);
+
+        if (isset($visitedProperties[$identity])) {
+            return false;
+        }
+
+        $visitedProperties[$identity] = true;
+
+        foreach ($property->getValidators() as $propertyValidator) {
+            $validator = $propertyValidator->getValidator();
+
+            if ($matches($validator)) {
+                return true;
+            }
+
+            if (!$validator instanceof AbstractComposedPropertyValidator) {
+                continue;
+            }
+
+            foreach ($validator->getComposedProperties() as $branch) {
+                if (self::holdsValidator($branch, $matches, $visitedProperties)) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**

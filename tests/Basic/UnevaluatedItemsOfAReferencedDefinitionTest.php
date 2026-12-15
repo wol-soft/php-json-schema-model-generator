@@ -1,0 +1,164 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PHPModelGenerator\Tests\Basic;
+
+use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+
+/**
+ * An array definition with unevaluatedItems which is the only array of the model using the keyword: the class has to
+ * provide the evaluation of the keyword however the definition is referenced.
+ */
+#[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGeneratorTestCase
+{
+    /**
+     * The keyword is not part of the JSON of the property or of the branch holding the reference. A class which
+     * doesn't provide the evaluation ends in an error for every array; a value which is no array already creates
+     * the field of the evaluation dynamically, which is deprecated.
+     *
+     * @param class-string $exceptionClass
+     */
+    #[DataProvider('referencesDataProvider')]
+    public function testUnevaluatedItemsOfAReferencedDefinitionAreEvaluated(
+        GeneratorConfiguration $configuration,
+        string $propertySchema,
+        array $validValues,
+        mixed $invalidValue,
+        string $exceptionClass,
+        string $message,
+    ): void {
+        $className = $this->generateClassFromFileTemplate(
+            'PropertyReferencingAnArrayDefinition.json',
+            [$propertySchema],
+            $configuration,
+            false,
+        );
+
+        foreach ($validValues as $value) {
+            $this->assertSame($value, (new $className(['tags' => $value]))->getTags());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tags' => $invalidValue],
+            $this->getExpectedExceptionClass($configuration, $exceptionClass),
+            $message,
+        );
+    }
+
+    public static function referencesDataProvider(): array
+    {
+        $tuple = '{"$ref": "#/definitions/tuple"}';
+        $secondItemNotEvaluated = [
+            ['a', 'b'],
+            UnevaluatedItemsException::class,
+            "Provided JSON for 'tags' contains not allowed unevaluated items [#1]",
+        ];
+
+        return self::combineDataProvider(
+            self::validationMethodDataProvider(),
+            [
+                'plain reference' => [$tuple, [[], ['a']], ...$secondItemNotEvaluated],
+                'reference next to a type' => [
+                    '{"$ref": "#/definitions/tuple", "type": "array"}',
+                    [[], ['a']],
+                    ...$secondItemNotEvaluated,
+                ],
+                'reference next to an array keyword' => [
+                    '{"$ref": "#/definitions/tuple", "maxItems": 5}',
+                    [[], ['a']],
+                    ...$secondItemNotEvaluated,
+                ],
+                // The definition doesn't see the items evaluated by the keywords next to the reference
+                'reference to a definition without a type next to a tuple' => [
+                    '{"$ref": "#/definitions/withoutType", "prefixItems": [{"type": "string"}]}',
+                    [[]],
+                    ['a'],
+                    UnevaluatedItemsException::class,
+                    "Provided JSON for 'tags' contains not allowed unevaluated items [#0]",
+                ],
+                // The composition of the definition evaluates the first item, the copies of the keywords which are
+                // merged into the property have to find the evaluated items
+                'reference to a definition with a composition next to an array keyword' => [
+                    '{"$ref": "#/definitions/composition", "maxItems": 5}',
+                    [[], ['a']],
+                    ...$secondItemNotEvaluated,
+                ],
+                'branch of a composition of an array referencing a definition with a composition' => [
+                    '{"type": "array", "anyOf": [{"$ref": "#/definitions/composition"}]}',
+                    [[], ['a']],
+                    ['a', 'b'],
+                    AnyOfException::class,
+                    <<<'MSG'
+                    Invalid value for 'tags' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Provided JSON for 'tags' contains not allowed unevaluated items [#1]
+                    MSG,
+                ],
+                'items of an array referencing a definition with a composition next to an array keyword' => [
+                    '{"type": "array", "items": {"$ref": "#/definitions/composition", "maxItems": 5}}',
+                    [[], [[], ['a']]],
+                    [['a'], ['a', 'b']],
+                    InvalidItemException::class,
+                    <<<'MSG'
+                    Invalid items in array 'tags':
+                      - invalid item #1
+                        * Provided JSON for 'tags' contains not allowed unevaluated items [#1]
+                    MSG,
+                ],
+                'branch of a composition of an array' => [
+                    '{"type": "array", "anyOf": [' . $tuple . ']}',
+                    [[], ['a']],
+                    ['a', 'b'],
+                    AnyOfException::class,
+                    <<<'MSG'
+                    Invalid value for 'tags' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Provided JSON for 'tags' contains not allowed unevaluated items [#1]
+                    MSG,
+                ],
+                'branch next to a branch of another type' => [
+                    '{"anyOf": [{"type": "string"}, ' . $tuple . ']}',
+                    ['a', [], ['a']],
+                    5,
+                    AnyOfException::class,
+                    <<<'MSG'
+                    Invalid value for 'tags' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Invalid type for 'tags': requires 'string', got 'integer'
+                      - Composition element #2: Failed
+                        * Invalid type for 'tags': requires 'array', got 'integer'
+                    MSG,
+                ],
+                'items of an array, branch next to a branch of another type' => [
+                    '{"type": "array", "items": {"anyOf": [{"type": "string"}, ' . $tuple . ']}}',
+                    [[], ['a'], ['a', [], ['b']]],
+                    [['a'], ['a', 'b']],
+                    InvalidItemException::class,
+                    <<<'MSG'
+                    Invalid items in array 'tags':
+                      - invalid item #1
+                        * Invalid value for 'tags' declined by composition constraint
+                          Requires to match at least one composition element
+                          - Composition element #1: Failed
+                            * Invalid type for 'tags': requires 'string', got 'array'
+                          - Composition element #2: Failed
+                            * Provided JSON for 'tags' contains not allowed unevaluated items [#1]
+                    MSG,
+                ],
+            ],
+        );
+    }
+}
