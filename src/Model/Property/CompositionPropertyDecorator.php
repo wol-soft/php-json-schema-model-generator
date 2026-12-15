@@ -355,10 +355,7 @@ class CompositionPropertyDecorator extends PropertyProxy
     public function branchClaimsAllIndices(): bool
     {
         foreach ($this->getBranchSchemas() as $branchSchema) {
-            if (
-                ($branchSchema->json['unevaluatedItems'] ?? null) === true
-                || ArrayItemsCoverage::fromJson($branchSchema->json, $branchSchema->draft)->claimsEveryIndex()
-            ) {
+            if (ArrayItemsCoverage::fromJson($branchSchema->json, $branchSchema->draft)->claimsEveryIndex()) {
                 return true;
             }
         }

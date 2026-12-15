@@ -91,6 +91,8 @@ final class ArrayItemsCoverage
             : 'items';
         $tailKeyword = self::TAIL_KEYWORD[$tupleKeyword];
         $tuple = $json[$tupleKeyword] ?? null;
+        $evaluatesEveryItem = ($json['unevaluatedItems'] ?? null) === true
+            && $draft->getTypesForKeyword('unevaluatedItems') !== [];
 
         if (!is_array($tuple) || $tuple === [] || !array_is_list($tuple)) {
             // Without a tuple in front of it `items` is no tail: its schema form claims every index
@@ -99,14 +101,16 @@ final class ArrayItemsCoverage
             return new self(
                 $tupleKeyword,
                 0,
-                $items === true || (is_array($items) && ($items === [] || !array_is_list($items))),
+                $evaluatesEveryItem
+                    || $items === true
+                    || (is_array($items) && ($items === [] || !array_is_list($items))),
             );
         }
 
         return new self(
             $tupleKeyword,
             count($tuple),
-            array_key_exists($tailKeyword, $json) && $json[$tailKeyword] !== false,
+            $evaluatesEveryItem || (array_key_exists($tailKeyword, $json) && $json[$tailKeyword] !== false),
         );
     }
 
@@ -135,6 +139,9 @@ final class ArrayItemsCoverage
      * claimed tail (the tuple the leading indices, the tail keyword every index behind them), or,
      * without a tuple, the schema form of `items` (also `true` and the empty schema). An empty PHP
      * array is the empty schema, see getTupleLength().
+     *
+     * `unevaluatedItems: true` evaluates every item the other keywords of the node left over, so every
+     * index as well. A draft which doesn't know the keyword (Draft 7) evaluates nothing by it.
      *
      * The tail keyword claims the tail only behind a tuple and with a value other than `false`,
      * which rejects the tail instead of evaluating it. A lone `additionalItems` claims nothing, it

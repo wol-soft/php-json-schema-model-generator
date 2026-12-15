@@ -143,6 +143,24 @@ class AutoDetectedDraftSubschemaTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
+    /**
+     * Draft 7 doesn't know `unevaluatedItems`: the value `true` evaluates every item from Draft 2019-09 on only.
+     */
+    public function testUnevaluatedItemsOfADefinitionOfDraft7EvaluatesNoItem(): void
+    {
+        $className = $this->generateClassFromFile('Draft2020ReferencingArraysOfDraft7.json');
+
+        foreach (['sibling', 'branch', 'condition'] as $property) {
+            $this->assertSame([], (new $className([$property => []]))->{'get' . ucfirst($property)}());
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => ['a']],
+                UnevaluatedItemsException::class,
+                "Provided JSON for '$property' contains not allowed unevaluated items [#0]",
+            );
+        }
+    }
+
     private function assertOnlyTheFirstItemIsEvaluated(string $className, string $property): void
     {
         $this->assertSame(['a'], (new $className([$property => ['a']]))->{'get' . ucfirst($property)}());

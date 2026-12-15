@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Basic;
 
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -159,6 +160,33 @@ class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGenera
                     MSG,
                 ],
             ],
+        );
+    }
+
+    /**
+     * A definition with `unevaluatedItems: true` evaluates every item, so nothing is left for the keyword next to the
+     * reference. The value creates no validator and is only visible in the JSON of the definition.
+     */
+    public function testDefinitionWithUnevaluatedItemsTrueEvaluatesEveryItem(): void
+    {
+        $className = $this->generateClassFromFile('DefinitionsEvaluatingEveryItem.json');
+
+        foreach (['denied', 'deniedWithoutType', 'deniedChain', 'integers', 'deniedNextToABranch'] as $property) {
+            foreach ([[], ['a', 1]] as $value) {
+                $this->assertSame(
+                    $value,
+                    (new $className([$property => $value]))->{'get' . ucfirst($property)}(),
+                    $property,
+                );
+            }
+        }
+
+        // The other keywords of the chain are applied
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['deniedChain' => [1, 2, 3]],
+            MaxItemsException::class,
+            "Array 'deniedChain' must not contain more than 2 items",
         );
     }
 }
