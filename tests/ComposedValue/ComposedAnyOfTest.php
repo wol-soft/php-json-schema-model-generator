@@ -710,4 +710,18 @@ class ComposedAnyOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
         $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
     }
+
+    /**
+     * The class merged from the objects of a composition provides the properties of every object, also of an object
+     * with `uniqueItems`.
+     */
+    public function testMergedClassProvidesThePropertiesOfAnObjectWithUniqueItems(): void
+    {
+        $className = $this->generateClassFromFile('ObjectWithUniqueItems.json');
+
+        $owner = (new $className(['owner' => ['name' => 'Ann', 'tags' => ['a', 'b'], 'id' => 5]]))->getOwner();
+        $this->assertSame('Ann', $owner->getName());
+        $this->assertSame(['a', 'b'], $owner->getTags());
+        $this->assertSame(5, $owner->getId());
+    }
 }

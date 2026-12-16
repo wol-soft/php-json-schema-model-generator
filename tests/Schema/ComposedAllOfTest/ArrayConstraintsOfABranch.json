@@ -1,4 +1,10 @@
 {
+  "$defs": {
+    "uniqueList": {
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
   "type": "object",
   "allOf": [
     {
@@ -15,6 +21,10 @@
             "type": "string"
           },
           "unevaluatedItems": false
+        },
+        "unique": {
+          "$ref": "#/$defs/uniqueList",
+          "description": "A list"
         }
       }
     }

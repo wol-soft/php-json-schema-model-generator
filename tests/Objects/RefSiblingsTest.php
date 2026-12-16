@@ -1401,4 +1401,132 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
         // A synthetic allOf wrapper must not appear — the schema is authored directly.
         $this->assertStringNotContainsString('"allOf"', $jsonSchemaArg);
     }
+
+    /**
+     * The uniqueItems next to a reference to a type list doesn't detach the other keywords: the type check, the
+     * maxItems and the items are applied as well.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testUniqueItemsNextToAReferenceToATypeListKeepsTheOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile(
+            'UniqueItemsNextToAReferenceToATypeList.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        foreach ([null, [], [1, 2]] as $value) {
+            $object = new $className(['list' => $value, 'branch' => $value]);
+            $this->assertSame($value, $object->getList());
+            $this->assertSame($value, $object->getBranch());
+        }
+
+        // A type list without array has no use for the keyword, the class still takes over the property of the branch
+        $this->assertSame('abc', (new $className(['text' => 'abc']))->getText());
+
+        foreach (
+            [
+                [[1, 1], UniqueItemsException::class, "Items of array 'list' are not unique"],
+                [[1, 2, 3], MaxItemsException::class, "Array 'list' must not contain more than 2 items"],
+                [
+                    'abc',
+                    InvalidTypeException::class,
+                    "Invalid type for 'list': requires ['array', 'null'], got 'string'",
+                ],
+                [
+                    [1, 'abc'],
+                    InvalidItemException::class,
+                    <<<'MSG'
+                    Invalid items in array 'list':
+                      - invalid item #1
+                        * Invalid type for 'list': requires 'int', got 'string'
+                    MSG,
+                ],
+            ] as [$value, $exceptionClass, $message]
+        ) {
+            $this->assertInstantiationFailsWithMessage($className, ['list' => $value], $exceptionClass, $message);
+        }
+
+        foreach (
+            [
+                [[1, 1], "Items of array 'branch' are not unique"],
+                [5, "Invalid type for 'branch': requires ['array', 'null'], got 'integer'"],
+            ] as [$value, $branchMessage]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['branch' => $value],
+                AnyOfException::class,
+                <<<MSG
+                Invalid value for 'branch' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * $branchMessage
+                MSG,
+            );
+        }
+    }
+
+    /**
+     * The uniqueItems of a type list doesn't detach the type check, the one of a definition doesn't detach the keywords
+     * next to a reference: a description next to the reference made the property accept every value.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testUniqueItemsOfATypeListOrADefinitionKeepsTheOtherKeywords(): void
+    {
+        $className = $this->generateClassFromFile(
+            'UniqueItemsOfATypeListOrADefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        $object = new $className([
+            'typeList' => 'abc',
+            'described' => [1, 2, 3],
+            'limited' => [1, 2],
+            'matrix' => [[1]],
+        ]);
+        $this->assertSame('abc', $object->getTypeList());
+        $this->assertSame([1, 2, 3], $object->getDescribed());
+        $this->assertSame([1, 2], $object->getLimited());
+        $this->assertSame([[1]], $object->getMatrix());
+
+        foreach (
+            [
+                ['typeList', "requires ['array', 'string'], got 'integer'"],
+                ['described', "requires 'array', got 'integer'"],
+                ['limited', "requires 'array', got 'integer'"],
+            ] as [$propertyName, $typeMismatch]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => 5],
+                InvalidTypeException::class,
+                "Invalid type for '$propertyName': $typeMismatch",
+            );
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => [1, 1]],
+                UniqueItemsException::class,
+                "Items of array '$propertyName' are not unique",
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['limited' => [1, 2, 3]],
+            MaxItemsException::class,
+            "Array 'limited' must not contain more than 2 items",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['matrix' => [[1], [1, 1]]],
+            InvalidItemException::class,
+            <<<'MSG'
+            Invalid items in array 'matrix':
+              - invalid item #1
+                * Items of array 'matrix' are not unique
+            MSG,
+        );
+    }
 }

@@ -1,4 +1,10 @@
 {
+  "$defs": {
+    "uniqueList": {
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
   "type": "object",
   "properties": {
     "kind": {
@@ -23,6 +29,10 @@
             "type": "string"
           },
           "unevaluatedItems": false
+        },
+        "unique": {
+          "$ref": "#/$defs/uniqueList",
+          "description": "A list"
         },
         "evaluated": {
           "type": "array",

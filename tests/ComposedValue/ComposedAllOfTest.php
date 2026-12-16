@@ -1026,8 +1026,8 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * The branch validates its properties, so a violated `contains` or `unevaluatedItems: false` is reported by the
-     * branch only and not once more by the copy of the property on the schema.
+     * The branch validates its properties, so a violated `contains`, `uniqueItems` or `unevaluatedItems: false` is
+     * reported by the branch only and not once more by the copy of the property on the schema.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
     public function testViolatedArrayConstraintsOfABranchAreReportedOnce(): void
@@ -1037,12 +1037,13 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
             (new GeneratorConfiguration())->setCollectErrors(true)->setImmutable(false),
         );
 
-        $object = new $className(['containing' => [1, 'x'], 'closed' => ['x']]);
+        $object = new $className(['containing' => [1, 'x'], 'closed' => ['x'], 'unique' => [1, 2]]);
         $this->assertSame([1, 'x'], $object->getContaining());
         $this->assertSame(['x'], $object->getClosed());
+        $this->assertSame([1, 2], $object->getUnique());
 
         $exception = $this->catchException(
-            static fn(): mixed => new $className(['containing' => [1], 'closed' => ['x', 1]]),
+            static fn(): mixed => new $className(['containing' => [1], 'closed' => ['x', 1], 'unique' => [1, 1]]),
         );
 
         $this->assertSame(
@@ -1052,6 +1053,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
               - Composition element #1: Failed
                 * No item in array 'containing' matches the 'contains' constraint
                 * Provided JSON for 'closed' contains not allowed unevaluated items [#1]
+                * Items of array 'unique' are not unique
             MSG,
             $exception?->getMessage(),
         );

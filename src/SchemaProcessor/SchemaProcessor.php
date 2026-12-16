@@ -20,6 +20,7 @@ use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
+use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
@@ -30,6 +31,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\NoUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
+use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
 use PHPModelGenerator\PropertyProcessor\Composition\CompositionCycleDetector;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
@@ -883,6 +885,12 @@ class SchemaProcessor
                             &$resolvedPropertiesCallbacks,
                             &$seenBranchPropertyNames,
                         ): void {
+                            foreach ($composedProperty->getNestedSchema()->getProperties() as $branchProperty) {
+                                if ($this->declaresArrayWithUniqueItems($branchProperty)) {
+                                    return;
+                                }
+                            }
+
                             $branchLabel = $this->getCompositionBranchLabel(
                                 $validator,
                                 $composedProperty,
@@ -952,6 +960,39 @@ class SchemaProcessor
                 });
             }
         }
+    }
+
+    /**
+     * Known gap: the schema takes over no property of a branch which declares an array with `uniqueItems` itself, the
+     * accessors are missing. The schema validates the items of an array it takes over as well, also in the data of
+     * another branch. Taking over the properties was rejected until the branch alone validates them: two branches of a
+     * oneOf which declare different items for one array would reject each other's valid data.
+     *
+     * Type lists and references next to other keywords are taken over like an array without `uniqueItems`.
+     */
+    private function declaresArrayWithUniqueItems(PropertyInterface $property): bool
+    {
+        $json = $property->getJsonSchema()->getJson();
+
+        if ($property instanceof PropertyProxy || is_array($json['type'] ?? null)) {
+            return false;
+        }
+
+        foreach ($property->getValidators() as $validator) {
+            $validator = $validator->getValidator();
+
+            if (
+                ($validator instanceof UniqueItemsValidator && isset($json['uniqueItems']))
+                || (
+                    $validator instanceof ArrayItemValidator
+                    && $this->declaresArrayWithUniqueItems($validator->getNestedProperty())
+                )
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1050,10 +1091,11 @@ class SchemaProcessor
         // A dependency validates the keys of the object only if the branch applies: the composition validates it.
         // Keeping it on the transferred property was rejected: the model then enforces the dependency of a
         // oneOf/anyOf branch also for data matching another branch, and reports a violation of an allOf branch twice.
-        // The same holds for a contains and an unevaluatedItems: false, which never convert the value.
+        // The same holds for a contains, a uniqueItems and an unevaluatedItems: false, which never convert the value.
         $transferredProperty = ($property instanceof PropertyProxy ? $property->detach() : clone $property)
             ->filterValidators(static fn(Validator $container): bool => match (true) {
                 $container->getValidator() instanceof DependencyValidatorInterface,
+                $container->getValidator() instanceof UniqueItemsValidator,
                 $container->getValidator() instanceof NoUnevaluatedItemsValidator => false,
                 $container->getValidator() instanceof ArrayContainsValidator => $convertsUnevaluatedItems,
                 default => $container->getValidator() instanceof PropertyTemplateValidator,
