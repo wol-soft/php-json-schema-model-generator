@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Tests\ComposedValue;
 
 use Error;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -883,6 +884,92 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         }
 
         $this->assertNotNull(new $className(['name' => 'Hannes']));
+    }
+
+    /**
+     * A type list with an object and a composition whose branch references a definition consisting of a composition:
+     * the composition is built for the object variant of the type list (its branches inherit the object type) and for
+     * the property (without the inherited type). Both merge the branches of the definition into a class named like
+     * the definition, two different schemas got the same class name and the generation failed ("already exists").
+     *
+     * The class names are kept: the suffix the test case appends to every class name would hide the collision.
+     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_07)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListWithACompositionReferencingACompositionDefinitionIsGenerated(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TypeListWithACompositionReferencingACompositionDefinition.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $object = new $className([
+            'allOfAnyOf' => ['a' => 1],
+            'anyOfAnyOf' => ['z' => 1],
+            'allOfAllOf' => ['a' => 1, 'b' => 2],
+        ]);
+        $this->assertIsObject($object->getAllOfAnyOf());
+        $this->assertIsObject($object->getAnyOfAnyOf());
+        $this->assertIsObject($object->getAllOfAllOf());
+
+        $object = new $className(['allOfAnyOf' => null, 'anyOfAnyOf' => null, 'allOfAllOf' => null]);
+        $this->assertNull($object->getAllOfAnyOf());
+        $this->assertNull($object->getAnyOfAnyOf());
+        $this->assertNull($object->getAllOfAllOf());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['allOfAnyOf' => ['c' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<'MSG'
+            Invalid value for 'allOfAnyOf' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid value for 'allOfAnyOf' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['anyOfAnyOf' => ['c' => 1]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'anyOfAnyOf' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'anyOfAnyOf' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+              - Composition element #2: Failed
+                * Missing required value for 'z'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['allOfAllOf' => ['a' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<'MSG'
+            Invalid value for 'allOfAllOf' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid value for 'allOfAllOf' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Valid
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+            MSG,
+        );
     }
 
     /**

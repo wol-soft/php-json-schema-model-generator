@@ -53,6 +53,8 @@ As the subschemas don't contain IDs they will be named with a hash of their cont
 
 The classes Company_Ceo91970cbb844ec1beb624eaa26295bd8d and Company_Ceoc51f76a84e24113bdb256d8bab180156 are only used for internal validation and can't be accessed via the generated interface of Company.
 
+A merged class is named after its property or its definition. If two merged classes of different schemas get the same name (e.g. a property ``x`` and a definition ``x``), the second one gets a hash of its schema appended to the name.
+
 Generated interface:
 
 .. code-block:: php

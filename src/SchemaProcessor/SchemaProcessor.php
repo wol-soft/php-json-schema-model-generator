@@ -63,6 +63,12 @@ class SchemaProcessor
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
     /**
+     * The signatures of the schemas of the merged classes by the target file of the class, see getMergedClassName()
+     *
+     * @var array<string, string>
+     */
+    private array $mergedClassSignatures = [];
+    /**
      * Global index of schemas keyed by the canonical file path or URL returned by
      * SchemaProviderInterface::getRef(). Used to deduplicate external $ref resolutions across
      * all schema processings, making class generation order-independent.
@@ -432,11 +438,11 @@ class SchemaProcessor
         JsonSchema $propertySchema,
         array $siblingJson,
     ): Schema {
-        $mergedClassName = $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+        $mergedClassName = $this->getMergedClassName(
             $propertyName,
             $propertySchema,
-            true,
-            $this->currentClassName,
+            $parentSchema->getClassPath(),
+            $propertySchema->getSignature(),
         );
 
         // Exclude keywords that belong to the outer property (not the merged class body).
@@ -522,15 +528,12 @@ class SchemaProcessor
         $schemaSignature = $jsonSchema->getSignature();
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
-            $mergedClassName = $this
-                ->getGeneratorConfiguration()
-                ->getClassNameGenerator()
-                ->getClassName(
-                    $property->getName(),
-                    $propertySchema,
-                    true,
-                    $this->getCurrentClassName(),
-                );
+            $mergedClassName = $this->getMergedClassName(
+                $property->getName(),
+                $propertySchema,
+                $schema->getClassPath(),
+                $schemaSignature,
+            );
 
             $mergedPropertySchema = new Schema(
                 $this->getTargetFileName($schema->getClassPath(), $mergedClassName),
@@ -572,6 +575,42 @@ class SchemaProcessor
         );
 
         return $this->processedMergedProperties[$schemaSignature];
+    }
+
+    /**
+     * The name of a merged class: the name the class name generator derives, followed by the signature of the schema
+     * if a merged class of another schema took the name already. The generator names a merged class by the property or
+     * the definition only: the merged class of object keywords next to a reference on a property `x` and the one of a
+     * definition `x` consisting of a composition got the same name, as did the merged classes of a composition built
+     * for the object variant of a type list and for the property (the branches inherit the object type in the object
+     * variant only). The second class failed the generation ("already exists").
+     *
+     * Numbering the classes was rejected: the name of a class would change with the order in which the schemas are
+     * processed, e.g. when a property is added in front of it.
+     */
+    private function getMergedClassName(
+        string $propertyName,
+        JsonSchema $propertySchema,
+        string $classPath,
+        string $signature,
+    ): string {
+        $className = $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+            $propertyName,
+            $propertySchema,
+            true,
+            $this->currentClassName,
+        );
+
+        $targetFile = $this->getTargetFileName($classPath, $className);
+
+        if (($this->mergedClassSignatures[$targetFile] ?? $signature) !== $signature) {
+            $className .= $signature;
+            $targetFile = $this->getTargetFileName($classPath, $className);
+        }
+
+        $this->mergedClassSignatures[$targetFile] = $signature;
+
+        return $className;
     }
 
     /**

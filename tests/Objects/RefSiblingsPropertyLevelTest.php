@@ -1037,6 +1037,65 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * The merged class of the object keywords next to a reference is named like the property, the merged class of a
+     * definition consisting of a composition like the definition: a property `x` and a definition `x` got the same
+     * class name and the generation failed ("already exists"). The class names are kept: the suffix the test case
+     * appends to every class name would hide the collision.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testPropertyAndCompositionDefinitionNamedAlikeGetClassesOfTheirOwn(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'PropertyAndCompositionDefinitionNamedAlike.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $object = new $className(['x' => ['a' => 'first', 't' => 'second'], 'other' => ['q' => 'third']]);
+        $this->assertSame('first', $object->getX()->getA());
+        $this->assertSame('second', $object->getX()->getT());
+        $this->assertSame('third', $object->getOther()->getQ());
+        $this->assertNotSame(get_class($object->getX()), get_class($object->getOther()));
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['x' => ['a' => 1]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'x':
+              - Invalid type for 'a': requires 'string', got 'integer'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['other' => ['r' => 1]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            $configuration->collectErrors()
+                ? <<<'MSG'
+                Invalid value for 'other' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'p'
+                    * Invalid type for 'p': requires 'string', got 'NULL'
+                  - Composition element #2: Failed
+                    * Missing required value for 'q'
+                    * Invalid type for 'q': requires 'string', got 'NULL'
+                MSG
+                : <<<'MSG'
+                Invalid value for 'other' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'p'
+                  - Composition element #2: Failed
+                    * Missing required value for 'q'
+                MSG,
+        );
+    }
+
+    /**
      * One definition used as a class of its own (`plain`) and, next to that, merged with sibling properties
      * (`nested`). The merge transfers the composition validator of the definition onto the merged class, so one
      * validator instance is rendered into two classes. The helper method it needs was registered on whichever class
