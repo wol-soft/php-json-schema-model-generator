@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
@@ -30,7 +31,9 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
             $generatorConfiguration,
             $property,
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ComposedItem.phptpl',
-            array_merge(['providedPropertyCheck' => ''], $validatorVariables, [
+            array_merge($validatorVariables, [
+                // Set by getCheck(), see getProvidedPropertyCheck().
+                'providedPropertyCheck' => '',
                 'modifiedValuesMethod' => $this->modifiedValuesMethod,
                 // Set by getCheck(), see getFilterSourceMap().
                 'filterSourceMap' => '',
@@ -94,6 +97,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
         // tracking guards (hasEvaluationTrackingEnabled, isNotComposition) can be evaluated.
         $this->templateValues['compositionValidator'] = $this;
         $this->templateValues['evaluationGuard'] = $this->buildEvaluationGuard();
+        $this->templateValues['providedPropertyCheck'] = $this->getProvidedPropertyCheck();
 
         $filteredKeyMap = $this->getBranchFilteredKeyMap();
 
@@ -103,6 +107,34 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
         $this->templateValues['filteredKeyLookup'] = $this->createFilteredKeyLookup($filteredKeyMap);
 
         return parent::getCheck();
+    }
+
+    /**
+     * The check whether the validated value is provided, rendered in front of a composition which denies a provided
+     * value (a `not`, a `false` branch): an absent optional property isn't validated, the presence of its key decides
+     * (an explicitly provided null is a value). Empty for a value which is always provided: a required property, the
+     * object of a class (the composition of a schema, also the one of a definition transferred to a class, see
+     * SchemaProcessor::transferComposedPropertiesToSchema()) and a value without a name of its own (an additional
+     * property, a property matching a pattern, an item: they are created as required).
+     *
+     * Decided when the composition is rendered, for the property the validator is bound to. Deciding it when the
+     * composition was built was rejected: a composition transferred to a class is bound to the class afterwards (see
+     * withProperty()), the class looked up a key named like the referencing property inside the object, took the object
+     * for absent and skipped the denial. Checking the key inside each false branch was rejected as well: the branches
+     * are shared by the validator and its copies, a branch can't tell which property it is rendered for.
+     */
+    private function getProvidedPropertyCheck(): string
+    {
+        $deniesAProvidedValue = $this->isNotComposition() || array_filter(
+            $this->composedProperties,
+            static fn(CompositionPropertyDecorator $branch): bool => $branch->isAlwaysFalseBranch(),
+        ) !== [];
+
+        if (!$deniesAProvidedValue || $this->property instanceof BaseProperty || $this->property->isRequired()) {
+            return '';
+        }
+
+        return 'array_key_exists(' . RenderHelper::exportScalar($this->property->getName()) . ', $modelData)';
     }
 
     /**

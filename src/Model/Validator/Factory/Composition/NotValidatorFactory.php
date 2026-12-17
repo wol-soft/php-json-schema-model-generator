@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Model\Validator\Factory\Composition;
 
 use PHPModelGenerator\Exception\ComposedValue\NotException;
-use PHPModelGenerator\Exception\Generic\DeniedPropertyException;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
@@ -13,7 +12,6 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\Type\BranchTypeInheritance;
-use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\RequiredPropertyValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
@@ -107,11 +105,10 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
 
         $availableAmount = count($compositionProperties);
 
-        // An optional property which isn't provided isn't validated. The presence of the key decides, the check of
-        // the other compositions ($value !== null) was rejected: it also skips an explicitly provided null, which is a
+        // An optional property which isn't provided isn't validated (see
+        // ComposedPropertyValidator::getProvidedPropertyCheck()). The presence of the key decides, the check of the
+        // other compositions ($value !== null) was rejected: it also skips an explicitly provided null, which is a
         // value the not validates (`"not": {"type": "null"}` rejects it).
-        $providedPropertyCheck = self::getProvidedCheck($property) ?? '';
-
         $property->addValidator(
             (new ComposedPropertyValidator(
                 $schemaProcessor->getGeneratorConfiguration(),
@@ -129,7 +126,6 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
                     'postPropose' => false,
                     'mergedProperty' => null,
                     'onlyForDefinedValues' => false,
-                    'providedPropertyCheck' => $providedPropertyCheck,
                 ],
             ))->withJsonPointer($propertySchema->getPointer() . '/not'),
             100,
@@ -139,13 +135,9 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
     /**
      * Build the composition that implements `not: true` semantics via NotException.
      *
-     * The composition contains one branch with a `!array_key_exists` validator. That validator
-     * fires (throws) when the property is ABSENT from $modelData, causing the branch to fail and
-     * the not constraint to be satisfied (no exception). When the property IS present, the
-     * validator does not fire, the branch succeeds, and the not constraint is violated — throwing
-     * NotException.
-     *
-     * For a value which is always provided the branch never fails (see getProvidedCheck()).
+     * The composition contains one branch without validators: it succeeds for every value, so the
+     * not constraint is violated for every value it validates, throwing NotException. An absent
+     * optional property isn't validated (see ComposedPropertyValidator::getProvidedPropertyCheck()).
      */
     private function buildNotTrueComposition(
         SchemaProcessor $schemaProcessor,
@@ -172,24 +164,12 @@ class NotValidatorFactory extends AbstractCompositionValidatorFactory
         // The negated schema is `true`, which accepts every value.
         $branchProperty->markAsVacuousBranch();
 
-        $providedCheck = self::getProvidedCheck($property);
-        $absenceCheck = $providedCheck === null ? 'false' : "!$providedCheck";
-
         $branchProperty->onResolve(
-            function () use ($branchProperty, $absenceCheck): void {
-                $branchProperty->filterValidators(
-                    static fn(Validator $validator): bool =>
-                        !is_a($validator->getValidator(), RequiredPropertyValidator::class) &&
-                        !is_a($validator->getValidator(), ComposedPropertyValidator::class),
-                );
-                $branchProperty->addValidator(
-                    new PropertyValidator(
-                        $branchProperty,
-                        $absenceCheck,
-                        DeniedPropertyException::class,
-                    ),
-                );
-            },
+            static fn() => $branchProperty->filterValidators(
+                static fn(Validator $validator): bool =>
+                    !is_a($validator->getValidator(), RequiredPropertyValidator::class) &&
+                    !is_a($validator->getValidator(), ComposedPropertyValidator::class),
+            ),
         );
 
         $compositionProperties = [$branchProperty];

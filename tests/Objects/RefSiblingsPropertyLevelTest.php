@@ -938,6 +938,105 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * The compositions of a definition without a type which deny a value (a `not`, a `false` branch, `not: true`)
+     * validate the objects of the class of the keywords next to the reference. Whether the value is provided is decided
+     * for the property the composition validates in the class: the object itself is always provided. Deciding it for
+     * the referencing property when the composition was built was rejected: the class looked up a key named like the
+     * property inside the object, took the object for absent and skipped the denial.
+     *
+     * The class name inside the messages carries a run-specific suffix.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testNegationsOfAnUntypedDefinitionNextToObjectKeywordsValidateTheObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'NegationsOfAnUntypedDefinitionNextToObjectKeywords.json',
+            $configuration,
+        );
+
+        $object = new $className([
+            'withoutB' => ['a' => 1, 'c' => 2],
+            'falseOrC' => ['a' => 1, 'c' => 2],
+            'exactlyFalseOrC' => ['a' => 1, 'c' => 2],
+        ]);
+        $this->assertIsObject($object->getWithoutB());
+        $this->assertIsObject($object->getFalseOrC());
+        $this->assertIsObject($object->getExactlyFalseOrC());
+
+        // An absent optional property isn't validated, the denying definitions accept it
+        $this->assertNull((new $className([]))->getNothing());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['withoutB' => ['a' => 1, 'b' => 2]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'withoutB':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['falseOrC' => ['a' => 1, 'b' => 2]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'falseOrC':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Value for '%class%' is not allowed
+                  - Composition element #2: Failed
+                    * Missing required value for 'c'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['exactlyFalseOrC' => ['a' => 1, 'b' => 2]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'exactlyFalseOrC':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for '%class%' is not allowed
+                  - Composition element #2: Failed
+                    * Missing required value for 'c'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nothing' => ['a' => 1, 'b' => 2]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'nothing':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for '%class%' is not allowed
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['notAnything' => ['a' => 1, 'b' => 2]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'notAnything':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+            MSG,
+        );
+    }
+
+    /**
      * One definition used as a class of its own (`plain`) and, next to that, merged with sibling properties
      * (`nested`). The merge transfers the composition validator of the definition onto the merged class, so one
      * validator instance is rendered into two classes. The helper method it needs was registered on whichever class

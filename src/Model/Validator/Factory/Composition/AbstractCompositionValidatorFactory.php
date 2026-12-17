@@ -25,7 +25,6 @@ use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\BranchNameResolver;
-use PHPModelGenerator\Utils\RenderHelper;
 
 abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFactory
 {
@@ -577,28 +576,11 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
     }
 
     /**
-     * The check whether the value validated by a composition of the property is provided, null for a value which is
-     * always provided: only an optional property may be absent, the presence of its key decides (an explicitly provided
-     * null is a value).
-     *
-     * The validated object itself and a value without a name of its own (an additional property, a property matching a
-     * pattern, an item: they are created as required) are always provided. Checking the key for them as well was
-     * rejected: the model data contains no key named like the class or like the label of the value, so the value was
-     * taken for absent and a composition which rejects everything accepted it.
-     */
-    protected static function getProvidedCheck(PropertyInterface $property): ?string
-    {
-        return $property instanceof BaseProperty || $property->isRequired()
-            ? null
-            : 'array_key_exists(' . RenderHelper::exportScalar($property->getName()) . ', $modelData)';
-    }
-
-    /**
      * Create a composition branch for a boolean `false` schema element.
      *
-     * The branch fails for every value which is provided, so an absent optional property is not
-     * denied (see getProvidedCheck()). Used for false branches in allOf/anyOf/oneOf compositions.
-     * The denial is located at the branch ($branchPointer): the branch has no keyword which could
+     * The branch fails for every value. The composition holding it isn't validated for an absent optional property
+     * (see ComposedPropertyValidator::getProvidedPropertyCheck()). Used for false branches in allOf/anyOf/oneOf
+     * compositions. The denial is located at the branch ($branchPointer): the branch has no keyword which could
      * reject the value, the schema `false` itself does.
      */
     protected function createAlwaysFalseBranchProperty(
@@ -626,16 +608,14 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
 
         $branchProperty->markAsAlwaysFalseBranch();
 
-        $providedCheck = self::getProvidedCheck($property) ?? 'true';
-
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
         $branchProperty->onResolve(
-            function () use ($branchProperty, $providedCheck, $branchPointer): void {
+            function () use ($branchProperty, $branchPointer): void {
                 $branchProperty->addValidator(
                     (new PropertyValidator(
                         $branchProperty,
-                        $providedCheck,
+                        'true',
                         DeniedPropertyException::class,
                     ))->withJsonPointer($branchPointer),
                 );
