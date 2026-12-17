@@ -105,7 +105,9 @@ class RenderHelper
     }
 
     /**
-     * Resolve all associated decorators of a property
+     * Resolve all associated decorators of a property. Nothing is rendered if the decorators leave the value as it is:
+     * a decorator may decide by the type of the property, which is final at render time only (the numeric cast of a
+     * property which holds no number). Rendering the assignment was rejected: `$value = $value;` in every such place.
      */
     public function resolvePropertyDecorator(
         PropertyInterface $property,
@@ -116,10 +118,13 @@ class RenderHelper
             return '';
         }
 
-        return self::indent(
-            '$value = ' . $property->resolveDecorator('$value', $nestedProperty) . ';',
-            $indentLevel,
-        );
+        $decoratedValue = $property->resolveDecorator('$value', $nestedProperty);
+
+        if ($decoratedValue === '$value') {
+            return '';
+        }
+
+        return self::indent('$value = ' . $decoratedValue . ';', $indentLevel);
     }
 
     /**
