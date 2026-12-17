@@ -6,7 +6,12 @@ namespace PHPModelGenerator\Tests\Utils;
 
 use PHPModelGenerator\Accessor\Meta;
 use PHPModelGenerator\Interfaces\JSONModelInterface;
+use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\Property;
+use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\Tests\Fixtures\JsonValueEqualityCases;
 use PHPModelGenerator\Utils\JsonValueCheck;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -93,7 +98,7 @@ class JsonValueCheckTest extends TestCase
         );
         $this->assertSame(
             '\PHPModelGenerator\Utils\JsonValue::normalize($value ?? null)',
-            JsonValueCheck::providedValue([['b' => 1]]),
+            JsonValueCheck::providedValue([['b' => 1]], $this->createProperty()),
         );
     }
 
@@ -123,7 +128,7 @@ class JsonValueCheckTest extends TestCase
     {
         $model = $this->createModel(['x' => 'y', 'inner' => $this->createModel(['n' => 1])]);
 
-        $code = JsonValueCheck::providedValue([['x' => 'y'], null]);
+        $code = JsonValueCheck::providedValue([['x' => 'y'], null], $this->createProperty());
 
         $this->assertSame(['x' => 'y', 'inner' => ['n' => 1]], $this->evaluate($code, $model));
         $this->assertSame(
@@ -139,8 +144,29 @@ class JsonValueCheckTest extends TestCase
     {
         $this->assertSame(
             AbstractPropertyValidator::VALIDATED_VALUE_CODE,
-            JsonValueCheck::providedValue(['a', 1, null]),
+            JsonValueCheck::providedValue(['a', 1, null], $this->createProperty()),
         );
+    }
+
+    /**
+     * A property which holds the model of a nested class provides the data of the model, also next to allowed values
+     * which are scalars only (e.g. an enum in a composition branch of an object)
+     */
+    public function testProvidedValueOfAPropertyHoldingAModelIsTheRawInputOfTheModel(): void
+    {
+        $property = $this->createProperty()->addDecorator(
+            new ObjectInstantiationDecorator('Nested', new GeneratorConfiguration()),
+        );
+
+        $code = JsonValueCheck::providedValue(['a', 1], $property);
+
+        $this->assertSame(['x' => 'y'], $this->evaluate($code, $this->createModel(['x' => 'y'])));
+        $this->assertSame('text', $this->evaluate($code, 'text'));
+    }
+
+    private function createProperty(): PropertyInterface
+    {
+        return new Property('value', null, new JsonSchema('schema.json', []));
     }
 
     private function evaluate(string $code, mixed $value): mixed

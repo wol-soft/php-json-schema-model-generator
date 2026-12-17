@@ -34,13 +34,17 @@ class ConstValidator extends PropertyValidator
             $check,
             InvalidConstException::class,
             [$const],
-            JsonValueCheck::providedValue([$const]),
         );
     }
 
     public function getCheck(): string
     {
         return JsonValueCheck::skippingFailedInstantiation($this->property, parent::getCheck());
+    }
+
+    public function getProvidedValueCode(): string
+    {
+        return JsonValueCheck::providedValue([$this->const], $this->property);
     }
 
     /**

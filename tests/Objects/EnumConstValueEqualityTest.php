@@ -1109,6 +1109,44 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * An enum or a const of scalars in a composition branch of an object holds the model of the branch: the message
+     * names the data the object was provided with, like the one of an enum with an object value. The model rendered
+     * as `{}`, as a model has no public properties.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEnumAndConstOfScalarsReportTheDataOfAnObjectValue(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile('ScalarValuesOfABranchHoldingAModel.json', $configuration);
+
+        $this->assertSame(
+            ['b' => 1],
+            (new $className(['enumBranch' => ['b' => 1]]))->getEnumBranch()->meta()->rawInput(),
+        );
+
+        foreach (['enumBranch' => 'must be one of [1,2]', 'constBranch' => 'must be 1'] as $propertyName => $rule) {
+            $this->assertRejected(
+                $configuration,
+                $className,
+                [$propertyName => ['a' => 'x']],
+                NestedObjectException::class,
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Value for '%class%' $rule, got {"a":"x"}
+                      - Composition element #2: Failed
+                        * Missing required value for 'b'
+                MSG,
+            );
+        }
+    }
+
+    /**
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException

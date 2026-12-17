@@ -77,12 +77,19 @@ final class JsonValueCheck
     }
 
     /**
-     * The code of the value which is provided to the exception if the value is none of the allowed values. A model is
-     * replaced by the data it was set up with, a model can't be rendered into the message of the exception.
+     * The code of the value which is provided to the exception if the value of $property is none of the allowed values.
+     * A model is replaced by the data it was set up with, a model can't be rendered into the message of the exception
+     * (it rendered as `{}`). The value may be a model if a structure is allowed (an object property compares its data)
+     * or if $property holds the model of a nested class, also next to an enum or a const of scalars only (e.g. in a
+     * composition branch of an object, which can never match).
+     *
+     * Normalizing the value of every enum and const was rejected: the generated code of every enum and const of
+     * scalars would call the production library for a value which is never a model. Decided when the code is
+     * rendered, like skippingFailedInstantiation().
      */
-    public static function providedValue(array $allowedValues): string
+    public static function providedValue(array $allowedValues, PropertyInterface $property): string
     {
-        return self::containsStructure($allowedValues)
+        return self::containsStructure($allowedValues) || ObjectInstantiationDecorator::isAppliedTo($property)
             ? self::normalizedValue(AbstractPropertyValidator::VALIDATED_VALUE_CODE)
             : AbstractPropertyValidator::VALIDATED_VALUE_CODE;
     }

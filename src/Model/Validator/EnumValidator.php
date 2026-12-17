@@ -25,13 +25,17 @@ class EnumValidator extends PropertyValidator
             JsonValueCheck::notOneOf($allowedValues),
             EnumException::class,
             [$allowedValues],
-            JsonValueCheck::providedValue($allowedValues),
         );
     }
 
     public function getCheck(): string
     {
         return JsonValueCheck::skippingFailedInstantiation($this->property, parent::getCheck());
+    }
+
+    public function getProvidedValueCode(): string
+    {
+        return JsonValueCheck::providedValue($this->allowedValues, $this->property);
     }
 
     /**
