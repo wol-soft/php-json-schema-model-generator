@@ -411,7 +411,10 @@ keywords like ``minLength``, or a boolean schema) adds no type. The siblings bui
 the reference - a ``type`` or a list of types, ``minLength``, ``default``, ... - and the constraints of the definition
 apply on top: ``{"$ref": "#/$defs/notEmpty", "type": "string", "maxLength": 10}`` with ``"notEmpty": {"minLength": 1}``
 accepts strings of 1 to 10 characters only. A ``default`` of the definition is applied like a ``default`` of the
-siblings.
+siblings. A definition whose object keywords describe its object values (``"named": {"properties": {...}}``) validates
+the objects by its class next to any sibling as well, every other value passes unless a sibling excludes it:
+``{"$ref": "#/$defs/named", "description": "..."}`` accepts ``5``, ``{"$ref": "#/$defs/named", "type": "object"}``
+rejects it.
 
 The same applies to a definition which consists of an ``enum``, a ``const`` or a composition: the generated accessors are
 typed by its values or branches, but the definition doesn't exclude a value it accepts itself. ``{"$ref":

@@ -319,6 +319,129 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A definition without a type whose object keywords describe its object values (`{"properties": {...}}`) keeps
+     * every other value with keywords next to the reference as well, like the same keywords without the reference.
+     * A keyword next to the reference (a `description` was enough) asserted the object: every value which isn't an
+     * object was rejected with a type error. Without an object type next to the reference the class validates the
+     * object values, the keywords of other types and the compositions apply to the other values.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testKeywordsNextToAReferenceToAnObjectDescribingDefinitionKeepTheValuesWhichAreNoObjects(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'SiblingsOfAReferenceToAnObjectDescribingDefinition.json',
+            $configuration,
+        );
+
+        $propertyNames = [
+            'plain',
+            'described',
+            'withProperties',
+            'withRequired',
+            'withMinLength',
+            'keywordsOfTheDefinition',
+        ];
+
+        // a value which is no object passes, the keywords of other types allow it
+        foreach ($propertyNames as $propertyName) {
+            foreach ([5, 'abcd', true] as $value) {
+                $this->assertSame(
+                    $value,
+                    (new $className([$propertyName => $value]))->{'get' . ucfirst($propertyName)}(),
+                );
+            }
+        }
+
+        // the composition of the definition validates a value which is no object as well
+        $this->assertSame(5, (new $className(['compositionOfTheDefinition' => 5]))->getCompositionOfTheDefinition());
+
+        // an object value is the model of a class
+        foreach ([...$propertyNames, 'withComposition', 'compositionOfTheDefinition', 'objectType'] as $propertyName) {
+            $input = ['name' => 'n'] + ($propertyName === 'withRequired' ? ['id' => 1] : []);
+
+            $this->assertSame(
+                'n',
+                (new $className([$propertyName => $input]))->{'get' . ucfirst($propertyName)}()->getName(),
+            );
+        }
+
+        $rejections = [
+            // the class validates the properties of the definition and the ones next to the reference
+            [
+                ['described' => ['name' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'described':
+                  - Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            ],
+            [
+                ['withProperties' => ['id' => 'x']],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'withProperties':
+                  - Invalid type for 'id': requires 'int', got 'string'
+                MSG,
+            ],
+            [
+                ['withRequired' => ['name' => 'n']],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'withRequired':
+                  - Missing required value for 'id'
+                MSG,
+            ],
+            // the keyword of another type next to the reference, and the one of the definition
+            [
+                ['withMinLength' => 'a'],
+                MinLengthException::class,
+                "Value for 'withMinLength' must not be shorter than 2",
+            ],
+            [
+                ['keywordsOfTheDefinition' => 'ab'],
+                MinLengthException::class,
+                "Value for 'keywordsOfTheDefinition' must not be shorter than 3",
+            ],
+            // the composition next to the reference validates a value which is no object: the required is satisfied
+            [
+                ['withComposition' => 5],
+                NotException::class,
+                <<<'MSG'
+                Invalid value for 'withComposition' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                MSG,
+            ],
+            [
+                ['compositionOfTheDefinition' => 'abcd'],
+                NotException::class,
+                <<<'MSG'
+                Invalid value for 'compositionOfTheDefinition' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                MSG,
+            ],
+            // the object type next to the reference asserts the object
+            [
+                ['objectType' => 5],
+                InvalidTypeException::class,
+                "Invalid type for 'objectType': requires 'object', got 'integer'",
+            ],
+        ];
+
+        foreach ($rejections as [$input, $exceptionClass, $message]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                $this->getExpectedExceptionClass($configuration, $exceptionClass),
+                $message,
+            );
+        }
+    }
+
+    /**
      * The items a referenced definition evaluates count for an unevaluatedItems next to the reference, per schema
      * object: the tuple of the definition, its additionalItems and `items: true` (no validator, read from the JSON of
      * the definition). Reading the schema next to the reference only was rejected: it rejected every item of the

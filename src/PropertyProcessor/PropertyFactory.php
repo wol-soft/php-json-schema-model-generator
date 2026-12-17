@@ -678,6 +678,25 @@ class PropertyFactory
                     $targetProperty->setNestedSchema($objectProperty->getNestedSchema());
                 }
 
+                // A definition without a type which only describes its object values (the object variant of a type
+                // list asserts the object, see intersectTypeLists())
+                if (
+                    $objectProperty === $refProperty
+                    && !$this->assertsType($refProperty)
+                    && !$siblingSchema->assertsObject()
+                ) {
+                    $this->applySiblingsNextToAReferenceToAnObjectDescribingDefinition(
+                        $targetProperty,
+                        $refProperty,
+                        $siblingSchema,
+                        $propertySchema->getJson()['$ref'] ?? null,
+                        $schemaProcessor,
+                        $schema,
+                    );
+
+                    return;
+                }
+
                 $this->wireObjectProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema);
 
                 // The property holds the model of the class, like a property of the object type: the class validates
@@ -1143,6 +1162,57 @@ class PropertyFactory
         if ($siblingType === null) {
             $this->leaveObjectsToTheNestedClass($targetProperty);
         }
+    }
+
+    /**
+     * Apply the keywords next to a `$ref` to a definition without a type whose object keywords describe its object
+     * values (`{"properties": {...}}`), without an object type next to the reference: the class of the property (the
+     * one of the definition, or the merged class of the object keywords next to the reference) validates the object
+     * values, every other value passes, like the same keywords without the reference. The keywords of other types next
+     * to the reference apply to the other values, the validators of the definition (its keywords of other types, its
+     * compositions) gate themselves on the type of the value and are transferred, except its check of the instance,
+     * which names the class of the definition.
+     *
+     * Wiring the class as the model of an object property (the path of a definition which declares the object type)
+     * was rejected: it added a type check neither the definition nor the keywords next to the reference declare, a
+     * `description` next to the reference rejected every value which isn't an object.
+     *
+     * @throws SchemaException
+     */
+    private function applySiblingsNextToAReferenceToAnObjectDescribingDefinition(
+        PropertyInterface $targetProperty,
+        PropertyInterface $refProperty,
+        JsonSchema $siblingSchema,
+        ?string $reference,
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+    ): void {
+        $this->wireGuardedObjectClass(
+            $schemaProcessor,
+            $schema,
+            $targetProperty,
+            $siblingSchema,
+            $targetProperty->getNestedSchema(),
+        );
+        $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+        $this->applyUntypedScalarModifiers(
+            $schemaProcessor,
+            $schema,
+            $targetProperty,
+            $this->withReference($siblingSchema, $reference),
+            $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($siblingSchema),
+        );
+
+        $this->transferProducedValidators(
+            $targetProperty,
+            $refProperty,
+            skipTypeCheck: true,
+            isTransferred: static fn(PropertyValidatorInterface $validator): bool =>
+                !$validator instanceof InstanceOfValidator,
+        );
+
+        // The compositions next to the reference and the ones of the definition are compositions of the class as well
+        $this->leaveObjectsToTheNestedClass($targetProperty);
     }
 
     /**
