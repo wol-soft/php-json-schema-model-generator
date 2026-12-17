@@ -45,6 +45,10 @@ class IfValidatorFactory
 
         $json = $propertySchema->getJson();
 
+        // resolveBooleanBranches() validates the `else` of the condition `false` as the `then` of a condition which
+        // always holds: the branch is located at the `else` of the schema all the same.
+        $sourceKeywords = ($json['if'] ?? null) === false ? ['then' => 'else'] : [];
+
         $json = $this->resolveBooleanBranches($json, $property, $schemaProcessor);
 
         if ($json === null) {
@@ -111,12 +115,15 @@ class IfValidatorFactory
                 continue;
             }
 
+            $sourceKeyword = $sourceKeywords[$keyword] ?? $keyword;
+
             if ($json[$keyword] === false) {
                 $properties[$keyword] = $this->createAlwaysFailingBranchProperty(
                     $schemaProcessor,
                     $schema,
                     $property,
                     $propertySchema,
+                    $sourceKeyword,
                 );
                 continue;
             }
@@ -124,6 +131,7 @@ class IfValidatorFactory
             // The sub-schemas validate the very value of their owner, so they assert an object if the owner does.
             $compositionSchema = $propertySchema
                 ->navigate($keyword)
+                ->withPointer($propertySchema->getPointer() . "/$sourceKeyword")
                 ->withObjectAssertedByContext($propertySchema->assertsObject());
 
             $compositionProperty = new CompositionPropertyDecorator(
@@ -203,13 +211,15 @@ class IfValidatorFactory
      * Unlike the allOf/anyOf/oneOf false-branch (which uses array_key_exists to guard absent
      * optional properties), here the outer ConditionalComposedItem template's onlyForDefinedValues
      * guard already prevents the entire conditional from running for absent properties. So the
-     * branch itself just needs to always throw regardless of the value.
+     * branch itself just needs to always throw regardless of the value. The denial is located at
+     * the `false` of $keyword, as the branch has no keyword which could reject the value.
      */
     private function createAlwaysFailingBranchProperty(
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         PropertyInterface $property,
         JsonSchema $propertySchema,
+        string $keyword,
     ): CompositionPropertyDecorator {
         $propertyFactory = new PropertyFactory();
         $branchSchema = $propertySchema->withJson([]);
@@ -231,13 +241,15 @@ class IfValidatorFactory
 
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
-        $branchProperty->onResolve(function () use ($branchProperty): void {
+        $branchPointer = $propertySchema->getPointer() . "/$keyword";
+
+        $branchProperty->onResolve(function () use ($branchProperty, $branchPointer): void {
             $branchProperty->addValidator(
-                new PropertyValidator(
+                (new PropertyValidator(
                     $branchProperty,
                     'true',
                     DeniedPropertyException::class,
-                ),
+                ))->withJsonPointer($branchPointer),
             );
         });
 

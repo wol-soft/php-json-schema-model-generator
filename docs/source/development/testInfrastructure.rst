@@ -81,6 +81,7 @@ All generation methods automatically apply the active JSON Schema draft when the
 * ``expectValidationErrorRegExp(...)`` — regex variant of the above.
 * ``assertErrorRegistryContainsException(...)`` — locates a specific exception type within an ``ErrorRegistryException``.
 * ``assertClassHasJsonPointer()``, ``assertPropertyHasJsonPointer()`` — verify ``JsonPointer`` PHP attributes on generated classes and properties.
+* ``ExceptionTree`` (a trait in ``tests/Support/``) — renders the complete tree of the exceptions of a failed validation, one line per exception with a location of it (e.g. the instance pointer or the schema pointer), and lists every exception of the tree. Used by ``InstancePointerTest`` and ``SchemaPointerTest``.
 
 **Reflection helpers**
 

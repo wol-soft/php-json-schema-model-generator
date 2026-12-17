@@ -466,12 +466,17 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         $property->addTypeHintDecorator(new ClearTypeHintDecorator());
 
         foreach ($json[$this->key] as $index => $compositionElement) {
+            // The single schema of a `not` is wrapped into a list for the iteration (see NotValidatorFactory), which
+            // the schema doesn't contain: its pointer is the `not` itself, not `/not/0`.
+            $branchPointer = $ownerSchema->getPointer() . ($this->key === 'not' ? '/not' : "/$this->key/$index");
+
             if ($compositionElement === false) {
                 $compositionProperties[] = $this->createAlwaysFalseBranchProperty(
                     $schemaProcessor,
                     $schema,
                     $property,
                     $ownerSchema,
+                    $branchPointer,
                 );
                 continue;
             }
@@ -510,13 +515,8 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             // merged into a separate property and says nothing about the definition behind the reference.
             $compositionSchema = $ownerSchema
                 ->navigate("$this->key/$index")
+                ->withPointer($branchPointer)
                 ->withObjectAssertedByContext($ownerSchema->assertsObject());
-
-            // The single schema of a `not` is wrapped into a list for the iteration (see NotValidatorFactory), which
-            // the schema doesn't contain: its pointer is the `not` itself, not `/not/0`.
-            if ($this->key === 'not') {
-                $compositionSchema = $compositionSchema->withPointer($ownerSchema->getPointer() . '/not');
-            }
 
             $compositionProperty = new CompositionPropertyDecorator(
                 $property->getName(),
@@ -598,12 +598,15 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
      *
      * The branch fails for every value which is provided, so an absent optional property is not
      * denied (see getProvidedCheck()). Used for false branches in allOf/anyOf/oneOf compositions.
+     * The denial is located at the branch ($branchPointer): the branch has no keyword which could
+     * reject the value, the schema `false` itself does.
      */
     protected function createAlwaysFalseBranchProperty(
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         PropertyInterface $property,
         JsonSchema $parentSchema,
+        string $branchPointer,
     ): CompositionPropertyDecorator {
         $propertyFactory = new PropertyFactory();
         $branchSchema = $parentSchema->withJson([]);
@@ -628,13 +631,13 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
         $branchProperty->onResolve(
-            function () use ($branchProperty, $providedCheck): void {
+            function () use ($branchProperty, $providedCheck, $branchPointer): void {
                 $branchProperty->addValidator(
-                    new PropertyValidator(
+                    (new PropertyValidator(
                         $branchProperty,
                         $providedCheck,
                         DeniedPropertyException::class,
-                    ),
+                    ))->withJsonPointer($branchPointer),
                 );
             },
         );

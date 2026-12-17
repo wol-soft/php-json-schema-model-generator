@@ -4,14 +4,9 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Exception;
 
-use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
-use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
-use PHPModelGenerator\Exception\ComposedValue\InvalidComposedValueException;
-use PHPModelGenerator\Exception\Dependency\InvalidSchemaDependencyException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\JSONModelValidationException;
-use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
@@ -19,9 +14,9 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\AdditionalPropertiesAccessor
 use PHPModelGenerator\SchemaProcessor\PostProcessor\UnevaluatedPropertiesAccessorPostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\ExceptionTree;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
-use Throwable;
 
 /**
  * The instance pointer of an exception (ValidationException::getInstancePointer()) locates the value which was
@@ -35,6 +30,8 @@ use Throwable;
  */
 class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
 {
+    use ExceptionTree;
+
     /**
      * The keys of the invalid tuples and the pointers both address the 0-based index of the array (the message reports
      * the first tuple item as "invalid tuple #0"). Additional tuple items are reported at their index below the array.
@@ -449,64 +446,15 @@ class InstancePointerTest extends AbstractPHPModelGeneratorTestCase
 
     private function assertExceptionTree(string $expectedTree, JSONModelValidationException $exception): void
     {
-        $this->assertSame($expectedTree, implode("\n", $this->renderExceptionTree($exception, 0)));
-    }
-
-    /**
-     * @return string[] One line per exception
-     */
-    private function renderExceptionTree(Throwable $exception, int $depth): array
-    {
-        if ($exception instanceof ErrorRegistryException) {
-            return $this->renderExceptionTrees($exception->getErrors(), $depth);
-        }
-
-        $lines = [
-            str_repeat('  ', $depth)
-                . substr(strrchr($exception::class, '\\'), 1)
-                . ' [' . ($exception instanceof ValidationException ? $exception->getInstancePointer()->pointer : '-')
-                . ']',
-        ];
-
-        return array_merge($lines, $this->renderExceptionTrees($this->getNestedExceptions($exception), $depth + 1));
-    }
-
-    /**
-     * @param Throwable[] $exceptions
-     *
-     * @return string[]
-     */
-    private function renderExceptionTrees(array $exceptions, int $depth): array
-    {
-        return array_merge(...array_map(
-            fn(Throwable $exception): array => $this->renderExceptionTree($exception, $depth),
-            $exceptions,
-        ));
-    }
-
-    /**
-     * @return Throwable[]
-     */
-    private function getNestedExceptions(Throwable $exception): array
-    {
-        return match (true) {
-            $exception instanceof InvalidTupleException => array_merge(...array_values($exception->getInvalidTuples())),
-            $exception instanceof InvalidItemException => array_merge(...array_values($exception->getInvalidItems())),
-            // the exceptions of additional, pattern and unevaluated properties and of the property names
-            method_exists($exception, 'getNestedExceptions')
-                => array_merge(...array_values($exception->getNestedExceptions())),
-            $exception instanceof NestedObjectException => [$exception->getNestedException()],
-            $exception instanceof InvalidSchemaDependencyException => [$exception->getDependencyException()],
-            $exception instanceof InvalidComposedValueException => array_merge(...array_map(
-                static fn(ErrorRegistryException $registry): array => $registry->getErrors(),
-                $exception->getCompositionErrorCollection(),
-            )),
-            $exception instanceof ConditionalException => array_values(array_filter([
-                $exception->getIfException(),
-                $exception->getThenException(),
-                $exception->getElseException(),
-            ])),
-            default => [],
-        };
+        $this->assertSame(
+            $expectedTree,
+            implode(
+                "\n",
+                $this->renderExceptionTree(
+                    $exception,
+                    static fn(ValidationException $exception): string => $exception->getInstancePointer()->pointer,
+                ),
+            ),
+        );
     }
 }

@@ -355,7 +355,11 @@ that rejected the value:
 
 The pointer identifies the **schema keyword** that rejected the value, not the data location. For
 object-level constraints such as ``minProperties`` the pointer is relative to the schema root
-(e.g. ``/minProperties``).
+(e.g. ``/minProperties``). A schema ``false``, which rejects every value by itself (e.g. a branch of
+an ``allOf``), is identified by its own pointer (e.g. ``/properties/age/allOf/1``). A property
+without a ``type`` whose ``allOf`` requires an object is validated like a property of the type
+``object``: a value which is no object is rejected with a type error which points to the ``type``
+of the branch requiring the object (e.g. ``/properties/address/allOf/0/type``).
 
 The location of the rejected value inside the provided data is available as a JSON pointer as well,
 e.g. to map the errors to the fields of a form or an API request:

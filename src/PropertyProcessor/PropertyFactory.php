@@ -281,7 +281,7 @@ class PropertyFactory
         $objectJson = $json;
         $objectJson['type'] = 'object';
 
-        return $this->createObjectProperty(
+        $property = $this->createObjectProperty(
             $schemaProcessor,
             $schema,
             $propertyName,
@@ -289,6 +289,15 @@ class PropertyFactory
             $required,
             $isArrayItem,
         );
+
+        // The schema contains no `type`, the type checks are located at the `type` which asserts the object instead
+        $assertionPointer = $getObjectShapeResolver()->locateObjectAssertion($propertySchema);
+
+        if ($assertionPointer !== null) {
+            $this->locateTypeChecksAt($property, $assertionPointer);
+        }
+
+        return $property;
     }
 
     /**
@@ -1397,26 +1406,36 @@ class PropertyFactory
             return;
         }
 
-        $isTypeCheck = static fn(Validator $validator): bool =>
-            $validator->getValidator() instanceof TypeCheckInterface
-            || $validator->getValidator() instanceof InstanceOfValidator;
+        $typeCheckOfDefinition = array_values(
+            array_filter($refProperty->getValidators(), self::isTypeCheck(...)),
+        )[0] ?? null;
 
-        $typeCheckOfDefinition = array_values(array_filter($refProperty->getValidators(), $isTypeCheck))[0] ?? null;
-
-        if ($typeCheckOfDefinition === null) {
-            return;
+        if ($typeCheckOfDefinition !== null) {
+            $this->locateTypeChecksAt($targetProperty, $typeCheckOfDefinition->getValidator()->getJsonPointer());
         }
+    }
 
-        $typeChecks = array_filter($targetProperty->getValidators(), $isTypeCheck);
-        $targetProperty->filterValidators(static fn(Validator $validator): bool => !$isTypeCheck($validator));
+    /**
+     * Replaces the schema pointer of the type checks of $property by $pointer
+     */
+    private function locateTypeChecksAt(PropertyInterface $property, string $pointer): void
+    {
+        $typeChecks = array_filter($property->getValidators(), self::isTypeCheck(...));
+        $property->filterValidators(static fn(Validator $validator): bool => !self::isTypeCheck($validator));
 
         foreach ($typeChecks as $typeCheck) {
-            $targetProperty->addValidator(
-                $typeCheck->getValidator()->withJsonPointer($typeCheckOfDefinition->getValidator()->getJsonPointer()),
+            $property->addValidator(
+                $typeCheck->getValidator()->withJsonPointer($pointer),
                 $typeCheck->getPriority(),
                 $typeCheck->getSourceKey(),
             );
         }
+    }
+
+    private static function isTypeCheck(Validator $validator): bool
+    {
+        return $validator->getValidator() instanceof TypeCheckInterface
+            || $validator->getValidator() instanceof InstanceOfValidator;
     }
 
     /**

@@ -10,6 +10,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 
 class UniqueItemsValidatorFactory extends AbstractValidatorFactory
 {
@@ -25,6 +26,10 @@ class UniqueItemsValidatorFactory extends AbstractValidatorFactory
             return;
         }
 
-        $property->addValidator(new UniqueItemsValidator($property));
+        $property->addValidator(
+            (new UniqueItemsValidator($property))->withJsonPointer(
+                $propertySchema->getPointer() . '/' . JsonSchemaUtil::encodePointer($this->key),
+            ),
+        );
     }
 }
