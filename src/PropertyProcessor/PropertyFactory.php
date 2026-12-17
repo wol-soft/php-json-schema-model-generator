@@ -34,6 +34,7 @@ use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConstValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
+use PHPModelGenerator\Model\Validator\Factory\Composition\AbstractCompositionValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\Type\DeclaredTypeNames;
 use PHPModelGenerator\Model\Validator\InstanceOfValidator;
@@ -599,6 +600,27 @@ class PropertyFactory
                 : $refProperty;
 
             if ($objectProperty->getNestedSchema() !== null) {
+                // A composition next to the reference validates the data of the object, which only a class sees: the
+                // property holds the model. The class of the definition is shared by every reference to it, so the
+                // siblings get a class of their own like object keywords next to the reference (path 1). Creating it
+                // before the reference resolves was rejected: next to a reference to a definition of another type
+                // the composition doesn't describe an object (`{"$ref": <string>, "not": {"maxLength": 2}}`), its
+                // branches would contradict the object type of the class.
+                if (
+                    $mergedSchema === null
+                    && $this->hasComposition(
+                        $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($siblingSchema),
+                        $siblingSchema->getJson(),
+                    )
+                ) {
+                    $mergedSchema = $schemaProcessor->createObjectRefSiblingMergedSchema(
+                        $schema,
+                        $propertyName,
+                        $propertySchema,
+                        $siblingSchema->getJson(),
+                    );
+                }
+
                 if ($mergedSchema !== null) {
                     // Object×object merge path (path 1): transfer the ref's base validators and
                     // properties into the pre-created merged Schema, as RefResolver does for a
@@ -648,7 +670,16 @@ class PropertyFactory
                 }
 
                 $this->wireObjectProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema);
-                $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
+
+                // The property holds the model of the class, like a property of the object type: the class validates
+                // the compositions next to the reference, the composition factories leave them out on the property.
+                $this->applyModifiers(
+                    $schemaProcessor,
+                    $schema,
+                    $targetProperty,
+                    $siblingSchema->withJson(['type' => 'object'] + $siblingSchema->getJson()),
+                    anyOnly: true,
+                );
 
                 // The enum and the const of the definition target the property which holds the object, not the
                 // class of the definition (see OUTER_PROPERTY_KEYWORDS): taking over the class dropped them. Only
@@ -1038,6 +1069,11 @@ class PropertyFactory
      * values and every other value passes, like the same keywords without the reference. Another type next to the
      * reference excludes objects, the object keywords never apply and the merged class stays unused.
      *
+     * Without a type the compositions of the definition are compositions of the class as well, which validates them on
+     * the provided data. On the property they validate the values which aren't objects only. Transferring them to the
+     * property only was rejected: the property holds the model of the class for an object value, which the composition
+     * of the data of an object can't validate (a TypeError for every object).
+     *
      * Rejecting the schema was rejected: a definition without a type doesn't exclude objects, the schema is valid. A
      * reference to a definition of another type keeps the rejection (see mergeProducedPropertyWithSiblings()).
      *
@@ -1067,6 +1103,9 @@ class PropertyFactory
                 $this->warnAboutObjectKeywordsWithoutType($schemaProcessor, $propertyName, $siblingSchema);
             }
 
+            // The class validates the object values against the definition as well: its compositions become
+            // compositions of the class, like the ones of a definition referenced at the root of a schema.
+            $schemaProcessor->transferComposedPropertiesToSchema($refProperty, $mergedSchema);
             $schemaProcessor->generateClassFile($mergedSchema);
 
             $this->wireGuardedObjectClass($schemaProcessor, $schema, $targetProperty, $siblingSchema, $mergedSchema);
@@ -1090,6 +1129,11 @@ class PropertyFactory
         }
 
         $this->applyUntypedReference($targetProperty, $refProperty, $schemaProcessor);
+
+        // The compositions next to the reference and the ones of the definition are compositions of the class as well
+        if ($siblingType === null) {
+            $this->leaveObjectsToTheNestedClass($targetProperty);
+        }
     }
 
     /**
@@ -1680,17 +1724,42 @@ class PropertyFactory
     ): void {
         $builtDraft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($propertySchema);
 
+        $hasObjectClass = $this->hasObjectApplicator($builtDraft, $propertySchema->getJson());
+
         // Object applicators first so the instantiation decorator is registered before any filter
         // decorators the universal modifiers add — mirrors the createObjectProperty ordering.
-        if ($this->hasObjectApplicator($builtDraft, $propertySchema->getJson())) {
+        if ($hasObjectClass) {
             $this->wireUntypedObjectClass($schemaProcessor, $schema, $property, $propertySchema, $propertyName);
         }
 
         // Universal 'any' modifiers on the outer property.
         $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, anyOnly: true);
 
+        // The class built from the schema holds its compositions as well
+        if ($hasObjectClass) {
+            $this->leaveObjectsToTheNestedClass($property);
+        }
+
         // Scalar/array applicators (self-guarding on keyword presence, self-gating on runtime type).
         $this->applyUntypedScalarModifiers($schemaProcessor, $schema, $property, $propertySchema, $builtDraft);
+    }
+
+    /**
+     * The compositions of a property without a type whose nested class describes its object values validate the values
+     * which aren't objects only (see AbstractComposedPropertyValidator::leaveObjectsToTheNestedClass()), the class
+     * holds the compositions as well and validates them on the provided data. Removing the compositions from the
+     * property was rejected: a value which isn't an object is validated by them as well (`"not": {"required": ["a"]}`
+     * rejects every value which isn't an object). Removing them from the class was rejected: the class validates them
+     * on an update of its model, and an unevaluatedProperties of the class reads the properties their branches
+     * evaluate.
+     */
+    private function leaveObjectsToTheNestedClass(PropertyInterface $property): void
+    {
+        foreach ($property->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof AbstractComposedPropertyValidator) {
+                $validator->getValidator()->leaveObjectsToTheNestedClass();
+            }
+        }
     }
 
     /**
@@ -1703,6 +1772,21 @@ class PropertyFactory
     {
         foreach (array_keys($json) as $keyword) {
             if (in_array('object', $builtDraft->getTypesForKeyword($keyword), true)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether the schema holds a composition (allOf, anyOf, oneOf, not, if), by the composition factories the draft
+     * registers.
+     */
+    private function hasComposition(Draft $builtDraft, array $json): bool
+    {
+        foreach ($builtDraft->getTypes()['any']->getModifiers() as $modifier) {
+            if ($modifier instanceof AbstractCompositionValidatorFactory && isset($json[$modifier->getKey()])) {
                 return true;
             }
         }

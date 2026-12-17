@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
@@ -31,7 +32,6 @@ use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPModelGenerator\ValueObject\ImmutableMediaString;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
-use TypeError;
 
 /**
  * Tests for property-level $ref + sibling merge behavior.
@@ -752,13 +752,9 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * A definition without a type which describes an object keeps its compositions on its property as well, as they
-     * may validate a value which isn't an object. Next to other keywords the property holds the model of the class
-     * of the definition, which validates the compositions: taking the compositions over from the property of the
-     * definition passed the model to them, every value ended in a TypeError.
-     *
-     * Known gap: the reference without other keywords (like a property without a type which declares the object
-     * keywords and a composition itself) still passes the model to the compositions of the property. Only that
-     * failure ends the test incomplete, the test turns green by itself once the compositions get the data.
+     * may validate a value which isn't an object. The property holds the model of the class of the definition for an
+     * object value, the class validates the compositions on the provided data: passing the model to the compositions
+     * of the property ended every object value in a TypeError, with and without keywords next to the reference.
      *
      * The class name inside the messages carries a run-specific suffix.
      */
@@ -769,25 +765,29 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $className = $this->generateClassFromFile('RefToCompositionWithoutTypeWithSiblings.json', $configuration);
 
-        $object = new $className(['typedReference' => ['a' => 'y'], 'referenceNextToObjectKeyword' => ['a' => 'z']]);
+        $object = new $className([
+            'plainReference' => ['a' => 'x'],
+            'typedReference' => ['a' => 'y'],
+            'referenceNextToObjectKeyword' => ['a' => 'z'],
+        ]);
+        $this->assertSame('x', $object->getPlainReference()->getA());
         $this->assertSame('y', $object->getTypedReference()->getA());
         $this->assertSame('z', $object->getReferenceNextToObjectKeyword()->getA());
 
-        $propertyNames = ['typedReference', 'referenceNextToObjectKeyword'];
-        $plainReferenceFailsWithTheKnownGap = false;
+        // A value which isn't an object is validated by the compositions of the property: `required` doesn't apply
+        // to it, the `not` rejects it
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['plainReference' => 5],
+            $this->getExpectedExceptionClass($configuration, NotException::class),
+            <<<'MSG'
+            Invalid value for 'plainReference' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
+        );
 
-        try {
-            $this->assertSame('x', (new $className(['plainReference' => ['a' => 'x']]))->getPlainReference()->getA());
-            $propertyNames[] = 'plainReference';
-        } catch (TypeError $error) {
-            if (!str_contains($error->getMessage(), '_getModifiedValues_')) {
-                throw $error;
-            }
-
-            $plainReferenceFailsWithTheKnownGap = true;
-        }
-
-        foreach ($propertyNames as $propertyName) {
+        foreach (['plainReference', 'typedReference', 'referenceNextToObjectKeyword'] as $propertyName) {
             $this->assertInstantiationFailsWithMessage(
                 $className,
                 [$propertyName => ['b' => 1]],
@@ -810,13 +810,6 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
                           - Composition element #1: Failed
                             * Missing required value for 'a'
                     MSG,
-            );
-        }
-
-        if ($plainReferenceFailsWithTheKnownGap) {
-            $this->markTestIncomplete(
-                'Known gap: the compositions of a property without a type which describes an object receive the model '
-                    . 'instead of the data, every object value ends in a TypeError.',
             );
         }
     }

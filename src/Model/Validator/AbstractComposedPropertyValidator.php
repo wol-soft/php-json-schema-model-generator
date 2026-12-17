@@ -27,6 +27,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
 
     private bool $evaluationTrackingEnabled = false;
 
+    private bool $leavesObjectsToTheNestedClass = false;
+
     private ?string $slotKey = null;
 
     public function getCompositionProcessor(): string
@@ -152,6 +154,21 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * The property of the composition holds the model of its nested class for an object value, and the class validates
+     * the composition on the provided data: a property without a type which describes an object (`properties`, ...)
+     * next to a composition. The composition of the property validates the values which aren't objects only, see
+     * buildEvaluationGuard().
+     *
+     * Set explicitly by the place which builds the class from the schema of the composition. Skipping the model of the
+     * nested class for every composition was rejected: a class which doesn't hold the composition would accept every
+     * object without a trace, while the model passed to the composition fails at once.
+     */
+    public function leaveObjectsToTheNestedClass(): void
+    {
+        $this->leavesObjectsToTheNestedClass = true;
+    }
+
+    /**
      * Identifier under which this validator's per-call result (the union of indices claimed
      * by successful array-side branches) is cached on the model instance. When set, the
      * composition template writes the result wholesale to `$this->_compositionAnnotated[$slotKey]`
@@ -215,16 +232,25 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      * was rejected: the const or enum of a branch skips the exception (see JsonValueCheck), so the branch passed and a
      * `not` declined every invalid nested object with a second error.
      *
-     * In direct mode the type check and the instantiation throw before the composition is reached, no condition is
-     * rendered.
+     * In direct mode the type check and the instantiation throw before the composition is reached, these conditions
+     * are not rendered.
+     *
+     * A composition which leaves the objects to the nested class of its property (see leaveObjectsToTheNestedClass())
+     * skips the model of the class in both modes: the class validated the composition on the provided data. Passing
+     * the model to the composition was rejected: the composition validates the data of an object, the model ended in a
+     * TypeError or was rejected by every branch.
      */
     protected function buildEvaluationGuard(): string
     {
-        if (!$this->generatorConfiguration->collectErrors()) {
-            return '';
+        $conditions = [];
+
+        if ($this->leavesObjectsToTheNestedClass) {
+            $conditions[] = sprintf('!($value instanceof %s)', $this->property->getNestedSchema()->getClassName());
         }
 
-        $conditions = [];
+        if (!$this->generatorConfiguration->collectErrors()) {
+            return implode(' && ', $conditions);
+        }
 
         foreach ($this->property->getValidators() as $validator) {
             if ($validator->getValidator() instanceof TypeCheckInterface) {
