@@ -273,7 +273,7 @@ class Issue232Test extends AbstractIssueTestCase
     ): void {
         $className = $this->generateClassFromFile('ReferencesNextToCompositions.json', $configuration);
 
-        foreach ([['a' => 1], ['b' => 1], ['all' => 1], ['all' => 1, 'foo' => 1]] as $valid) {
+        foreach ([['a' => 1], ['b' => 1], ['c' => 1], ['d' => 1], ['all' => 1], ['all' => 1, 'foo' => 1]] as $valid) {
             $this->assertSame(
                 $valid,
                 (new $className(['nestedReferences' => $valid]))->getNestedReferences()->meta()->rawInput(),
@@ -286,6 +286,24 @@ class Issue232Test extends AbstractIssueTestCase
                   Requires to match one composition element but matched 2 elements
                   - Composition element #1: Valid
                   - Composition element #2: Valid
+            MSG;
+
+        // `b` and the reference to `two` match within `one`
+        $bothBranchesOfOne = <<<'MSG'
+            Invalid nested object for property 'nestedReferences':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid value for '%class%' declined by composition constraint
+                      Requires to match one composition element but matched 2 elements
+                      - Composition element #1: Valid
+                      - Composition element #2: Valid
+                      - Composition element #3: Failed
+                        * Missing required value for 'xx'
+                      - Composition element #4: Failed
+                        * Missing required value for 'all'
+                  - Composition element #2: Failed
+                    * Missing required value for 'a'
             MSG;
 
         $xxNextToTwo = <<<'MSG'
@@ -331,23 +349,11 @@ class Issue232Test extends AbstractIssueTestCase
                             * Missing required value for 'a'
                     MSG, null],
                 [['a' => 1, 'b' => 1], $bothBranches, null],
+                [['a' => 1, 'c' => 1], $bothBranches, null],
+                [['a' => 1, 'd' => 1], $bothBranches, null],
                 [['all' => 1, 'a' => 1], $bothBranches, null],
-                [['b' => 1, 'c' => 1], <<<'MSG'
-                    Invalid nested object for property 'nestedReferences':
-                      - Invalid value for '%class%' declined by composition constraint
-                          Requires to match one composition element but matched 0 elements
-                          - Composition element #1: Failed
-                            * Invalid value for '%class%' declined by composition constraint
-                              Requires to match one composition element but matched 2 elements
-                              - Composition element #1: Valid
-                              - Composition element #2: Valid
-                              - Composition element #3: Failed
-                                * Missing required value for 'xx'
-                              - Composition element #4: Failed
-                                * Missing required value for 'all'
-                          - Composition element #2: Failed
-                            * Missing required value for 'a'
-                    MSG, "'b', 'c'"],
+                [['b' => 1, 'c' => 1], $bothBranchesOfOne, "'b', 'c'"],
+                [['b' => 1, 'd' => 1], $bothBranchesOfOne, "'b', 'd'"],
                 [['c' => 1, 'd' => 1], <<<'MSG'
                     Invalid nested object for property 'nestedReferences':
                       - Invalid value for '%class%' declined by composition constraint

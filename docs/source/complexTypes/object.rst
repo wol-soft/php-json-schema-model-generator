@@ -458,13 +458,14 @@ see the note below), or claimed by a
 Unlike ``additionalProperties``, ``unevaluatedProperties`` looks across composition branches:
 a property covered by a branch that ended up succeeding is credited, and a property covered only
 by a branch that failed is not. This holds at every nesting depth — a composition inside another
-composition's branch is resolved the same way, so a name declared only by a branch that lost is
-never credited, and one declared by a branch that won always is. This makes the keyword suitable
-for enforcing "no leftovers" at the outermost schema level while individual branches are free to
-declare their own properties. A branch which succeeds counts also if its composition fails (an
-``allOf`` failing on another branch, a conditional whose ``then`` branch fails after the condition
-succeeded): the object is rejected by the failed composition anyway, and with collected errors
-``unevaluatedProperties`` doesn't report the properties the succeeding branches evaluated.
+composition's branch, written inline or behind a chain of ``$ref``, is resolved the same way, so a
+name declared only by a branch that lost is never credited, and one declared by a branch that won
+always is. This makes the keyword suitable for enforcing "no leftovers" at the outermost schema
+level while individual branches are free to declare their own properties. A branch which succeeds
+counts also if its composition fails (an ``allOf`` failing on another branch, a conditional whose
+``then`` branch fails after the condition succeeded): the object is rejected by the failed
+composition anyway, and with collected errors ``unevaluatedProperties`` doesn't report the
+properties the succeeding branches evaluated.
 
 A ``$ref`` to a schema which declares an ``additionalProperties`` other than ``false`` claims every
 remaining key, exactly as the keyword does on the schema itself: the referenced schema evaluates

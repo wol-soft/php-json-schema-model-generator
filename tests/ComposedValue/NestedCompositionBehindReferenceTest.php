@@ -126,32 +126,30 @@ class NestedCompositionBehindReferenceTest extends AbstractPHPModelGeneratorTest
     }
 
     /**
-     * The root references a definition whose allOf contains a not: the branch has no class which validates the not.
+     * The root references a definition whose allOf contains a not. The root asserts an object, so the untyped branch of
+     * the allOf gets the object type handed down and a class of its own, which validates the not.
      */
     public function testNestedCompositionOfADefinitionReferencedByTheRootIsEnforced(): void
     {
         $className = $this->generateClassFromFile('RootReferenceToANotInAComposition.json');
+        $shortClassName = (new ReflectionClass($className))->getShortName();
 
         $this->assertSame(['name' => 'Hannes'], (new $className(['name' => 'Hannes']))->meta()->rawInput());
 
-        try {
-            new $className(['blocked' => true]);
-            $this->fail('Violated nested composition accepted');
-        } catch (AllOfException $exception) {
-            $shortClassName = (new ReflectionClass($className))->getShortName();
+        $this->expectException(AllOfException::class);
+        $this->expectExceptionMessageMatches(
+            // the class of the branch contains a hash
+            <<<REGEX
+            /^Invalid value for '$shortClassName' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                \* Invalid value for '{$shortClassName}_\w+' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid$/
+            REGEX,
+        );
 
-            $this->assertSame(
-                <<<MSG
-                Invalid value for '$shortClassName' declined by composition constraint
-                  Requires to match all composition elements but matched 0 elements
-                  - Composition element #1: Failed
-                    * Invalid value for '$shortClassName' declined by composition constraint
-                      Requires to match none composition element but matched 1 element
-                      - Composition element #1: Valid
-                MSG,
-                $exception->getMessage(),
-            );
-        }
+        new $className(['blocked' => true]);
     }
 
     private function assertPropertyRejected(string $className, array $data, string $expectedMessagePattern): void

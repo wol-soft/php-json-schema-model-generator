@@ -88,7 +88,8 @@ class JsonSchema
      * Set when an enclosing schema already asserts that the value of this schema is an object: the branches of a
      * composition of an object validate that very value, the schema of a dependency is only ever applied to the object
      * which holds the property, and the target of a class-defining reference is the object of the class. Nothing is
-     * implied by a missing `type` there, so an object-describing schema doesn't need a warning.
+     * implied by a missing `type` there, so an object-describing schema doesn't need a warning, and the untyped
+     * branches of its compositions get the object type handed down (see BranchTypeInheritance).
      *
      * It is carried by the schema instead of being derived from the JSON: the type which the generator hands to a
      * branch is lost next to a `$ref` in the drafts which ignore the siblings of a reference, and the definition behind

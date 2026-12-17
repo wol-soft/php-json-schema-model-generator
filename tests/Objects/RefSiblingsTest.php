@@ -1315,7 +1315,7 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
                   - Invalid value for '{$className}_Nested\w+' declined by composition constraint
                       Requires to match all composition elements but matched 0 elements
                       - Composition element #1: Failed
-                        \* Invalid value for '{$className}_Nested\w+' declined by composition constraint
+                        \* Invalid value for '{$className}_Typed\w+' declined by composition constraint
                           Requires to match at least one composition element
                           - Composition element #1: Failed
                             \* Missing required value for 'mail'

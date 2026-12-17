@@ -1626,6 +1626,76 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
     }
 
     /**
+     * A composition behind a reference to a definition without a type whose branch is a composition again, behind a
+     * second reference or written inline: the property `c` its innermost branch evaluates is evaluated for the
+     * unevaluatedProperties next to the first reference, at a property and at the root of a schema. A branch of the
+     * nested composition which fails evaluates nothing: `d`, declared only by the failed branch, stays unevaluated.
+     *
+     * The class names inside the messages carry a run-specific suffix.
+     */
+    #[DataProvider('compositionKeywordDataProvider')]
+    public function testPropertiesEvaluatedBehindChainedReferencesAreEvaluated(string $compositionKeyword): void
+    {
+        $className = $this->generateClassFromFileTemplate(
+            'CompositionsBehindChainedReferences.json',
+            [$compositionKeyword],
+            escape: false,
+        );
+
+        $propertyNames = [
+            'chained',
+            'inlineNestingBehindReference',
+            'referenceNextToUnevaluated',
+            'failedNestedBranch',
+        ];
+
+        foreach ($propertyNames as $propertyName) {
+            $getter = 'get' . ucfirst($propertyName);
+            $this->assertSame(
+                ['c' => 1],
+                (new $className([$propertyName => ['c' => 1]]))->$getter()->meta()->rawInput(),
+            );
+
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['c' => 1, 'd' => 1]],
+                NestedObjectException::class,
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Provided JSON for '%class%' contains not allowed unevaluated properties ['d']
+                MSG,
+            );
+        }
+
+        $rootClassName = $this->generateClassFromFileTemplate(
+            'CompositionBehindChainedReferencesAtTheRoot.json',
+            [$compositionKeyword],
+            escape: false,
+        );
+
+        $this->assertSame(['c' => 1], (new $rootClassName(['c' => 1]))->meta()->rawInput());
+
+        $this->assertInstantiationFailsWithMessage(
+            $rootClassName,
+            ['c' => 1, 'd' => 1],
+            UnevaluatedPropertiesException::class,
+            "Provided JSON for '%class%' contains not allowed unevaluated properties ['d']",
+        );
+    }
+
+    public static function compositionKeywordDataProvider(): array
+    {
+        return [
+            // every branch of every level evaluates
+            'allOf' => ['allOf'],
+            // the single branch of each level succeeds, its evaluations count like the ones of an allOf branch
+            'anyOf' => ['anyOf'],
+            // the single branch of each level is the one branch which matches
+            'oneOf' => ['oneOf'],
+        ];
+    }
+
+    /**
      * The mirror of the disjunctive case: a key-claiming keyword declared inside a composition
      * that is itself nested inside a branch still claims its keys, so the enclosing accumulator
      * must credit them. Declaring the same keyword one level up (a direct branch of the outer
