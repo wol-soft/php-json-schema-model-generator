@@ -159,10 +159,9 @@ following priority order applies:
    (e.g. ``address``). This produces stable, readable names even for schemas that carry no
    ``title``, ``$id``, or ``$anchor``.
 5. **Inline property name** — when the schema is defined inline directly under a ``properties``
-   keyword, the property key is used without a content hash. Property keys are unique within
-   their containing object, so the combination of parent class name and property key is
-   already collision-free. For example, an inline ``car`` object inside ``Person`` becomes
-   **Person_Car**.
+   keyword, the property key is used without a content hash. For example, an inline ``car``
+   object inside ``Person`` becomes **Person_Car**. Several schemas of one class may declare the
+   same property with different objects, see `Colliding class names`_.
 6. **Array items** — when the schema is the ``items`` of a named array property, the array
    property name is extracted and ``Item`` is appended, making it clear that the class
    represents one element of the array rather than the array itself. For example, the items
@@ -192,6 +191,56 @@ following priority order applies:
     For full control over class naming, implement ``ClassNameGeneratorInterface`` and pass it
     to the generator configuration via
     `setClassNameGenerator() <../gettingStarted.html#class-name-generator>`__.
+
+Colliding class names
+^^^^^^^^^^^^^^^^^^^^^
+
+The branches of a composition and the schemas of `schema dependencies <#schema-dependencies>`__ may declare the same
+property with different objects. A name which is derived from the property (rules 5 and 6, and the ``_Merged_``
+classes of compositions) is then the same for all of them. The class processed first keeps the derived name, every
+further class gets the content hash of its schema appended:
+
+.. code-block:: json
+
+    {
+        "$id": "Contract",
+        "type": "object",
+        "oneOf": [
+            {
+                "properties": {
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                "properties": {
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "registrationNumber": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        ]
+    }
+
+The owner of the first branch is generated as **Contract_Owner**, the owner of the second branch as
+**Contract_Owner{hash}**. Objects with an identical schema share one class without a hash.
+
+A name chosen by the schema author (a ``title``, an ``$id``, an ``$anchor`` or a definition key) and the name of the
+class of a schema file are never changed: a collision of such a name with another class fails the generation with
+``File ... already exists. Make sure object IDs are unique.`` This includes a name which a derived name processed
+earlier already took. Set distinct titles to resolve it. The rule is decided from the schema, so it applies to a custom
+`class name generator <../gettingStarted.html#class-name-generator>`__ as well.
 
 Property Name Normalization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
