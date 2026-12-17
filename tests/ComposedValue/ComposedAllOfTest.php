@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use Closure;
 use Error;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
@@ -899,6 +900,35 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
     public function testTypeListWithACompositionReferencingACompositionDefinitionIsGenerated(
         GeneratorConfiguration $configuration,
     ): void {
+        $this->assertTypeListWithACompositionReferencingACompositionDefinition(
+            $configuration,
+            static fn(string $propertyName): string => $propertyName,
+        );
+    }
+
+    /**
+     * From Draft 2019-09 on the branch is a reference next to the inherited type list: the class of the object variant
+     * references the definition and validates its composition, the message of the definition names the class.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListWithACompositionReferencingACompositionDefinitionIsValidatedByTheClass(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->assertTypeListWithACompositionReferencingACompositionDefinition(
+            $configuration,
+            static fn(string $propertyName): string => '%class%',
+        );
+    }
+
+    /**
+     * @param Closure(string): string $nameOfTheDefinition The name the message of the definition gives the value of
+     *                                                     the property
+     */
+    private function assertTypeListWithACompositionReferencingACompositionDefinition(
+        GeneratorConfiguration $configuration,
+        Closure $nameOfTheDefinition,
+    ): void {
         $className = $this->generateClassFromFile(
             'TypeListWithACompositionReferencingACompositionDefinition.json',
             $configuration,
@@ -923,11 +953,11 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['allOfAnyOf' => ['c' => 1]],
             $this->getExpectedExceptionClass($configuration, AllOfException::class),
-            <<<'MSG'
+            <<<MSG
             Invalid value for 'allOfAnyOf' declined by composition constraint
               Requires to match all composition elements but matched 0 elements
               - Composition element #1: Failed
-                * Invalid value for 'allOfAnyOf' declined by composition constraint
+                * Invalid value for '{$nameOfTheDefinition('allOfAnyOf')}' declined by composition constraint
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Missing required value for 'a'
@@ -940,11 +970,11 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['anyOfAnyOf' => ['c' => 1]],
             $this->getExpectedExceptionClass($configuration, AnyOfException::class),
-            <<<'MSG'
+            <<<MSG
             Invalid value for 'anyOfAnyOf' declined by composition constraint
               Requires to match at least one composition element
               - Composition element #1: Failed
-                * Invalid value for 'anyOfAnyOf' declined by composition constraint
+                * Invalid value for '{$nameOfTheDefinition('anyOfAnyOf')}' declined by composition constraint
                   Requires to match at least one composition element
                   - Composition element #1: Failed
                     * Missing required value for 'a'
@@ -959,11 +989,11 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['allOfAllOf' => ['a' => 1]],
             $this->getExpectedExceptionClass($configuration, AllOfException::class),
-            <<<'MSG'
+            <<<MSG
             Invalid value for 'allOfAllOf' declined by composition constraint
               Requires to match all composition elements but matched 0 elements
               - Composition element #1: Failed
-                * Invalid value for 'allOfAllOf' declined by composition constraint
+                * Invalid value for '{$nameOfTheDefinition('allOfAllOf')}' declined by composition constraint
                   Requires to match all composition elements but matched 1 element
                   - Composition element #1: Valid
                   - Composition element #2: Failed

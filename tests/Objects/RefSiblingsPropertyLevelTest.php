@@ -543,6 +543,122 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A type list with object next to a reference to a definition without a type which consists of a composition: the
+     * class of the object variant validates the composition on the data of an object, the composition of the property
+     * validates the other values. Passing the model of the object variant to the composition of the property ended
+     * every object value in a TypeError.
+     *
+     * The class name inside the messages carries a run-specific suffix.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListNextToAReferenceToACompositionDefinitionValidatesTheObjects(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TypeListNextToAReferenceToACompositionDefinition.json',
+            $configuration,
+        );
+
+        $object = new $className([
+            'objectOrInteger' => ['a' => 1],
+            'nullableObject' => ['b' => 2],
+            'conditionalObject' => ['a' => 1, 'b' => 2],
+            'withProperties' => ['a' => 'x'],
+        ]);
+        $this->assertIsObject($object->getObjectOrInteger());
+        $this->assertIsObject($object->getNullableObject());
+        $this->assertIsObject($object->getConditionalObject());
+        $this->assertSame('x', $object->getWithProperties()->getA());
+
+        $object = new $className([
+            'objectOrInteger' => 3,
+            'nullableObject' => null,
+            'conditionalObject' => ['c' => 1],
+            'withProperties' => null,
+        ]);
+        $this->assertSame(3, $object->getObjectOrInteger());
+        $this->assertNull($object->getNullableObject());
+        $this->assertIsObject($object->getConditionalObject());
+        $this->assertNull($object->getWithProperties());
+
+        $rejections = [
+            [
+                ['objectOrInteger' => ['c' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'objectOrInteger':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Missing required value for 'a'
+                      - Composition element #2: Failed
+                        * Missing required value for 'b'
+                MSG,
+            ],
+            [
+                ['objectOrInteger' => 'x'],
+                InvalidTypeException::class,
+                "Invalid type for 'objectOrInteger': requires ['object', 'int'], got 'string'",
+            ],
+            [
+                ['nullableObject' => ['c' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'nullableObject':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Missing required value for 'a'
+                      - Composition element #2: Failed
+                        * Missing required value for 'b'
+                MSG,
+            ],
+            [
+                ['conditionalObject' => ['a' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'conditionalObject':
+                  - Invalid value for '%class%' declined by conditional composition constraint
+                      - Condition: Valid
+                      - Conditional branch failed:
+                        * Missing required value for 'b'
+                MSG,
+            ],
+            [
+                ['withProperties' => ['c' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'withProperties':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Missing required value for 'a'
+                      - Composition element #2: Failed
+                        * Missing required value for 'b'
+                MSG,
+            ],
+            [
+                ['withProperties' => ['a' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'withProperties':
+                  - Invalid type for 'a': requires 'string', got 'integer'
+                MSG,
+            ],
+        ];
+
+        foreach ($rejections as [$input, $exceptionClass, $message]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                $this->getExpectedExceptionClass($configuration, $exceptionClass),
+                $message,
+            );
+        }
+    }
+
+    /**
      * Without implicit null an optional property rejects a null its type next to the reference doesn't declare.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]

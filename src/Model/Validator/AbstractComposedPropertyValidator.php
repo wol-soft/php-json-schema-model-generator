@@ -27,7 +27,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
 
     private bool $evaluationTrackingEnabled = false;
 
-    private bool $leavesObjectsToTheNestedClass = false;
+    private ?string $nestedClassName = null;
 
     private ?string $slotKey = null;
 
@@ -162,10 +162,13 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      * Set explicitly by the place which builds the class from the schema of the composition. Skipping the model of the
      * nested class for every composition was rejected: a class which doesn't hold the composition would accept every
      * object without a trace, while the model passed to the composition fails at once.
+     *
+     * The class is named explicitly: the class of a property with a type list belongs to its object variant, the
+     * property holds no nested schema itself.
      */
-    public function leaveObjectsToTheNestedClass(): void
+    public function leaveObjectsToTheNestedClass(string $nestedClassName): void
     {
-        $this->leavesObjectsToTheNestedClass = true;
+        $this->nestedClassName = $nestedClassName;
     }
 
     /**
@@ -244,8 +247,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     {
         $conditions = [];
 
-        if ($this->leavesObjectsToTheNestedClass) {
-            $conditions[] = sprintf('!($value instanceof %s)', $this->property->getNestedSchema()->getClassName());
+        if ($this->nestedClassName !== null) {
+            $conditions[] = sprintf('!($value instanceof %s)', $this->nestedClassName);
         }
 
         if (!$this->generatorConfiguration->collectErrors()) {

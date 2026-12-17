@@ -420,7 +420,9 @@ objects the class validates and strings.
 
 The same applies to a definition which consists of an ``enum``, a ``const`` or a composition: the generated accessors are
 typed by its values or branches, but the definition doesn't exclude a value it accepts itself. ``{"$ref":
-"#/$defs/status", "title": "Status"}`` with ``"status": {"enum": ["on", "off", null]}`` accepts ``null``. A
+"#/$defs/status", "title": "Status"}`` with ``"status": {"enum": ["on", "off", null]}`` accepts ``null``. Next to a
+sibling ``type`` list with ``object`` an object value is an instance of a class which validates the composition of the
+definition, the composition validates the other values: ``{"$ref": "#/$defs/aOrB", "type": ["object", "null"]}``. A
 **SchemaException** is thrown if the definition accepts no value of a sibling ``type``. If the reference is a branch of
 an ``anyOf``, ``oneOf``, ``not`` or ``if`` only this branch never matches: ``{"type": "string", "not": {"$ref":
 "#/$defs/numbers"}}`` with ``"numbers": {"enum": [1, 2]}`` accepts every string.

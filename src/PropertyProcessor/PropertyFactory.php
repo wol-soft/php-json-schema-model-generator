@@ -871,9 +871,11 @@ class PropertyFactory
                 $schemaProcessor,
                 $schema,
                 $propertyName,
+                $this->hasCompositionValidator($refProperty),
             );
 
             $this->applyUntypedReference($targetProperty, $refProperty, $schemaProcessor);
+            $this->leaveObjectsToTheClassOfTheObjectVariant($targetProperty);
 
             return;
         }
@@ -1176,14 +1178,19 @@ class PropertyFactory
                 $schemaProcessor,
                 $schema,
                 $propertyName,
+                $this->hasCompositionValidator($refProperty),
             );
         }
 
         $this->applyUntypedReference($targetProperty, $refProperty, $schemaProcessor);
 
+        if (is_array($siblingType)) {
+            $this->leaveObjectsToTheClassOfTheObjectVariant($targetProperty);
+        }
+
         // The compositions next to the reference and the ones of the definition are compositions of the class as well
         if ($siblingType === null) {
-            $this->leaveObjectsToTheNestedClass($targetProperty);
+            $this->leaveObjectsToTheNestedClass($targetProperty, $mergedSchema);
         }
     }
 
@@ -1252,7 +1259,7 @@ class PropertyFactory
         );
 
         // The compositions next to the reference and the ones of the definition are compositions of the class as well
-        $this->leaveObjectsToTheNestedClass($targetProperty);
+        $this->leaveObjectsToTheNestedClass($targetProperty, $targetProperty->getNestedSchema());
     }
 
     /**
@@ -1435,6 +1442,7 @@ class PropertyFactory
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         string $propertyName,
+        bool $objectClassReferencesTheDefinition = false,
     ): void {
         $siblingType = $siblingSchema->getJson()['type'] ?? null;
         $siblingSchemaWithReference = $this->withReference($siblingSchema, $reference);
@@ -1447,6 +1455,7 @@ class PropertyFactory
                 $propertyName,
                 $siblingSchemaWithReference,
                 $siblingType,
+                objectClassReferencesTheDefinition: $objectClassReferencesTheDefinition,
             );
 
             return;
@@ -1876,7 +1885,7 @@ class PropertyFactory
 
         // The class built from the schema holds its compositions as well
         if ($hasObjectClass) {
-            $this->leaveObjectsToTheNestedClass($property);
+            $this->leaveObjectsToTheNestedClass($property, $property->getNestedSchema());
         }
 
         // Scalar/array applicators (self-guarding on keyword presence, self-gating on runtime type).
@@ -1892,12 +1901,28 @@ class PropertyFactory
      * on an update of its model, and an unevaluatedProperties of the class reads the properties their branches
      * evaluate.
      */
-    private function leaveObjectsToTheNestedClass(PropertyInterface $property): void
+    private function leaveObjectsToTheNestedClass(PropertyInterface $property, Schema $nestedSchema): void
     {
         foreach ($property->getValidators() as $validator) {
             if ($validator->getValidator() instanceof AbstractComposedPropertyValidator) {
-                $validator->getValidator()->leaveObjectsToTheNestedClass();
+                $validator->getValidator()->leaveObjectsToTheNestedClass($nestedSchema->getClassName());
             }
+        }
+    }
+
+    /**
+     * A type list with object next to a reference to a definition without a type: the object variant holds the model of
+     * its class for an object value, which the compositions of the definition, built for the provided data, can't
+     * validate (a TypeError for every object). The class of the object variant references a definition with a
+     * composition (see populateMultiTypeProperty()) and validates it, the compositions of the property validate the
+     * values which aren't objects only.
+     */
+    private function leaveObjectsToTheClassOfTheObjectVariant(PropertyInterface $targetProperty): void
+    {
+        $objectVariant = $this->getObjectVariant($targetProperty);
+
+        if ($objectVariant !== null) {
+            $this->leaveObjectsToTheNestedClass($targetProperty, $objectVariant->getNestedSchema());
         }
     }
 
@@ -2195,6 +2220,9 @@ class PropertyFactory
      * @param string[]               $types
      * @param PropertyInterface|null $objectVariant The object variant of the referenced definition, null to build one
      *                                              from $propertySchema
+     * @param bool $objectClassReferencesTheDefinition The class of the object variant keeps the `$ref` of
+     *                                                 $propertySchema to a definition without a type which holds a
+     *                                                 composition
      *
      * @throws SchemaException
      */
@@ -2206,6 +2234,7 @@ class PropertyFactory
         JsonSchema $propertySchema,
         array $types,
         ?PropertyInterface $objectVariant = null,
+        bool $objectClassReferencesTheDefinition = false,
     ): void {
         $json             = $propertySchema->getJson();
         $required         = $property->isRequired();
@@ -2245,7 +2274,11 @@ class PropertyFactory
             //   to a reference to a definition without a type, see withReference()) must not become the reference of
             //   the class root, which resolves it as the whole class and rejects a definition without an object.
             //   Keeping it was rejected for that reason; the validators of the definition are transferred to the
-            //   property by the caller.
+            //   property by the caller. A definition which holds a composition is the exception: the class keeps the
+            //   reference and validates the composition on the data of the object, like the class of the object type
+            //   next to the reference (see applyObjectTypeNextToAReferenceToAComposition()). Transferring the
+            //   composition to the class of the object variant was rejected: the class is shared by every type list
+            //   with the same keywords (it is built without the reference), each definition added its composition.
             // - The universal modifiers run once on the multi-type property (finalizeMultiTypeProperty()), like for
             //   the other variants: applying them to the object variant too was rejected, its validators are taken
             //   over by the multi-type property, so an enum or const violation was reported twice.
@@ -2266,7 +2299,9 @@ class PropertyFactory
                     $schemaProcessor,
                     $schema,
                     $propertyName,
-                    $propertySchema->withJson(array_diff_key($subJson, ['$ref' => true])),
+                    $propertySchema->withJson(
+                        $objectClassReferencesTheDefinition ? $subJson : array_diff_key($subJson, ['$ref' => true]),
+                    ),
                     $required,
                     $isArrayItem,
                     applyUniversalModifiers: false,
