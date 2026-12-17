@@ -414,7 +414,9 @@ accepts strings of 1 to 10 characters only. A ``default`` of the definition is a
 siblings. A definition whose object keywords describe its object values (``"named": {"properties": {...}}``) validates
 the objects by its class next to any sibling as well, every other value passes unless a sibling excludes it:
 ``{"$ref": "#/$defs/named", "description": "..."}`` accepts ``5``, ``{"$ref": "#/$defs/named", "type": "object"}``
-rejects it.
+rejects it. A sibling ``type`` is checked like the ``type`` of a schema without the reference: ``"type": "string"``
+accepts strings only (the object keywords of the definition never apply), ``"type": ["object", "string"]`` accepts the
+objects the class validates and strings.
 
 The same applies to a definition which consists of an ``enum``, a ``const`` or a composition: the generated accessors are
 typed by its values or branches, but the definition doesn't exclude a value it accepts itself. ``{"$ref":

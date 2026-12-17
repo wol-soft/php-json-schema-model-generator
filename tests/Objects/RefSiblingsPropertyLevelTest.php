@@ -442,6 +442,136 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * The type next to a reference to a definition without a type which describes its object values is checked, like
+     * the type of a property without the reference: the type was dropped, every value passed. A type without object
+     * excludes the object values the definition describes, an object fails the type check like any other value of
+     * another type. A type list with object keeps the class of the definition for the object values.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeNextToAReferenceToAnObjectDescribingDefinitionIsChecked(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TypeNextToAReferenceToAnObjectDescribingDefinition.json',
+            $configuration,
+        );
+
+        $object = new $className([
+            'string' => 'ab',
+            'nullableString' => null,
+            'objectOrString' => ['name' => 'n'],
+            'arrayOrObject' => [1],
+        ]);
+        $this->assertSame('ab', $object->getString());
+        $this->assertNull($object->getNullableString());
+        $this->assertSame('n', $object->getObjectOrString()->getName());
+        $this->assertSame([1], $object->getArrayOrObject());
+
+        $object = new $className([
+            'nullableString' => 'cd',
+            'objectOrString' => 'ef',
+            'arrayOrObject' => ['a' => 1, 'b' => 2],
+        ]);
+        $this->assertSame('cd', $object->getNullableString());
+        $this->assertSame('ef', $object->getObjectOrString());
+        $this->assertIsObject($object->getArrayOrObject());
+
+        // the implicit null of an optional property passes the type check, see the test without implicit null
+        $object = new $className(['string' => null, 'objectOrString' => null]);
+        $this->assertNull($object->getString());
+        $this->assertNull($object->getObjectOrString());
+
+        $rejections = [
+            [
+                ['string' => 5],
+                InvalidTypeException::class,
+                "Invalid type for 'string': requires 'string', got 'integer'",
+            ],
+            [
+                ['string' => ['name' => 'n']],
+                InvalidTypeException::class,
+                "Invalid type for 'string': requires 'string', got 'object'",
+            ],
+            [['string' => 'a'], MinLengthException::class, "Value for 'string' must not be shorter than 2"],
+            [
+                ['nullableString' => 5],
+                InvalidTypeException::class,
+                "Invalid type for 'nullableString': requires ['string', 'null'], got 'integer'",
+            ],
+            [
+                ['nullableString' => ['name' => 'n']],
+                InvalidTypeException::class,
+                "Invalid type for 'nullableString': requires ['string', 'null'], got 'object'",
+            ],
+            [
+                ['objectOrString' => 5],
+                InvalidTypeException::class,
+                "Invalid type for 'objectOrString': requires ['object', 'string'], got 'integer'",
+            ],
+            [
+                ['objectOrString' => ['name' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'objectOrString':
+                  - Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            ],
+            [
+                ['arrayOrObject' => 'ab'],
+                InvalidTypeException::class,
+                "Invalid type for 'arrayOrObject': requires ['array', 'object'], got 'string'",
+            ],
+            [
+                ['arrayOrObject' => ['a' => 1]],
+                NestedObjectException::class,
+                <<<'MSG'
+                Invalid nested object for property 'arrayOrObject':
+                  - Provided object for '%class%' must not contain less than 2 properties
+                MSG,
+            ],
+        ];
+
+        foreach ($rejections as [$input, $exceptionClass, $message]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input,
+                $this->getExpectedExceptionClass($configuration, $exceptionClass),
+                $message,
+            );
+        }
+    }
+
+    /**
+     * Without implicit null an optional property rejects a null its type next to the reference doesn't declare.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testTypeNextToAReferenceToAnObjectDescribingDefinitionRejectsNullWithoutImplicitNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'TypeNextToAReferenceToAnObjectDescribingDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            implicitNull: false,
+        );
+
+        $this->assertNull((new $className(['nullableString' => null]))->getNullableString());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['string' => null],
+            InvalidTypeException::class,
+            "Invalid type for 'string': requires 'string', got 'NULL'",
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['objectOrString' => null],
+            InvalidTypeException::class,
+            "Invalid type for 'objectOrString': requires ['object', 'string'], got 'NULL'",
+        );
+    }
+
+    /**
      * The items a referenced definition evaluates count for an unevaluatedItems next to the reference, per schema
      * object: the tuple of the definition, its additionalItems and `items: true` (no validator, read from the JSON of
      * the definition). Reading the schema next to the reference only was rejected: it rejected every item of the

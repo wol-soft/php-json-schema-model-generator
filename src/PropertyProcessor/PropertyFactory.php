@@ -609,6 +609,29 @@ class PropertyFactory
                 : $refProperty;
 
             if ($objectProperty->getNestedSchema() !== null) {
+                // A definition without a type describes its object values only: a type next to the reference which
+                // excludes objects leaves nothing for its class, the keywords apply like the ones next to a reference
+                // to a definition without object keywords. Wiring the class was rejected: an object value was
+                // instantiated before the type check rejected it, which reported the violations of the class instead
+                // of the type.
+                if (
+                    $objectProperty === $refProperty
+                    && !$this->assertsType($refProperty)
+                    && self::excludesObjects($siblingSchema)
+                ) {
+                    $this->applySiblingKeywordsNextToAnUntypedReference(
+                        $targetProperty,
+                        $siblingSchema,
+                        $propertySchema->getJson()['$ref'] ?? null,
+                        $schemaProcessor,
+                        $schema,
+                        $propertyName,
+                    );
+                    $this->applyUntypedReference($targetProperty, $refProperty, $schemaProcessor);
+
+                    return;
+                }
+
                 // A composition next to the reference validates the data of the object, which only a class sees: the
                 // property holds the model. The class of the definition is shared by every reference to it, so the
                 // siblings get a class of their own like object keywords next to the reference (path 1). Creating it
@@ -1177,6 +1200,9 @@ class PropertyFactory
      * was rejected: it added a type check neither the definition nor the keywords next to the reference declare, a
      * `description` next to the reference rejected every value which isn't an object.
      *
+     * A type list with object next to the reference is checked: the class holds the object values, the check accepts
+     * the model of the class as an object. A type without object never gets here, see excludesObjects().
+     *
      * @throws SchemaException
      */
     private function applySiblingsNextToAReferenceToAnObjectDescribingDefinition(
@@ -1194,6 +1220,20 @@ class PropertyFactory
             $siblingSchema,
             $targetProperty->getNestedSchema(),
         );
+
+        $siblingTypes = DeclaredTypeNames::normalize($siblingSchema->getJson()['type'] ?? null);
+
+        if ($siblingTypes !== null) {
+            $targetProperty->addValidator(
+                (new MultiTypeCheckValidator(
+                    $siblingTypes,
+                    $targetProperty,
+                    $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
+                        && !$targetProperty->isRequired(),
+                ))->withJsonPointer($siblingSchema->getPointer() . '/type'),
+                2,
+            );
+        }
         $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
         $this->applyUntypedScalarModifiers(
             $schemaProcessor,
@@ -1359,6 +1399,16 @@ class PropertyFactory
             $property,
             static fn(PropertyValidatorInterface $validator): bool => $validator instanceof TypeCheckInterface,
         );
+    }
+
+    /**
+     * Whether the keywords next to a reference declare a type which excludes objects
+     */
+    private static function excludesObjects(JsonSchema $siblingSchema): bool
+    {
+        $siblingTypes = DeclaredTypeNames::normalize($siblingSchema->getJson()['type'] ?? null);
+
+        return $siblingTypes !== null && !in_array('object', $siblingTypes, true);
     }
 
     private static function isValueKeywordValidator(PropertyValidatorInterface $validator): bool
