@@ -1638,6 +1638,39 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * No value satisfies a type next to a reference to an object definition which excludes objects, like a type next
+     * to a reference to a definition of another scalar type. The type next to the reference was replaced by the object
+     * type of the definition: every object passed.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testTypeNextToAReferenceToAnObjectDefinitionExcludingObjectsThrowsAnException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'value' in file \\S+: \\\$ref resolves to type 'object' but sibling 'type' declares 'string'; "
+                . "the types are incompatible$/",
+        );
+
+        $this->generateClassFromFile('StringNextToAReferenceToAnObjectDefinition.json');
+    }
+
+    /**
+     * A branch of an anyOf which no value satisfies is rejected like the property: the same holds for a type next to a
+     * reference to a definition of another scalar type inside a branch.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testTypeNextToAReferenceToAnObjectDefinitionExcludingObjectsInABranchThrowsAnException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'value' in file \\S+: \\\$ref resolves to type 'object' but sibling 'type' declares 'string'; "
+                . "the types are incompatible$/",
+        );
+
+        $this->generateClassFromFile('StringNextToAReferenceToAnObjectDefinitionInAnyOfBranch.json');
+    }
+
+    /**
      * No value satisfies a type list next to a reference and the type list of the definition if they share no type.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]

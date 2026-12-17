@@ -632,6 +632,14 @@ class PropertyFactory
                     return;
                 }
 
+                // A definition of the object type next to a type which excludes objects accepts no value, like a
+                // definition of another scalar type (see applyScalarSiblingMerge()). The object type of the definition
+                // replaces the type next to the reference below, which accepted every object. A type list next to the
+                // reference is intersected with the type of the definition already (see intersectTypeLists()).
+                if ($objectProperty === $refProperty && $this->assertsType($refProperty)) {
+                    $this->assertSiblingTypeCompatibleWithRef(['object'], $siblingSchema, $propertyName);
+                }
+
                 // A composition next to the reference validates the data of the object, which only a class sees: the
                 // property holds the model. The class of the definition is shared by every reference to it, so the
                 // siblings get a class of their own like object keywords next to the reference (path 1). Creating it

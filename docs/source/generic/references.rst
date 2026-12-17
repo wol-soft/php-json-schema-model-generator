@@ -378,7 +378,10 @@ intersection (for example, ``number`` ∩ ``integer`` → ``int``), narrowing ne
 ``$ref``'d side's own constraints (e.g. ``minimum``) — they're re-applied against the narrowed
 type — and conflicting default values cause a generation-time ``SchemaException``. This merge
 behavior is uniform across every ``$ref``+sibling position: base level, a property-level
-``$ref`` to an object, and a property-level ``$ref`` to a scalar all merge the same way.
+``$ref`` to an object, and a property-level ``$ref`` to a scalar all merge the same way. A
+sibling ``type`` which shares no type with the definition (``{"$ref": "#/$defs/person", "type":
+"string"}`` with an object definition) is rejected with a ``SchemaException``, also inside a
+branch of a composition: no value satisfies both.
 
 **Example — property-level $ref + sibling constraint (Draft 2019-09+)**
 
