@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator\Factory\Object;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\DeniedPropertyValidator;
@@ -223,10 +224,17 @@ trait PropertyDependencyTrait
     private function transferDependentPropertiesToBaseSchema(Schema $dependencySchema, Schema $schema): void
     {
         foreach ($dependencySchema->getProperties() as $dependencyProperty) {
+            // A property referencing a definition is detached: a plain clone of the proxy keeps delegating to the
+            // property shared by every reference to the definition, so removing the validators below would remove
+            // them from all other properties referencing the definition as well.
+            $transferredProperty = $dependencyProperty instanceof PropertyProxy
+                ? $dependencyProperty->detach()
+                : clone $dependencyProperty;
+
             // Registered as a transferred property (not as a property of the base schema): a property which the base
             // schema declares takes precedence, see PropertyMerger::merge().
             $schema->addProperty(
-                (clone $dependencyProperty)
+                $transferredProperty
                     ->setRequired(false)
                     ->setType(null)
                     ->filterValidators(static fn(): bool => false),
