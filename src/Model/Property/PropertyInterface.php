@@ -50,6 +50,11 @@ interface PropertyInterface extends ResolvableInterface
     public function addTypeHintDecorator(TypeHintDecoratorInterface $typeHintDecorator): PropertyInterface;
 
     /**
+     * @return TypeHintDecoratorInterface[]
+     */
+    public function getTypeHintDecorators(): array;
+
+    /**
      * Get a description for the property. If no description is available an empty string will be returned
      */
     public function getDescription(): string;

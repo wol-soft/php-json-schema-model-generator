@@ -92,6 +92,22 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * The items of the array replace the plain array whichever position the array takes in the list of types.
+     * Announcing the plain array next to its items ("array|int[]|string") was rejected: the array is always an array
+     * of the items.
+     */
+    public function testArrayFirstMultiTypeAnnotation(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayFirstMultiTypeProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertSame('int[]|string', $this->getReturnTypeAnnotation($className, 'getProperty'));
+        $this->assertSame('int[]|string', $this->getParameterTypeAnnotation($className, 'setProperty'));
+    }
+
     public function testNullableMultiTypeAnnotation(): void
     {
         $className = $this->generateClassFromFile(
