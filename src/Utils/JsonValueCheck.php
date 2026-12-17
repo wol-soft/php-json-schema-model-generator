@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use PHPModelGenerator\Interfaces\JSONModelInterface;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
@@ -86,12 +88,32 @@ final class JsonValueCheck
      * Normalizing the value of every enum and const was rejected: the generated code of every enum and const of
      * scalars would call the production library for a value which is never a model. Decided when the code is
      * rendered, like skippingFailedInstantiation().
+     *
+     * The data of a model, and the data a generated class validates itself (a BaseProperty), is provided as an object:
+     * the data of an empty object is an empty array, which is reported as `[]`. Only these values are known to be
+     * objects, the empty objects inside their data stay arrays (a decoded JSON value can't tell them from empty
+     * arrays).
      */
     public static function providedValue(array $allowedValues, PropertyInterface $property): string
     {
-        return self::containsStructure($allowedValues) || ObjectInstantiationDecorator::isAppliedTo($property)
-            ? self::normalizedValue(AbstractPropertyValidator::VALIDATED_VALUE_CODE)
-            : AbstractPropertyValidator::VALIDATED_VALUE_CODE;
+        if ($property instanceof BaseProperty) {
+            return sprintf('(object) (%s)', AbstractPropertyValidator::VALIDATED_VALUE_CODE);
+        }
+
+        if (!self::containsStructure($allowedValues) && !ObjectInstantiationDecorator::isAppliedTo($property)) {
+            return AbstractPropertyValidator::VALIDATED_VALUE_CODE;
+        }
+
+        $normalizedValue = self::normalizedValue(AbstractPropertyValidator::VALIDATED_VALUE_CODE);
+
+        return sprintf(
+            // the value code is an expression (`$value ?? null`), instanceof binds stronger than its operators
+            "(%s) instanceof \\%s\n    ? (object) %s\n    : %s",
+            AbstractPropertyValidator::VALIDATED_VALUE_CODE,
+            JSONModelInterface::class,
+            $normalizedValue,
+            $normalizedValue,
+        );
     }
 
     private static function containsStructure(array $allowedValues): bool

@@ -91,7 +91,7 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             ['enumObject' => []],
             EnumException::class,
             <<<'MSG'
-            Value for 'enumObject' must be one of [{"x":"y"},null], got []
+            Value for 'enumObject' must be one of [{"x":"y"},null], got {}
             MSG,
         );
         $assertRejected(
@@ -487,7 +487,7 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             [],
             $this->getExpectedExceptionClass($configuration, EnumException::class),
             <<<'MSG'
-            Value for '%class%' must be one of [{"x":"y"},{"x":"z"}], got []
+            Value for '%class%' must be one of [{"x":"y"},{"x":"z"}], got {}
             MSG,
         );
         $this->assertInstantiationFailsWithMessage(
@@ -541,7 +541,8 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
                 $className,
                 $value,
                 $this->getExpectedExceptionClass($configuration, InvalidConstException::class),
-                sprintf("Value for '%%class%%' must be {\"n\":1,\"x\":\"y\"}, got %s", json_encode($value)),
+                // the data of the class is an object, also if it's empty
+                sprintf("Value for '%%class%%' must be {\"n\":1,\"x\":\"y\"}, got %s", json_encode((object) $value)),
             );
         }
 
@@ -1127,22 +1128,25 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
             (new $className(['enumBranch' => ['b' => 1]]))->getEnumBranch()->meta()->rawInput(),
         );
 
-        foreach (['enumBranch' => 'must be one of [1,2]', 'constBranch' => 'must be 1'] as $propertyName => $rule) {
-            $this->assertRejected(
-                $configuration,
-                $className,
-                [$propertyName => ['a' => 'x']],
-                NestedObjectException::class,
-                <<<MSG
-                Invalid nested object for property '$propertyName':
-                  - Invalid value for '%class%' declined by composition constraint
-                      Requires to match at least one composition element
-                      - Composition element #1: Failed
-                        * Value for '%class%' $rule, got {"a":"x"}
-                      - Composition element #2: Failed
-                        * Missing required value for 'b'
-                MSG,
-            );
+        // the data of an empty object is an object as well, an empty array encodes as [] instead
+        foreach ([[['a' => 'x'], '{"a":"x"}'], [[], '{}']] as [$data, $reportedData]) {
+            foreach (['enumBranch' => 'must be one of [1,2]', 'constBranch' => 'must be 1'] as $propertyName => $rule) {
+                $this->assertRejected(
+                    $configuration,
+                    $className,
+                    [$propertyName => $data],
+                    NestedObjectException::class,
+                    <<<MSG
+                    Invalid nested object for property '$propertyName':
+                      - Invalid value for '%class%' declined by composition constraint
+                          Requires to match at least one composition element
+                          - Composition element #1: Failed
+                            * Value for '%class%' $rule, got $reportedData
+                          - Composition element #2: Failed
+                            * Missing required value for 'b'
+                    MSG,
+                );
+            }
         }
     }
 

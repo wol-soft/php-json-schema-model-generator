@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Utils;
 
 use PHPModelGenerator\Accessor\Meta;
+use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Interfaces\JSONModelInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -97,7 +99,11 @@ class JsonValueCheckTest extends TestCase
             JsonValueCheck::notEqualTo(['b' => 1]),
         );
         $this->assertSame(
-            '\PHPModelGenerator\Utils\JsonValue::normalize($value ?? null)',
+            <<<'CODE'
+            ($value ?? null) instanceof \PHPModelGenerator\Interfaces\JSONModelInterface
+                ? (object) \PHPModelGenerator\Utils\JsonValue::normalize($value ?? null)
+                : \PHPModelGenerator\Utils\JsonValue::normalize($value ?? null)
+            CODE,
             JsonValueCheck::providedValue([['b' => 1]], $this->createProperty()),
         );
     }
@@ -124,20 +130,27 @@ class JsonValueCheckTest extends TestCase
         $this->assertTrue($this->evaluate(JsonValueCheck::notEqualTo([['x' => 'y']]), [$model]));
     }
 
+    /**
+     * A model is provided as an object of its data, also if the data is empty. The models inside a structure and the
+     * structures inside the data of a model are provided as arrays: the data of an empty object can't be told from an
+     * empty array there.
+     */
     public function testProvidedValueOfStructuresIsTheRawInputOfTheModels(): void
     {
         $model = $this->createModel(['x' => 'y', 'inner' => $this->createModel(['n' => 1])]);
 
         $code = JsonValueCheck::providedValue([['x' => 'y'], null], $this->createProperty());
 
-        $this->assertSame(['x' => 'y', 'inner' => ['n' => 1]], $this->evaluate($code, $model));
+        $this->assertSame('{"x":"y","inner":{"n":1}}', $this->format($code, $model));
+        $this->assertSame('{}', $this->format($code, $this->createModel([])));
         $this->assertSame(
-            [['x' => 'y'], ['a' => [1, 'b']]],
-            $this->evaluate($code, [$this->createModel(['x' => 'y']), ['a' => [1, 'b']]]),
+            '[{"x":"y"},{"a":[1,"b"]}]',
+            $this->format($code, [$this->createModel(['x' => 'y']), ['a' => [1, 'b']]]),
         );
-        $this->assertSame('text', $this->evaluate($code, 'text'));
-        $this->assertNull($this->evaluate($code, null));
-        $this->assertSame([], $this->evaluate($code, []));
+        $this->assertSame('[[]]', $this->format($code, [$this->createModel([])]));
+        $this->assertSame('"text"', $this->format($code, 'text'));
+        $this->assertSame('null', $this->format($code, null));
+        $this->assertSame('[]', $this->format($code, []));
     }
 
     public function testProvidedValueOfScalarsIsTheValue(): void
@@ -160,8 +173,26 @@ class JsonValueCheckTest extends TestCase
 
         $code = JsonValueCheck::providedValue(['a', 1], $property);
 
-        $this->assertSame(['x' => 'y'], $this->evaluate($code, $this->createModel(['x' => 'y'])));
-        $this->assertSame('text', $this->evaluate($code, 'text'));
+        $this->assertSame('{"x":"y"}', $this->format($code, $this->createModel(['x' => 'y'])));
+        $this->assertSame('{}', $this->format($code, $this->createModel([])));
+        $this->assertSame('"text"', $this->format($code, 'text'));
+        $this->assertSame('null', $this->format($code, null));
+    }
+
+    /**
+     * The validators of a generated class validate the data of the class, which is an object also if it's empty
+     */
+    public function testProvidedValueOfTheDataOfAGeneratedClassIsAnObject(): void
+    {
+        $property = new BaseProperty('Model', null, new JsonSchema('schema.json', []));
+
+        foreach ([['a', 1], [['x' => 'y']]] as $allowedValues) {
+            $code = JsonValueCheck::providedValue($allowedValues, $property);
+
+            $this->assertSame('{"x":"y"}', $this->format($code, ['x' => 'y']));
+            $this->assertSame('{}', $this->format($code, []));
+            $this->assertSame('{"0":"a"}', $this->format($code, ['a']));
+        }
     }
 
     private function createProperty(): PropertyInterface
@@ -172,6 +203,14 @@ class JsonValueCheckTest extends TestCase
     private function evaluate(string $code, mixed $value): mixed
     {
         return eval('return ' . $code . ';');
+    }
+
+    /**
+     * The provided value as the message of the exception renders it
+     */
+    private function format(string $code, mixed $value): string
+    {
+        return MessageFormatter::format($this->evaluate($code, $value));
     }
 
     private function createModel(array $rawInput): JSONModelInterface
