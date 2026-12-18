@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use PHPModelGenerator\Attributes\JsonPointer;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
@@ -31,6 +32,7 @@ use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPModelGenerator\ValueObject\ImmutableMediaString;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionAttribute;
 use ReflectionClass;
 
 /**
@@ -1482,6 +1484,174 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
                         * Missing required value for 'e'
             MSG,
         );
+    }
+
+    /**
+     * A composition next to a reference which names a property of the definition again, without its type: the property
+     * of the branch was registered in the merged class before the one of the definition, which lost its checks in the
+     * merge, so every value was accepted. The checks apply as if the definition was written inline, also if the branch
+     * which names the property doesn't match.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionNextToAReferenceKeepsTheChecksOfAPropertyItNamesAgain(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'CompositionNamingAPropertyOfTheReferenceAgain.json',
+            $configuration,
+        );
+
+        foreach (['allOf', 'anyOf', 'oneOf', 'conditional', 'withObjectType'] as $propertyName) {
+            $getter = 'get' . ucfirst($propertyName);
+            $this->assertSame('abc', (new $className([$propertyName => ['name' => 'abc']]))->$getter()->getName());
+            $this->assertSame(
+                'string',
+                $this->getReturnTypeNames((new $className([$propertyName => []]))->$getter(), 'getName')[0],
+                $propertyName,
+            );
+
+            foreach ($this->getRejectedNames() as [$data, $violation]) {
+                $this->assertInstantiationFailsWithMessage(
+                    $className,
+                    [$propertyName => $data],
+                    $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                    <<<MSG
+                    Invalid nested object for property '$propertyName':
+                      - $violation
+                    MSG,
+                );
+            }
+        }
+
+        // the first branch matches, the one naming the property again doesn't have to
+        $this->assertSame(
+            'abcd',
+            (new $className(['anyOf' => ['nick' => 1, 'name' => 'abcd']]))->getAnyOf()->getName(),
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['anyOf' => ['nick' => 1, 'name' => 'a']],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'anyOf':
+              - Value for 'name' must not be shorter than 2
+            MSG,
+        );
+
+        // a definition which consists of a reference next to other keywords and leads back to itself
+        $node = (new $className(['recursive' => ['name' => 'abc', 'children' => [['name' => 'ab']]]]))->getRecursive();
+        $this->assertSame('abc', $node->getName());
+        $this->assertSame('ab', $node->getChildren()[0]->getName());
+
+        foreach ($this->getRejectedNames() as [$data, $violation]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['recursive' => ['children' => [$data]]],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property 'recursive':
+                  - Invalid items in array 'children':
+                      - invalid item #0
+                        * $violation
+                MSG,
+            );
+        }
+
+        // a branch which declares the type: the keywords which apply to every type are kept as well, a number is
+        // narrowed to the integer of the branch
+        $narrowed = (new $className(['narrowed' => ['size' => 'small', 'age' => 2.0]]))->getNarrowed();
+        $this->assertSame('small', $narrowed->getSize());
+        $this->assertSame(2, $narrowed->getAge());
+
+        foreach (
+            [
+                [
+                    ['size' => 'tiny'],
+                    'Value for \'size\' must be one of ["small","large",null], got "tiny"',
+                ],
+                [['age' => 0], "Value for 'age' must not be smaller than 1"],
+            ] as [$data, $violation]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['narrowed' => $data],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property 'narrowed':
+                  - $violation
+                MSG,
+            );
+        }
+
+        // the compositions narrow the properties of their own class, not the ones of the definition
+        $named = (new $className(['nameRequired' => ['name' => 'abc']]))->getNameRequired();
+        $this->assertSame(['string'], $this->getReturnTypeNames($named, 'getName'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($named, 'getAge'));
+
+        $plain = (new $className(['plain' => ['age' => 2.5]]))->getPlain();
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($plain, 'getName'));
+        $this->assertSame(['float', 'null'], $this->getReturnTypeNames($plain, 'getAge'));
+        $this->assertNull($plain->getName());
+        $this->assertSame(2.5, $plain->getAge());
+        $this->assertSame(
+            ['/definitions/person/properties/name'],
+            array_map(
+                static fn(ReflectionAttribute $attribute): string => $attribute->getArguments()[0],
+                (new ReflectionClass($plain))->getProperty('name')->getAttributes(JsonPointer::class),
+            ),
+        );
+    }
+
+    /**
+     * The counterpart for a reference at the root of a schema, whose class takes over the definition itself.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionNextToARootReferenceKeepsTheChecksOfAPropertyItNamesAgain(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'CompositionNamingAPropertyOfTheRootReferenceAgain.json',
+            $configuration,
+        );
+
+        $object = new $className(['name' => 'abc', 'size' => 'small', 'age' => 2.0]);
+        $this->assertSame('abc', $object->getName());
+        $this->assertSame('small', $object->getSize());
+        $this->assertSame(2, $object->getAge());
+
+        foreach (
+            [
+                ...$this->getRejectedNames(),
+                [
+                    ['size' => 'tiny'],
+                    'Value for \'size\' must be one of ["small","large",null], got "tiny"',
+                ],
+                [['age' => 0], "Value for 'age' must not be smaller than 1"],
+            ] as [$data, $message]
+        ) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $data,
+                $configuration->collectErrors() ? ErrorRegistryException::class : ValidationException::class,
+                $message,
+            );
+        }
+    }
+
+    /**
+     * Names the definition of the fixtures excludes (a string with at least two characters), the composition next to
+     * the reference only limits their length
+     *
+     * @return array{array<string, mixed>, string}[]
+     */
+    private function getRejectedNames(): array
+    {
+        return [
+            [['name' => 'a'], "Value for 'name' must not be shorter than 2"],
+            [['name' => 1], "Invalid type for 'name': requires 'string', got 'integer'"],
+        ];
     }
 
     /**

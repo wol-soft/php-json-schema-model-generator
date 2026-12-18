@@ -76,8 +76,15 @@ class PropertyProxy extends AbstractProperty
 
     private function detachedProperty(): PropertyInterface
     {
-        $property = $this->getProperty();
+        return self::copy($this->getProperty());
+    }
 
+    /**
+     * A copy of any property which can be changed without changing the property or the definition it references, see
+     * detach()
+     */
+    public static function copy(PropertyInterface $property): PropertyInterface
+    {
         return $property instanceof self ? $property->detach() : clone $property;
     }
 

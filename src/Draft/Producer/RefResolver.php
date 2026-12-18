@@ -11,6 +11,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -252,12 +253,19 @@ class RefResolver implements PropertyProducerInterface
             // PropertyMerger::merge()) so narrowing doesn't silently drop the ref's type-specific
             // constraints (minimum, maximum, …). For properties that only the ref defines, plain
             // registration (null compositionProcessor) is correct — they become root-registered
-            // with no merge needed.
+            // with no merge needed. The class gets copies: the compositions next to the reference change the
+            // properties they name afterwards (type, required, attributes), the class of the definition must not
+            // change with them.
             $existingProperty     = $schema->getProperty($refProperty->getName());
             $compositionProcessor = $existingProperty !== null
                 ? AllOfValidatorFactory::class
                 : null;
-            $schema->addProperty($refProperty, $compositionProcessor, $refProperty->getJsonSchema(), $schemaProcessor);
+            $schema->addProperty(
+                PropertyProxy::copy($refProperty),
+                $compositionProcessor,
+                $refProperty->getJsonSchema(),
+                $schemaProcessor,
+            );
         }
 
         $schema->adoptEvaluatedPropertiesOfReferencedSchema($referencedSchema);

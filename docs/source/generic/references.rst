@@ -383,6 +383,11 @@ sibling ``type`` which shares no type with the definition (``{"$ref": "#/$defs/p
 "string"}`` with an object definition) is rejected with a ``SchemaException``, also inside a
 branch of a composition: no value satisfies both.
 
+A composition next to the ``$ref`` which names a property of the definition again behaves as if the definition was
+written inline: the property keeps the type and the constraints of the definition, the composition validates its
+branches in addition. ``{"$ref": "#/$defs/person", "allOf": [{"properties": {"name": {"maxLength": 3}}}]}`` accepts
+strings with at most three characters as ``name``.
+
 **Example — property-level $ref + sibling constraint (Draft 2019-09+)**
 
 A property schema with ``$ref`` pointing to a string definition and a sibling ``minLength``:

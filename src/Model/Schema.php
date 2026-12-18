@@ -69,6 +69,11 @@ class Schema
     /** The steps which still add content to the schema, see startCreation() */
     private int $pendingCreationSteps = 0;
 
+    private int $pendingTakeOvers = 0;
+
+    /** @var (callable(): void)[] */
+    private array $afterTakeOverCallbacks = [];
+
     /** @var array<string, true> */
     private array $rootRegisteredPropertyNames = [];
 
@@ -218,12 +223,32 @@ class Schema
     public function takeOver(Schema $referencedSchema, callable $copy): void
     {
         $this->startCreation();
+        $this->pendingTakeOvers++;
 
         $referencedSchema->onAllPropertiesResolved(function () use ($copy): void {
             $copy();
 
+            if (--$this->pendingTakeOvers === 0) {
+                foreach ($this->afterTakeOverCallbacks as $callback) {
+                    $callback();
+                }
+
+                $this->afterTakeOverCallbacks = [];
+            }
+
             $this->finishCreation();
         });
+    }
+
+    /**
+     * Run the callback as soon as the content of the referenced schema is copied, immediately if there is none to wait
+     * for (see takeOver()). The schema isn't complete before.
+     */
+    public function afterTakeOver(callable $callback): void
+    {
+        $this->pendingTakeOvers === 0
+            ? $callback()
+            : $this->afterTakeOverCallbacks[] = $callback;
     }
 
     /**

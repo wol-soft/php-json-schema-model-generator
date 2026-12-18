@@ -82,6 +82,18 @@ class SchemaProcessor
      */
     private array $completedReferenceSiblingSchemas = [];
     /**
+     * The base properties of the merged classes by their target file, which hold the compositions next to the reference
+     *
+     * @var array<string, PropertyInterface>
+     */
+    private array $referenceSiblingProperties = [];
+    /**
+     * The completion of the merged classes by their target file, which is requested before their base property exists
+     *
+     * @var array<string, callable(): void>
+     */
+    private array $pendingReferenceSiblingCompletions = [];
+    /**
      * Global index of schemas keyed by the canonical file path or URL returned by
      * SchemaProviderInterface::getRef(). Used to deduplicate external $ref resolutions across
      * all schema processings, making class generation order-independent.
@@ -497,13 +509,19 @@ class SchemaProcessor
         // Process the sibling structural keywords directly into the merged Schema as a base
         // property. This registers sibling-defined properties (via PropertiesValidatorFactory,
         // RequiredPropertyValidator, etc.) on the merged Schema before the $ref's properties
-        // are wired in with allOf semantics.
-        (new PropertyFactory())->create(
+        // are wired in with allOf semantics. The properties of the compositions next to the $ref
+        // follow the $ref's properties, see completeObjectRefSiblingMergedSchema().
+        $this->referenceSiblingProperties[$targetFile] = (new PropertyFactory())->createBaseProperty(
             $this,
             $mergedSchema,
             $mergedClassName,
             $mergedSchemaJson,
         );
+
+        if (isset($this->pendingReferenceSiblingCompletions[$targetFile])) {
+            $this->pendingReferenceSiblingCompletions[$targetFile]();
+            unset($this->pendingReferenceSiblingCompletions[$targetFile]);
+        }
 
         return $mergedSchema;
     }
@@ -530,21 +548,41 @@ class SchemaProcessor
      * its class. The first property sharing the merged Schema completes it: a second transfer would validate the
      * referenced schema twice, a second render job fails ("already exists").
      *
+     * The keywords next to the reference may lead back to the property (`"node": {"$ref": ..., "properties":
+     * {"children": {"items": {"$ref": <node>}}}}`), which requests the completion while they are still being processed.
+     * It waits for them: the properties of their compositions follow the ones of the referenced schema.
+     *
      * @param (callable(): void)|null $transferReferencedSchema
      */
     public function completeObjectRefSiblingMergedSchema(
         Schema $mergedSchema,
         ?callable $transferReferencedSchema = null,
     ): void {
-        if (isset($this->completedReferenceSiblingSchemas[$mergedSchema->getTargetFileName()])) {
+        $targetFile = $mergedSchema->getTargetFileName();
+
+        if (isset($this->completedReferenceSiblingSchemas[$targetFile])) {
             return;
         }
 
-        $this->completedReferenceSiblingSchemas[$mergedSchema->getTargetFileName()] = true;
+        if (!isset($this->referenceSiblingProperties[$targetFile])) {
+            $this->pendingReferenceSiblingCompletions[$targetFile] ??= fn() =>
+                $this->completeObjectRefSiblingMergedSchema($mergedSchema, $transferReferencedSchema);
+
+            return;
+        }
+
+        $this->completedReferenceSiblingSchemas[$targetFile] = true;
 
         if ($transferReferencedSchema !== null) {
             $transferReferencedSchema();
         }
+
+        $mergedSchema->afterTakeOver(
+            fn() => $this->transferComposedPropertiesToSchema(
+                $this->referenceSiblingProperties[$targetFile],
+                $mergedSchema,
+            ),
+        );
 
         $mergedSchema->finishCreation();
 
@@ -1207,7 +1245,7 @@ class SchemaProcessor
         // Keeping it on the transferred property was rejected: the model then enforces the dependency of a
         // oneOf/anyOf branch also for data matching another branch, and reports a violation of an allOf branch twice.
         // The same holds for a contains, a uniqueItems and an unevaluatedItems: false, which never convert the value.
-        $transferredProperty = ($property instanceof PropertyProxy ? $property->detach() : clone $property)
+        $transferredProperty = PropertyProxy::copy($property)
             ->filterValidators(static fn(Validator $container): bool => match (true) {
                 $container->getValidator() instanceof DependencyValidatorInterface,
                 $container->getValidator() instanceof UniqueItemsValidator,

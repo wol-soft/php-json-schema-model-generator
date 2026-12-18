@@ -25,6 +25,7 @@ use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -177,7 +178,7 @@ class PropertyFactory
                 $required,
                 $isArrayItem,
             ),
-            'base'   => $this->createBaseProperty($schemaProcessor, $schema, $propertyName, $propertySchema),
+            'base'   => $this->createRootProperty($schemaProcessor, $schema, $propertyName, $propertySchema),
             'any'    => $this->createUntypedProperty(
                 $schemaProcessor,
                 $schema,
@@ -452,16 +453,18 @@ class PropertyFactory
         // For non-exclusive producers, strip producer keywords so only sibling keywords remain.
         $json        = $propertySchema->getJson();
         $siblingJson = array_diff_key($json, $producers);
+        $baseProperty = null;
 
         if (isset($json['type']) && $json['type'] === 'base') {
             // Base level: process sibling content first so that sibling properties are
             // root-registered before the producer contributes its properties. Producer
             // properties that collide with already-registered sibling names are then merged
             // with allOf semantics (type intersection, default-conflict detection) by the
-            // producer. The base-level marker 'type':'base' counts as one entry, so we only
-            // create a base property when additional sibling keywords are present (count > 1).
+            // producer. The compositions of the siblings contribute their properties last, see
+            // createBaseProperty(). The base-level marker 'type':'base' counts as one entry, so we
+            // only create a base property when additional sibling keywords are present (count > 1).
             if (count($siblingJson) > 1) {
-                $this->createBaseProperty(
+                $baseProperty = $this->createBaseProperty(
                     $schemaProcessor,
                     $schema,
                     $propertyName,
@@ -495,6 +498,12 @@ class PropertyFactory
             ),
             $producers,
         );
+
+        if ($baseProperty !== null) {
+            $schema->afterTakeOver(
+                static fn() => $schemaProcessor->transferComposedPropertiesToSchema($baseProperty, $schema),
+            );
+        }
 
         return array_values($produced)[0];
     }
@@ -828,12 +837,14 @@ class PropertyFactory
         // Properties are transferred with allOf semantics for collisions. Pass the referenced property's own
         // JsonSchema as the constraint-reapplication source (see PropertyMerger::merge()) so a colliding property
         // that narrows type doesn't silently lose its type-specific constraints (minimum, maximum, …).
+        // The merged class gets copies: its compositions change the properties they name afterwards (type, required,
+        // attributes), the class of the definition must not change with them.
         foreach ($referencedSchema->getProperties() as $referencedProperty) {
             $compositionProcessor = $mergedSchema->getProperty($referencedProperty->getName()) !== null
                 ? AllOfValidatorFactory::class
                 : null;
             $mergedSchema->addProperty(
-                $referencedProperty,
+                PropertyProxy::copy($referencedProperty),
                 $compositionProcessor,
                 $referencedProperty->getJsonSchema(),
                 $schemaProcessor,
@@ -1798,12 +1809,38 @@ class PropertyFactory
     }
 
     /**
-     * Handle a root-level schema (type=base): set up definitions, run all Draft modifiers,
-     * then transfer any composed properties to the schema.
+     * Handle a root-level schema (type=base) without a reference: the properties of the schema itself are followed by
+     * the ones of its compositions.
      *
      * @throws SchemaException
      */
-    private function createBaseProperty(
+    private function createRootProperty(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        string $propertyName,
+        JsonSchema $propertySchema,
+    ): PropertyInterface {
+        $property = $this->createBaseProperty($schemaProcessor, $schema, $propertyName, $propertySchema);
+
+        $schemaProcessor->transferComposedPropertiesToSchema($property, $schema);
+
+        return $property;
+    }
+
+    /**
+     * Set up the definitions of a root-level schema and run all Draft modifiers. The schema doesn't hold the properties
+     * of its compositions afterwards: the caller transfers them (SchemaProcessor::transferComposedPropertiesToSchema())
+     * once every property the schema declares itself is registered, which includes the ones of a definition referenced
+     * next to the compositions.
+     *
+     * Transferring them before the definition was rejected: the property of a branch carries no checks, as the
+     * composition validates its branches. Merging the property of the definition into it dropped the checks of the
+     * definition, `{"$ref": <name is a string>, "allOf": [{"properties": {"name": {"maxLength": 3}}}]}` accepted
+     * every name.
+     *
+     * @throws SchemaException
+     */
+    public function createBaseProperty(
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         string $propertyName,
@@ -1815,8 +1852,6 @@ class PropertyFactory
         $objectJson         = $propertySchema->getJson();
         $objectJson['type'] = 'object';
         $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema->withJson($objectJson));
-
-        $schemaProcessor->transferComposedPropertiesToSchema($property, $schema);
 
         return $property;
     }
