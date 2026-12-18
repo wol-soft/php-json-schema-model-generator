@@ -665,10 +665,13 @@ class PropertyFactory
                     // Object×object merge path (path 1)
                     $schemaProcessor->completeObjectRefSiblingMergedSchema(
                         $mergedSchema,
-                        fn() => $this->transferReferencedObjectToMergedSchema(
+                        fn() => $mergedSchema->takeOver(
                             $objectProperty->getNestedSchema(),
-                            $mergedSchema,
-                            $schemaProcessor,
+                            fn() => $this->transferReferencedObjectToMergedSchema(
+                                $objectProperty->getNestedSchema(),
+                                $mergedSchema,
+                                $schemaProcessor,
+                            ),
                         ),
                     );
 
@@ -793,6 +796,10 @@ class PropertyFactory
         $refProperty->onResolve(
             fn() => $this->locateTypeChecksAtTheDefinition($targetProperty, $refProperty, $siblingSchema),
         );
+
+        // The property holds no type and no class before the definition is merged. A reference to this property took it
+        // for a definition without a type and ignored everything the definition declares.
+        $targetProperty->resolveAfter($refProperty);
 
         return $targetProperty;
     }

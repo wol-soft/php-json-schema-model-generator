@@ -326,12 +326,16 @@ class SchemaProcessor
         $json = $jsonSchema->getJson();
         $json['type'] = 'base';
 
+        $schema->startCreation();
+
         (new PropertyFactory())->create(
             $this,
             $schema,
             $className,
             $jsonSchema->withJson($json),
         );
+
+        $schema->finishCreation();
 
         $this->generateClassFile($schema);
 
@@ -487,6 +491,8 @@ class SchemaProcessor
 
         // Registered before the siblings are processed: they may lead back to the same property.
         $this->referenceSiblingSchemas[$targetFile] = $mergedSchema;
+        // Finished by completeObjectRefSiblingMergedSchema()
+        $mergedSchema->startCreation();
 
         // Process the sibling structural keywords directly into the merged Schema as a base
         // property. This registers sibling-defined properties (via PropertiesValidatorFactory,
@@ -539,6 +545,8 @@ class SchemaProcessor
         if ($transferReferencedSchema !== null) {
             $transferReferencedSchema();
         }
+
+        $mergedSchema->finishCreation();
 
         $this->generateClassFile($mergedSchema);
     }

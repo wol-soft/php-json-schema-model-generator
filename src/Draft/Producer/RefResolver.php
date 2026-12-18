@@ -213,6 +213,26 @@ class RefResolver implements PropertyProducerInterface
             );
         }
 
+        $schema->takeOver(
+            $property->getNestedSchema(),
+            fn() => $this->transferReferencedSchema($schemaProcessor, $schema, $property->getNestedSchema()),
+        );
+
+        $this->applyValueKeywordsToTheClass($schemaProcessor, $schema, $propertyName, $propertySchema);
+
+        return $property;
+    }
+
+    /**
+     * Copy the properties and the object-level constraints of the schema a reference at the root of a class leads to
+     *
+     * @throws SchemaException
+     */
+    private function transferReferencedSchema(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        Schema $referencedSchema,
+    ): void {
         // A referenced schema that is itself a composition (e.g. an allOf of further $refs, as
         // built by the object-shape re-routing) enforces requiredness and cross-branch constraints
         // via its OWN base validator, not via validators attached to the individual transferred
@@ -221,11 +241,11 @@ class RefResolver implements PropertyProducerInterface
         // which live on the referenced schema's base validators rather than on any property.
         // Without transferring them here, a base-level $ref silently drops every constraint that
         // is not attached to an individual property.
-        foreach ($property->getNestedSchema()->getBaseValidators() as $baseValidator) {
+        foreach ($referencedSchema->getBaseValidators() as $baseValidator) {
             $schema->addBaseValidator($baseValidator);
         }
 
-        foreach ($property->getNestedSchema()->getProperties() as $refProperty) {
+        foreach ($referencedSchema->getProperties() as $refProperty) {
             // Use allOf semantics when a sibling has already registered this property name so
             // that type-intersection narrowing and default-conflict detection apply, and pass
             // the ref property's own JsonSchema as the constraint-reapplication source (see
@@ -240,11 +260,7 @@ class RefResolver implements PropertyProducerInterface
             $schema->addProperty($refProperty, $compositionProcessor, $refProperty->getJsonSchema(), $schemaProcessor);
         }
 
-        $schema->adoptEvaluatedPropertiesOfReferencedSchema($property->getNestedSchema());
-
-        $this->applyValueKeywordsToTheClass($schemaProcessor, $schema, $propertyName, $propertySchema);
-
-        return $property;
+        $schema->adoptEvaluatedPropertiesOfReferencedSchema($referencedSchema);
     }
 
     /**

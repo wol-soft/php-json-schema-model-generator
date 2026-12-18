@@ -8,7 +8,10 @@ use PHPModelGenerator\Attributes\SchemaName;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Object\AdditionalPropertiesException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -931,6 +934,52 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('second', $object->getIdScoped()->getTarget()->getNote());
     }
 
+    /**
+     * The items of a definition reference a file which is nothing but a reference to this definition. The class of the
+     * file took over the definition while it was still being built: the class had no properties and accepted every
+     * object.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testRecursionOverAFileReferencingTheDefinitionTakesOverTheWholeDefinition(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->generateDirectory(
+            'RecursionOverAReferencingFile',
+            $configuration->setNamespacePrefix('RecursionOverAReferencingFile' . uniqid()),
+        );
+
+        $catalogClassName = "\\{$this->lastGeneratedNamespacePrefix}\\Catalog";
+        $nodeClassName = "\\{$this->lastGeneratedNamespacePrefix}\\Node";
+
+        $node = new $nodeClassName(['children' => [['name' => 'child']], 'name' => 'node']);
+        $this->assertSame('node', $node->getName());
+        $this->assertSame('child', $node->getChildren()[0]->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $nodeClassName,
+            ['name' => 1],
+            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+            "Invalid type for 'name': requires 'string', got 'integer'",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $nodeClassName,
+            ['other' => 1],
+            $this->getExpectedExceptionClass($configuration, AdditionalPropertiesException::class),
+            "Provided JSON for '%class%' contains not allowed additional properties ['other']",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $catalogClassName,
+            ['root' => ['children' => [['name' => 1]]]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'root':
+              - Invalid items in array 'children':
+                  - invalid item #0
+                    * Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
+    }
+
     public function testInvalidBaseReferenceThrowsAnException(): void
     {
         $this->expectException(SchemaException::class);
@@ -1242,13 +1291,30 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
         // classes, not a second copy of A.
         $this->assertCount(3, $this->getGeneratedFiles());
 
-        // The class closing the cycle carries the referenced composition but no accessors of its
-        // own. That is a pre-existing limitation of recursive cross-file references (master
-        // generates the identical class), asserted here so that this test pins only the
-        // one-class-per-file guarantee and any future improvement surfaces as a named failure
-        // rather than silently changing what this test appears to cover.
-        $this->assertIsObject($object->getParent());
-        $this->assertFalse(method_exists($object->getParent(), 'getName'));
+        // The class which closes the cycle takes over the properties of B as well, on every level
+        $object = new $aClass(['parent' => ['name' => 'Dieter', 'parent' => ['name' => 'Anna']]]);
+        $this->assertSame('Dieter', $object->getParent()->getName());
+        $this->assertSame('Anna', $object->getParent()->getParent()->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $aClass,
+            ['parent' => ['parent' => ['name' => 1]]],
+            AllOfException::class,
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid nested object for property 'parent':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Invalid nested object for property 'parent':
+                          - Invalid value for '%class%' declined by composition constraint
+                              Requires to match all composition elements but matched 0 elements
+                              - Composition element #1: Failed
+                                * Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
     }
 
     // -------------------------------------------------------------------------

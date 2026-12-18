@@ -66,6 +66,9 @@ class Schema
     /** @var callable[] */
     private array $onAllPropertiesResolvedCallbacks = [];
 
+    /** The steps which still add content to the schema, see startCreation() */
+    private int $pendingCreationSteps = 0;
+
     /** @var array<string, true> */
     private array $rootRegisteredPropertyNames = [];
 
@@ -175,13 +178,52 @@ class Schema
         return $this->description;
     }
 
+    /**
+     * A schema in creation may have resolved every property registered up to now, the callback has to see all of them.
+     */
     public function onAllPropertiesResolved(callable $callback): self
     {
-        $this->resolvedProperties === count($this->properties)
+        $this->pendingCreationSteps === 0 && $this->resolvedProperties === count($this->properties)
             ? $callback()
             : $this->onAllPropertiesResolvedCallbacks[] = $callback;
 
         return $this;
+    }
+
+    /**
+     * Start a step which adds content (properties, validators) to the schema. A schema which references itself is
+     * reachable before it is complete, so a reader which copies the content waits for the last step, see
+     * onAllPropertiesResolved().
+     */
+    public function startCreation(): void
+    {
+        $this->pendingCreationSteps++;
+    }
+
+    public function finishCreation(): void
+    {
+        $this->pendingCreationSteps--;
+
+        $this->callOnAllPropertiesResolvedCallbacks();
+    }
+
+    /**
+     * Copy content of a referenced schema into this schema as soon as the referenced schema is complete. This schema
+     * isn't complete before, either.
+     *
+     * Copying immediately was rejected: a reference inside the definition it references (`{"children": {"items":
+     * {"$ref": <the definition>, "minProperties": 1}}, "name": ...}`) copied the definition without the content which
+     * follows the reference, the copy accepted every `name`.
+     */
+    public function takeOver(Schema $referencedSchema, callable $copy): void
+    {
+        $this->startCreation();
+
+        $referencedSchema->onAllPropertiesResolved(function () use ($copy): void {
+            $copy();
+
+            $this->finishCreation();
+        });
     }
 
     /**
@@ -385,7 +427,14 @@ class Schema
 
     private function onPropertyResolved(): void
     {
-        if (++$this->resolvedProperties === count($this->properties)) {
+        $this->resolvedProperties++;
+
+        $this->callOnAllPropertiesResolvedCallbacks();
+    }
+
+    private function callOnAllPropertiesResolvedCallbacks(): void
+    {
+        if ($this->pendingCreationSteps === 0 && $this->resolvedProperties === count($this->properties)) {
             foreach ($this->onAllPropertiesResolvedCallbacks as $callback) {
                 $callback();
 

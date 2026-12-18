@@ -1485,6 +1485,159 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A definition which references itself next to another keyword: the merged class of the reference took over the
+     * definition while it was still being built. The properties declared after the reference, the property which holds
+     * the reference and the object keywords of the definition were missing, so every value was accepted for them.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testReferenceNextToOtherKeywordsInsideItsDefinitionTakesOverTheWholeDefinition(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'ReferenceNextToOtherKeywordsInsideItsDefinition.json',
+            $configuration,
+            originalClassNames: true,
+        );
+        $parent = ['parent' => ['name' => 'parent']];
+
+        // `unevaluated` accepts the properties of the definition and the ones next to the reference, `composed` takes
+        // over the accessors of the definition, `linked` references itself without other keywords as well, `forest`
+        // leads to the recursive definition by another definition
+        $children = [['name' => 'first', 'children' => [['name' => 'second']]]];
+        $propertyNames = ['tree', 'closed', 'shared', 'chain', 'unevaluated', 'linked', 'forest'];
+        foreach ([...$propertyNames, 'composed'] as $propertyName) {
+            $child = (new $className([$propertyName => ['children' => $children]] + $parent))
+                ->{'get' . ucfirst($propertyName)}()
+                ->getChildren()[0];
+
+            $this->assertSame('first', $child->getName(), $propertyName);
+            $this->assertSame('second', $child->getChildren()[0]->getName(), $propertyName);
+        }
+
+        foreach (['shared', 'chain', 'unevaluated', 'composed'] as $propertyName) {
+            $child = (new $className([$propertyName => ['children' => [['size' => 3]]]] + $parent))
+                ->{'get' . ucfirst($propertyName)}()
+                ->getChildren()[0];
+
+            $this->assertSame(3, $child->getSize(), $propertyName);
+        }
+
+        // a property declared after the reference, on the first and on the second level of the recursion
+        foreach ($propertyNames as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['children' => [['name' => 1]]]] + $parent,
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Invalid items in array 'children':
+                      - invalid item #0
+                        * Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            );
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['children' => [['children' => [['name' => 1]]]]]] + $parent,
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Invalid items in array 'children':
+                      - invalid item #0
+                        * Invalid items in array 'children':
+                          - invalid item #0
+                            * Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        // a property of the definition which references the definition without other keywords
+        $this->assertSame(
+            'next',
+            (new $className(['linked' => ['children' => [['next' => ['name' => 'next']]]]] + $parent))
+                ->getLinked()
+                ->getChildren()[0]
+                ->getNext()
+                ->getName(),
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['linked' => ['children' => [['next' => ['name' => 1]]]]] + $parent,
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'linked':
+              - Invalid items in array 'children':
+                  - invalid item #0
+                    * Invalid nested object for property 'next':
+                      - Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
+
+        // an object keyword of the definition
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['closed' => ['children' => [['other' => 1]]]] + $parent,
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'closed':
+              - Invalid items in array 'children':
+                  - invalid item #0
+                    * Provided JSON for '%class%' contains not allowed additional properties ['other']
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['unevaluated' => ['children' => [['other' => 1]]]] + $parent,
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'unevaluated':
+              - Invalid items in array 'children':
+                  - invalid item #0
+                    * Provided JSON for '%class%' contains not allowed unevaluated properties ['other']
+            MSG,
+        );
+
+        // a required property outside the definition resolves the reference while the definition is being built
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['parent' => ['child' => ['name' => 1]]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'parent':
+              - Invalid nested object for property 'child':
+                  - Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
+
+        // the reference in the `not` matches a valid object only
+        $this->assertInstanceOf($className, new $className(['negated' => ['child' => ['name' => 1]]] + $parent));
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['negated' => ['child' => ['name' => 'child']]] + $parent,
+            $this->getExpectedExceptionClass($configuration, NotException::class),
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
+        );
+
+        // Two definitions which only reference each other never lead to an object definition the class could wait for.
+        // The result of such a schema is undefined by the specification: only the own keywords of the definition are
+        // asserted.
+        $this->assertNotNull((new $className(['cycle' => ['a' => 1]] + $parent))->getCycle());
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['cycle' => []] + $parent,
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'cycle':
+              - Provided object for '%class%' must not contain less than 1 properties
+            MSG,
+        );
+    }
+
+    /**
      * One definition used as a class of its own (`plain`) and, next to that, merged with sibling properties
      * (`nested`). The merge transfers the composition validator of the definition onto the merged class, so one
      * validator instance is rendered into two classes. The helper method it needs was registered on whichever class
