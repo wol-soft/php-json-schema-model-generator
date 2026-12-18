@@ -307,9 +307,14 @@ class RenderHelper
         if (!$validator instanceof ExtractedMethodValidator) {
             $setUp = $validator->getValidatorSetUp();
 
+            $check = $validator->getCheck();
+            $error = $this->validationError($validator);
+
             $code = ($setUp !== '' ? "{$setUp}\n" : '')
-                . 'if ' . self::formatCondition($validator->getCheck(), 0)
-                . " {\n    " . self::indent($this->validationError($validator), 1) . "\n}";
+                // a validator which rejects every value (e.g. of the schema `false`) needs no condition
+                . ($check === 'true'
+                    ? $error
+                    : 'if ' . self::formatCondition($check, 0) . " {\n    " . self::indent($error, 1) . "\n}");
 
             return self::indent($code, $indentLevel);
         }
