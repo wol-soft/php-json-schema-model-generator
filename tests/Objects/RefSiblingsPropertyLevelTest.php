@@ -1342,6 +1342,149 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A property which is declared identically on the root and in a composition branch: the object keywords or the
+     * composition next to the reference were merged into a class for each declaration, both classes got the same name
+     * and the generation failed ("already exists"). The declarations share one class, like identical declarations
+     * without a reference. The class names are kept: the suffix the test case appends to every class name would hide
+     * the collision.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testIdenticalReferenceSiblingsInACompositionBranchShareOneClass(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'IdenticalReferenceSiblingsInACompositionBranch.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $object = new $className([
+            'keywords' => ['a' => 'first', 'b' => 1],
+            'composition' => ['a' => 'second'],
+            'untyped' => ['b' => 2, 'd' => 'third'],
+            'untypedObject' => ['b' => 3, 'e' => 'fourth'],
+        ]);
+        $this->assertSame('first', $object->getKeywords()->getA());
+        $this->assertSame(1, $object->getKeywords()->getB());
+        $this->assertSame('second', $object->getComposition()->getA());
+        $this->assertSame(2, $object->getUntyped()->getB());
+        $this->assertSame(3, $object->getUntypedObject()->getB());
+
+        // neither the definition nor the keywords next to the reference apply to a value which is no object
+        $this->assertSame(4, (new $className(['untyped' => 4]))->getUntyped());
+
+        // the second branch accepts the object: only the declaration on the root rejects it
+        $rejections = [
+            // the keywords next to the reference and the ones of the definition
+            [['keywords' => ['b' => 'x']], "Invalid type for 'b': requires 'int', got 'string'", 'keywords'],
+            [['keywords' => ['a' => 1]], "Invalid type for 'a': requires 'string', got 'integer'", 'keywords'],
+            [['composition' => ['a' => 1]], "Invalid type for 'a': requires 'string', got 'integer'", 'composition'],
+            [['untyped' => ['b' => 'x', 'd' => 1]], "Invalid type for 'b': requires 'int', got 'string'", 'untyped'],
+            [
+                ['untypedObject' => ['b' => 'x', 'e' => 1]],
+                "Invalid type for 'b': requires 'int', got 'string'",
+                'untypedObject',
+            ],
+        ];
+
+        foreach ($rejections as [$input, $error, $propertyName]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input + ['z' => 1],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - $error
+                MSG,
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['composition' => ['c' => 1], 'z' => 1],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'composition':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['untyped' => ['b' => 1], 'z' => 1],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'untyped':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'd'
+                  - Composition element #2: Failed
+                    * Missing required value for 'e'
+            MSG,
+        );
+    }
+
+    /**
+     * The same reference next to the same keywords leads to different definitions in two files. The properties must not
+     * share one class (see testIdenticalReferenceSiblingsInACompositionBranchShareOneClass()): the object of one file
+     * would be validated against the definition of the other one. Before identical declarations shared a class, the
+     * generation failed ("already exists").
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testIdenticalReferenceSiblingsOfDifferentFilesGetClassesOfTheirOwn(): void
+    {
+        $this->generateDirectory(
+            'IdenticalReferenceSiblingsOfDifferentFiles',
+            (new GeneratorConfiguration())
+                ->setNamespacePrefix('IdenticalReferenceSiblingsOfDifferentFiles')
+                ->setCollectErrors(false),
+        );
+
+        $className = "\\{$this->lastGeneratedNamespacePrefix}\\Main";
+
+        $object = new $className([
+            'setting' => ['b' => 1, 'a' => 1],
+            'imported' => ['setting' => ['b' => 2, 'c' => 1]],
+        ]);
+        $this->assertSame(1, $object->getSetting()->getB());
+        $this->assertSame(2, $object->getImported()->getSetting()->getB());
+        $this->assertNotSame(get_class($object->getSetting()), get_class($object->getImported()->getSetting()));
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['setting' => ['c' => 1]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'setting':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'd'
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['imported' => ['setting' => ['a' => 1]]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'imported':
+              - Invalid nested object for property 'setting':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Missing required value for 'c'
+                      - Composition element #2: Failed
+                        * Missing required value for 'e'
+            MSG,
+        );
+    }
+
+    /**
      * One definition used as a class of its own (`plain`) and, next to that, merged with sibling properties
      * (`nested`). The merge transfers the composition validator of the definition onto the merged class, so one
      * validator instance is rendered into two classes. The helper method it needs was registered on whichever class

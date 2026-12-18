@@ -662,47 +662,17 @@ class PropertyFactory
                 }
 
                 if ($mergedSchema !== null) {
-                    // Object×object merge path (path 1): transfer the ref's base validators and
-                    // properties into the pre-created merged Schema, as RefResolver does for a
-                    // base-level $ref. The object-level keywords (patternProperties,
-                    // additionalProperties, minProperties, propertyNames), the compositions and
-                    // the dependencies live on the referenced schema's base validators rather
-                    // than on any property, so transferring only the properties silently dropped
-                    // every one of them. Transferring only the object-level validators was
-                    // rejected: it needs a keyword list the Draft registry already owns and
-                    // would keep dropping the referenced schema's compositions.
-                    foreach ($objectProperty->getNestedSchema()->getBaseValidators() as $refBaseValidator) {
-                        $mergedSchema->addBaseValidator($refBaseValidator);
-                    }
-
-                    // Properties are transferred with allOf semantics for collisions. Pass the ref
-                    // property's own JsonSchema as the constraint-reapplication source (see
-                    // PropertyMerger::merge()) so a colliding property that narrows type doesn't
-                    // silently lose the ref's type-specific constraints (minimum, maximum, …).
-                    foreach ($objectProperty->getNestedSchema()->getProperties() as $refProp) {
-                        $compositionProcessor = $mergedSchema->getProperty($refProp->getName()) !== null
-                            ? AllOfValidatorFactory::class
-                            : null;
-                        $mergedSchema->addProperty(
-                            $refProp,
-                            $compositionProcessor,
-                            $refProp->getJsonSchema(),
+                    // Object×object merge path (path 1)
+                    $schemaProcessor->completeObjectRefSiblingMergedSchema(
+                        $mergedSchema,
+                        fn() => $this->transferReferencedObjectToMergedSchema(
+                            $objectProperty->getNestedSchema(),
+                            $mergedSchema,
                             $schemaProcessor,
-                        );
-                    }
-
-                    // The merged class's own unevaluatedProperties must credit what the reference
-                    // evaluates alongside what the sibling declares.
-                    $mergedSchema->adoptEvaluatedPropertiesOfReferencedSchema($objectProperty->getNestedSchema());
-
-                    // Ensure the merged Schema's class can resolve all types used by the
-                    // ref's properties (e.g. when those properties reference nested classes).
-                    $mergedSchema->addNamespaceTransferDecorator(
-                        new SchemaNamespaceTransferDecorator($objectProperty->getNestedSchema()),
+                        ),
                     );
 
                     $targetProperty->setNestedSchema($mergedSchema);
-                    $schemaProcessor->generateClassFile($mergedSchema);
                 } else {
                     // Object with non-structural siblings (path 2): wire ref's nested Schema
                     // directly; non-structural siblings are applied as any-type modifiers.
@@ -825,6 +795,51 @@ class PropertyFactory
         );
 
         return $targetProperty;
+    }
+
+    /**
+     * Transfer the base validators and the properties of a referenced object definition into the merged Schema of the
+     * keywords next to the reference, as RefResolver does for a base-level $ref.
+     *
+     * The object-level keywords (patternProperties, additionalProperties, minProperties, propertyNames), the
+     * compositions and the dependencies live on the referenced schema's base validators rather than on any property,
+     * so transferring only the properties silently dropped every one of them. Transferring only the object-level
+     * validators was rejected: it needs a keyword list the Draft registry already owns and would keep dropping the
+     * referenced schema's compositions.
+     *
+     * @throws SchemaException
+     */
+    private function transferReferencedObjectToMergedSchema(
+        Schema $referencedSchema,
+        Schema $mergedSchema,
+        SchemaProcessor $schemaProcessor,
+    ): void {
+        foreach ($referencedSchema->getBaseValidators() as $referencedBaseValidator) {
+            $mergedSchema->addBaseValidator($referencedBaseValidator);
+        }
+
+        // Properties are transferred with allOf semantics for collisions. Pass the referenced property's own
+        // JsonSchema as the constraint-reapplication source (see PropertyMerger::merge()) so a colliding property
+        // that narrows type doesn't silently lose its type-specific constraints (minimum, maximum, …).
+        foreach ($referencedSchema->getProperties() as $referencedProperty) {
+            $compositionProcessor = $mergedSchema->getProperty($referencedProperty->getName()) !== null
+                ? AllOfValidatorFactory::class
+                : null;
+            $mergedSchema->addProperty(
+                $referencedProperty,
+                $compositionProcessor,
+                $referencedProperty->getJsonSchema(),
+                $schemaProcessor,
+            );
+        }
+
+        // The merged class's own unevaluatedProperties must credit what the reference evaluates alongside what the
+        // sibling declares.
+        $mergedSchema->adoptEvaluatedPropertiesOfReferencedSchema($referencedSchema);
+
+        // Ensure the merged Schema's class can resolve all types used by the properties of the reference (e.g. when
+        // those properties reference nested classes).
+        $mergedSchema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($referencedSchema));
     }
 
     /**
@@ -1155,7 +1170,8 @@ class PropertyFactory
 
         if ($siblingType === 'object') {
             $targetProperty->setNestedSchema($mergedSchema);
-            $schemaProcessor->generateClassFile($mergedSchema);
+            // the validators of the definition are validators of the property here, the class has nothing to take over
+            $schemaProcessor->completeObjectRefSiblingMergedSchema($mergedSchema);
 
             $this->wireObjectProperty($schemaProcessor, $schema, $targetProperty, $siblingSchema);
             $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
@@ -1166,8 +1182,10 @@ class PropertyFactory
 
             // The class validates the object values against the definition as well: its compositions become
             // compositions of the class, like the ones of a definition referenced at the root of a schema.
-            $schemaProcessor->transferComposedPropertiesToSchema($refProperty, $mergedSchema);
-            $schemaProcessor->generateClassFile($mergedSchema);
+            $schemaProcessor->completeObjectRefSiblingMergedSchema(
+                $mergedSchema,
+                static fn() => $schemaProcessor->transferComposedPropertiesToSchema($refProperty, $mergedSchema),
+            );
 
             $this->wireGuardedObjectClass($schemaProcessor, $schema, $targetProperty, $siblingSchema, $mergedSchema);
             $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);

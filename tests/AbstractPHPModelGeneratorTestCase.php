@@ -244,6 +244,7 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         bool $escape = true,
         bool $implicitNull = true,
         string $schemaProviderClass = RecursiveDirectoryProvider::class,
+        bool $originalClassNames = false,
     ): string {
         return $this->generateClass(
             sprintf(
@@ -255,7 +256,7 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
                 )
             ),
             $generatorConfiguration,
-            false,
+            $originalClassNames,
             $implicitNull,
             $schemaProviderClass,
         );

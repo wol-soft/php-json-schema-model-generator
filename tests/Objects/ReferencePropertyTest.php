@@ -903,6 +903,34 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $object->getIdScoped()->getTarget()->getValue());
     }
 
+    /**
+     * The same relative external $ref next to the same object keywords in two $id scopes names two different files (see
+     * testSameRelativeReferenceInDifferentIdScopesResolvesAgainstEachScope()). Identical keywords next to the same
+     * reference share one class otherwise: sharing it by the JSON only was rejected, the integer target of the $id
+     * scope would be validated against the string target of the document.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testSameRelativeReferenceWithSiblingsInDifferentIdScopesGetsClassesOfItsOwn(): void
+    {
+        $idScopeDirectory = dirname(TEST_BASE_DIR) . '/ReferencePropertyTest_external/idScope/scope';
+
+        $className = $this->generateClassFromFileTemplate(
+            'SameRelativeReferenceWithSiblingsInDifferentIdScopes.json',
+            [$this->getLocalFileUrl("$idScopeDirectory/anchor.json")],
+            originalClassNames: true,
+        );
+
+        $object = new $className([
+            'target' => ['value' => 'text', 'note' => 'first'],
+            'idScoped' => ['target' => ['value' => 42, 'note' => 'second']],
+        ]);
+
+        $this->assertSame('text', $object->getTarget()->getValue());
+        $this->assertSame('first', $object->getTarget()->getNote());
+        $this->assertSame(42, $object->getIdScoped()->getTarget()->getValue());
+        $this->assertSame('second', $object->getIdScoped()->getTarget()->getNote());
+    }
+
     public function testInvalidBaseReferenceThrowsAnException(): void
     {
         $this->expectException(SchemaException::class);

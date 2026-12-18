@@ -69,6 +69,19 @@ class SchemaProcessor
      */
     private array $mergedClassSignatures = [];
     /**
+     * The merged classes of the keywords next to a reference by their target file, see
+     * createObjectRefSiblingMergedSchema()
+     *
+     * @var array<string, Schema>
+     */
+    private array $referenceSiblingSchemas = [];
+    /**
+     * The target files of the merged classes which are complete, see completeObjectRefSiblingMergedSchema()
+     *
+     * @var array<string, true>
+     */
+    private array $completedReferenceSiblingSchemas = [];
+    /**
      * Global index of schemas keyed by the canonical file path or URL returned by
      * SchemaProviderInterface::getRef(). Used to deduplicate external $ref resolutions across
      * all schema processings, making class generation order-independent.
@@ -427,8 +440,11 @@ class SchemaProcessor
      * Processes the sibling structural keywords (properties, required, additionalProperties, …)
      * directly into the merged Schema via a base-property pass. The caller is responsible for
      * transferring the $ref's nested Schema's properties into the merged Schema (with allOf
-     * semantics for name collisions) inside an onResolve callback, and for calling
-     * generateClassFile() once the ref has resolved.
+     * semantics for name collisions) by completeObjectRefSiblingMergedSchema() once the ref has
+     * resolved.
+     *
+     * The same keywords next to the same reference share one merged Schema (e.g. a property declared
+     * identically on the root and in a composition branch), see getReferenceSiblingSignature().
      *
      * @throws SchemaException
      */
@@ -442,8 +458,14 @@ class SchemaProcessor
             $propertyName,
             $propertySchema,
             $parentSchema->getClassPath(),
-            $propertySchema->getSignature(),
+            $this->getReferenceSiblingSignature($propertySchema),
         );
+        $targetFile = $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName);
+
+        // Two schemas only get the same class name if their signatures are equal, see getMergedClassName().
+        if (isset($this->referenceSiblingSchemas[$targetFile])) {
+            return $this->referenceSiblingSchemas[$targetFile];
+        }
 
         // Exclude keywords that belong to the outer property (not the merged class body).
         // Mirrors the exclusions that createObjectProperty() applies before passing the schema
@@ -454,7 +476,7 @@ class SchemaProcessor
         $mergedSchemaJson = $propertySchema->withJson($mergedBaseJson);
 
         $mergedSchema = new Schema(
-            $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName),
+            $targetFile,
             $parentSchema->getClassPath(),
             $mergedClassName,
             $mergedSchemaJson,
@@ -462,6 +484,9 @@ class SchemaProcessor
             false,
             $this->generatorConfiguration,
         );
+
+        // Registered before the siblings are processed: they may lead back to the same property.
+        $this->referenceSiblingSchemas[$targetFile] = $mergedSchema;
 
         // Process the sibling structural keywords directly into the merged Schema as a base
         // property. This registers sibling-defined properties (via PropertiesValidatorFactory,
@@ -475,6 +500,47 @@ class SchemaProcessor
         );
 
         return $mergedSchema;
+    }
+
+    /**
+     * The signature of a reference and the keywords next to it. Equal JSON isn't enough: the same reference leads to
+     * another definition in another file or below another $id, sharing a class would validate the object against the
+     * wrong definition. The file is relative to the directory of the schemas, the signature may become a part of the
+     * class name and must not depend on the location of the project.
+     */
+    private function getReferenceSiblingSignature(JsonSchema $propertySchema): string
+    {
+        $file = str_replace(
+            $this->normaliseFileKey($this->schemaProvider->getBaseDirectory()),
+            '',
+            $this->normaliseFileKey($propertySchema->getFile()),
+        );
+
+        return md5(join(' ', [$propertySchema->getSignature(), $propertySchema->getBaseId(), $file]));
+    }
+
+    /**
+     * Transfer the referenced schema into a merged Schema created by createObjectRefSiblingMergedSchema() and generate
+     * its class. The first property sharing the merged Schema completes it: a second transfer would validate the
+     * referenced schema twice, a second render job fails ("already exists").
+     *
+     * @param (callable(): void)|null $transferReferencedSchema
+     */
+    public function completeObjectRefSiblingMergedSchema(
+        Schema $mergedSchema,
+        ?callable $transferReferencedSchema = null,
+    ): void {
+        if (isset($this->completedReferenceSiblingSchemas[$mergedSchema->getTargetFileName()])) {
+            return;
+        }
+
+        $this->completedReferenceSiblingSchemas[$mergedSchema->getTargetFileName()] = true;
+
+        if ($transferReferencedSchema !== null) {
+            $transferReferencedSchema();
+        }
+
+        $this->generateClassFile($mergedSchema);
     }
 
     /**
@@ -585,8 +651,9 @@ class SchemaProcessor
      * for the object variant of a type list and for the property (the branches inherit the object type in the object
      * variant only). The second class failed the generation ("already exists").
      *
-     * Numbering the classes was rejected: the name of a class would change with the order in which the schemas are
-     * processed, e.g. when a property is added in front of it.
+     * Numbering the classes was rejected: a number depends on how many classes collided before, so adding a property
+     * could renumber the others. The signature depends on the schema only. Which of the colliding schemas keeps the
+     * plain name still depends on the order in which they are processed.
      */
     private function getMergedClassName(
         string $propertyName,
