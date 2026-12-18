@@ -90,9 +90,10 @@ final class JsonValueCheck
      * rendered, like skippingFailedInstantiation().
      *
      * The data of a model, and the data a generated class validates itself (a BaseProperty), is provided as an object:
-     * the data of an empty object is an empty array, which is reported as `[]`. Only these values are known to be
-     * objects, the empty objects inside their data stay arrays (a decoded JSON value can't tell them from empty
-     * arrays).
+     * the data of an empty object is an empty array, which is reported as `[]`. The empty objects inside their data are
+     * still reported as `[]` (a known gap): normalizing a model provides its raw input, which holds the data of the
+     * nested objects as arrays. The nested models know that they are objects, reporting them as such needs a walk
+     * through the properties of the model instead of its raw input.
      */
     public static function providedValue(array $allowedValues, PropertyInterface $property): string
     {

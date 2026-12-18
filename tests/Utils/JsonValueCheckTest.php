@@ -132,8 +132,8 @@ class JsonValueCheckTest extends TestCase
 
     /**
      * A model is provided as an object of its data, also if the data is empty. The models inside a structure and the
-     * structures inside the data of a model are provided as arrays: the data of an empty object can't be told from an
-     * empty array there.
+     * ones inside the data of a model are provided as the arrays of their raw input: an empty one is reported as `[]`
+     * (a known gap).
      */
     public function testProvidedValueOfStructuresIsTheRawInputOfTheModels(): void
     {

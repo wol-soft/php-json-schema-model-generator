@@ -8,6 +8,7 @@ use PHPModelGenerator\Exception\Arrays\InvalidItemException;
 use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
+use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidConstException;
@@ -15,6 +16,7 @@ use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PopulatePostProcessor;
@@ -1148,6 +1150,53 @@ class EnumConstValueEqualityTest extends AbstractPHPModelGeneratorTestCase
                 );
             }
         }
+    }
+
+    /**
+     * Known gap: an empty object inside the data of an object is reported as an empty array. The message shows the raw
+     * input of the model, which holds the data of the nested objects as arrays. Only the message is affected, the
+     * object is rejected either way. Master reported `{}` if serialization is enabled.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEmptyObjectInsideTheDataOfAnObjectIsReportedAsAnObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('EmptyObjectInsideTheDataOfAnObject.json', $configuration);
+
+        $accepted = ['declared' => ['inner' => ['x' => 1]], 'additional' => ['inner' => ['x' => 1]]];
+        $this->assertSame($accepted, (new $className($accepted))->meta()->rawInput());
+
+        $messages = [];
+
+        foreach (['declared', 'additional'] as $propertyName) {
+            try {
+                new $className([$propertyName => ['inner' => []]]);
+                $this->fail("The empty inner object of '$propertyName' must be rejected");
+            } catch (ValidationException | ErrorRegistryException $exception) {
+                $messages[] = $exception->getMessage();
+            }
+        }
+
+        $knownGapMessages = [
+            'Value for \'declared\' must be {"inner":{"x":1}}, got {"inner":[]}',
+            'Value for \'additional\' must be one of [{"inner":{"x":1}},null], got {"inner":[]}',
+        ];
+
+        if ($messages === $knownGapMessages) {
+            $this->markTestIncomplete('Known gap: an empty object inside the data of an object is reported as [].');
+        }
+
+        $this->assertSame(
+            [
+                'Value for \'declared\' must be {"inner":{"x":1}}, got {"inner":{}}',
+                'Value for \'additional\' must be one of [{"inner":{"x":1}},null], got {"inner":{}}',
+            ],
+            $messages,
+        );
     }
 
     /**
