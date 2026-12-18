@@ -98,6 +98,10 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
         $this->templateValues['compositionValidator'] = $this;
         $this->templateValues['evaluationGuard'] = $this->buildEvaluationGuard();
         $this->templateValues['providedPropertyCheck'] = $this->getProvidedPropertyCheck();
+        // Exactly one branch has a nested schema, see SchemaProcessor::createMergedProperty(). Resolved by the
+        // factories after the validator is created, so it can't be decided in the constructor.
+        $this->templateValues['mergedPropertyIsBranch'] =
+            ($this->templateValues['mergedProperty'] ?? null) instanceof CompositionPropertyDecorator;
 
         $filteredKeyMap = $this->getBranchFilteredKeyMap();
 

@@ -21,6 +21,9 @@
     $validatorComponentIndex = 0;
     $originalModelData = $value;
     $proposedValue = null;
+    {% if mergedPropertyIsBranch %}
+        $branchModel = null;
+    {% endif %}
     $modifiedValues = [];
 
     {% if compositionValidator.hasItemFilteringBranches() %}
@@ -153,6 +156,10 @@
                     $evaluatedComponents[] = $validatorComponentIndex;
                 {% endif %}
                 {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+            {% endif %}
+
+            {% if mergedPropertyIsBranch and compositionProperty.getNestedSchema() %}
+                $branchModel = $value;
             {% endif %}
 
             {% if compositionValidator.hasItemFilteringBranches() and compositionProperty.filtersArrayItems() %}
@@ -289,12 +296,23 @@
 
     {% if mergedProperty %}
         if ($compositionSatisfied && is_object($proposedValue)) {
-            if ($modifiedValues) {
-                {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
-                $value = array_replace($value, $modifiedValues);
-            }
+            {% if mergedPropertyIsBranch %}
+                {#
+                    Only one branch describes an object, the composition holds the model of this branch. Creating the
+                    model again from the provided data and the modified values was rejected: the modified values are
+                    models already, a composition inside the branch received them instead of the provided data and
+                    rejected them (or failed with a TypeError). If the branch failed, the model proposed by another
+                    branch (a nested composition) is adopted.
+                #}
+                $value = $branchModel ?? $proposedValue;
+            {% else %}
+                if ($modifiedValues) {
+                    {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+                    $value = array_replace($value, $modifiedValues);
+                }
 
-            {{ viewHelper.resolvePropertyDecorator(mergedProperty, false, 2) }}
+                {{ viewHelper.resolvePropertyDecorator(mergedProperty, false, 2) }}
+            {% endif %}
         } elseif ($compositionSatisfied) {
             $value = $proposedValue;
         } else {
