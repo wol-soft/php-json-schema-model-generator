@@ -1539,25 +1539,6 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
             MSG,
         );
 
-        // a definition which consists of a reference next to other keywords and leads back to itself
-        $node = (new $className(['recursive' => ['name' => 'abc', 'children' => [['name' => 'ab']]]]))->getRecursive();
-        $this->assertSame('abc', $node->getName());
-        $this->assertSame('ab', $node->getChildren()[0]->getName());
-
-        foreach ($this->getRejectedNames() as [$data, $violation]) {
-            $this->assertInstantiationFailsWithMessage(
-                $className,
-                ['recursive' => ['children' => [$data]]],
-                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
-                <<<MSG
-                Invalid nested object for property 'recursive':
-                  - Invalid items in array 'children':
-                      - invalid item #0
-                        * $violation
-                MSG,
-            );
-        }
-
         // a branch which declares the type: the keywords which apply to every type are kept as well, a number is
         // narrowed to the integer of the branch
         $narrowed = (new $className(['narrowed' => ['size' => 'small', 'age' => 2.0]]))->getNarrowed();
@@ -1601,6 +1582,43 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
                 (new ReflectionClass($plain))->getProperty('name')->getAttributes(JsonPointer::class),
             ),
         );
+    }
+
+    /**
+     * The same for a definition which consists of a reference next to other keywords and leads back to itself: its
+     * class is requested again while the keywords are processed and must not be completed before them. The class names
+     * are kept: the suffix the test case appends to every class name would give each request a class of its own.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionNextToARecursiveReferenceKeepsTheChecksOfAPropertyItNamesAgain(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'CompositionNamingAPropertyOfTheReferenceAgain.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $node = (new $className(['recursive' => ['name' => 'abc', 'children' => [['name' => 'ab']]]]))->getRecursive();
+        $this->assertSame('abc', $node->getName());
+        $this->assertSame('ab', $node->getChildren()[0]->getName());
+
+        foreach ($this->getRejectedNames() as [$data, $violation]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['recursive' => ['children' => [$data]]],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property 'recursive':
+                  - Invalid items in array 'children':
+                      - invalid item #0
+                        * $violation
+                MSG,
+            );
+        }
+
+        $this->assertSame($node::class, $node->getChildren()[0]::class);
     }
 
     /**
