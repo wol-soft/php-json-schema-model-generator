@@ -1,0 +1,16 @@
+{
+  "definitions": {
+    "unblocked": {
+      "allOf": [
+        {
+          "not": {
+            "required": [
+              "blocked"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "$ref": "#/definitions/unblocked"
+}

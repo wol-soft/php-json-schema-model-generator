@@ -1,0 +1,45 @@
+{
+  "definitions": {
+    "nullableList": {
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "nullableText": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "list": {
+      "$ref": "#/definitions/nullableList",
+      "uniqueItems": true,
+      "maxItems": 2,
+      "items": {
+        "type": "integer"
+      }
+    },
+    "branch": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/nullableList",
+          "uniqueItems": true
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "text": {
+          "$ref": "#/definitions/nullableText",
+          "uniqueItems": true
+        }
+      }
+    }
+  ]
+}

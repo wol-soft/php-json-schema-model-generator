@@ -1,0 +1,32 @@
+{
+  "$defs": {
+    "uniqueList": {
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "type": "object",
+  "allOf": [
+    {
+      "properties": {
+        "containing": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          },
+          "unevaluatedItems": false
+        },
+        "unique": {
+          "$ref": "#/$defs/uniqueList",
+          "description": "A list"
+        }
+      }
+    }
+  ]
+}

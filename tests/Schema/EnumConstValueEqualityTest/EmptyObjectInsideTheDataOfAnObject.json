@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "properties": {
+    "declared": {
+      "type": "object",
+      "properties": {
+        "inner": {
+          "type": "object"
+        }
+      },
+      "const": {
+        "inner": {
+          "x": 1
+        }
+      }
+    },
+    "additional": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object"
+      },
+      "enum": [
+        {
+          "inner": {
+            "x": 1
+          }
+        }
+      ]
+    }
+  }
+}

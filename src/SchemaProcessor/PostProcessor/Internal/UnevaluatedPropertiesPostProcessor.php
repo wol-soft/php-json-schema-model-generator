@@ -15,14 +15,18 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\AbstractUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\AbstractUnevaluatedPropertiesValidator;
 use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
+use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\UnevaluatedPropertiesValidator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Traits\CompositionEvaluationTrait;
 use PHPModelGenerator\Utils\ArrayItemsCoverage;
+use PHPModelGenerator\Utils\EvaluatedItemsScope;
 use PHPModelGenerator\Utils\RenderHelper;
 
 /**
@@ -46,24 +50,12 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
 {
     /**
      * Monotonically increasing counter scoped to a single ($schema, $property) activation
-     * pass. Reset per property at the start of its walk so each property's compositions
-     * receive `<propertyName>_0`, `<propertyName>_1`, ... slot keys. Tracked on the
-     * instance so the recursive activation helpers do not need to thread a by-reference
-     * parameter through every call.
+     * pass. Reset per property of the model at the start of its walk so each property's compositions
+     * (and the compositions of the arrays nested in it) receive `<propertyName>_0`,
+     * `<propertyName>_1`, ... slot keys. Tracked on the instance so the recursive activation
+     * helpers do not need to thread a by-reference parameter through every call.
      */
     private int $slotKeyCounter = 0;
-
-    /**
-     * Object ids of composition validators already activated in the current property
-     * walk. Required (not defensive) — a self-referencing schema such as
-     * `{type: array, allOf: [{$ref: "#"}], unevaluatedItems: false}` produces a composition
-     * validator whose composed property's wrapped property carries the same composition
-     * validator instance. Without this short-circuit, `activateArrayComposition()` would
-     * recurse indefinitely.
-     *
-     * @var array<int, true>
-     */
-    private array $activatedCompositions = [];
 
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
     {
@@ -135,18 +127,38 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             }
         }
 
-        foreach ($schema->getProperties() as $schemaProperty) {
-            foreach ($schemaProperty->getOrderedValidators() as $validator) {
+        foreach ($this->arrayPropertiesOf($schema) as $arrayProperty) {
+            foreach ($arrayProperty->getOrderedValidators() as $validator) {
                 if ($validator instanceof AbstractComposedPropertyValidator) {
                     $this->checkBranchesForUnsupportedDownPropagation(
                         $validator,
-                        $schemaProperty->getJsonSchema()->getJson(),
-                        $schemaProperty->getName(),
-                        $generatorConfiguration->getBuiltDraft($schemaProperty->getJsonSchema()),
+                        $arrayProperty->getJsonSchema()->getJson(),
+                        $arrayProperty->getName(),
+                        $generatorConfiguration->getBuiltDraft($arrayProperty->getJsonSchema()),
                     );
                 }
             }
         }
+    }
+
+    /**
+     * Every property of the schema which may hold an array validated by this schema's generated class: the
+     * properties of the model and the properties which validate the values of its additional, pattern and
+     * unevaluated properties, followed by the properties which validate the elements of those arrays on any level
+     * (the items of an array which is an item of another array, ...). The class owns the evaluation of all of them,
+     * an element which is an object is validated by a class of its own.
+     *
+     * @return PropertyInterface[]
+     */
+    private function arrayPropertiesOf(Schema $schema): array
+    {
+        $arrayProperties = [];
+
+        foreach ([...$schema->getProperties(), ...EvaluatedItemsScope::valuePropertiesOf($schema)] as $rootProperty) {
+            array_push($arrayProperties, $rootProperty, ...EvaluatedItemsScope::elementPropertiesOf($rootProperty));
+        }
+
+        return $arrayProperties;
     }
 
     /**
@@ -216,10 +228,10 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
     /**
      * A branch's own JSON, or - when it has no nested `Schema` of its own (true for every
      * array-typed branch, and for a self/mutually-referencing `$ref` branch) - the JSON of
-     * whatever composition is nested directly inside it instead, recursing the same way
-     * `propertyHasBranchUnevaluatedItems()` does. `$seen` (keyed on file+pointer, not object
-     * identity - `getOrderedValidators()` returns fresh clones on every call) guards against the
-     * same self-referencing-schema cycle item 15 fixed there.
+     * whatever composition is nested directly inside it instead, on every level. `$seen` is
+     * shared by the branches of the composition: a definition referenced by two branches has its
+     * nested JSON collected by the first one only. Keyed on file+pointer, not object identity -
+     * `getOrderedValidators()` returns fresh clones on every call.
      *
      * @param array<string, bool> $seen
      */
@@ -265,13 +277,14 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * Whether the JSON carries a keyword that evaluates array indices under the given draft.
      * `prefixItems` counts only where the draft registers it: before Draft 2020-12 it is an
      * unknown keyword that is ignored, and counting it would reject a schema as unsupported
-     * because of an annotation source that does not exist.
+     * because of an annotation source that does not exist. `contains` counts only where its
+     * matches are evaluated (Draft 2020-12 on) for the same reason.
      *
      * @param array<string, mixed> $json
      */
     private function declaresArrayClaimingKeyword(array $json, Draft $draft): bool
     {
-        return array_key_exists('contains', $json)
+        return (array_key_exists('contains', $json) && ArrayItemsCoverage::containsEvaluatesItems($draft))
             || array_intersect(ArrayItemsCoverage::positionalKeywords($draft), array_keys($json)) !== [];
     }
 
@@ -361,54 +374,34 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      *   - `_evaluatedItemIndices` — whenever at least one array property carries
      *     `unevaluatedItems`. The unevaluatedItems template writes a `[propertyName =>
      *     [index => true]]` entry after each successful per-index validation.
+     *
+     * The walk covers the properties of the model, the properties which validate the values of the additional,
+     * pattern and unevaluated properties and the properties which validate the elements of those arrays on any level
+     * (an array which is an item of another array). An element is validated by the very same class, its validators
+     * read and write the same fields; the evaluation scope rendered around the validation of an element
+     * (see RenderHelper::renderValidators()) isolates the indices of the elements.
      */
     private function activateArrayPropertyTracking(Schema $schema): void
     {
         $evaluatedItemIndicesNeeded = false;
         $compositionActivated = false;
 
-        foreach ($schema->getProperties() as $schemaProperty) {
-            // The unevaluatedItems factory is registered on the `array` type only, so a
-            // property whose type cannot hold an array never produces an unevaluatedItems
-            // validator at runtime. Activating compositions in that case would write
-            // `_compositionAnnotated` slots that nobody reads — wasted state.
-            $typeNames = $schemaProperty->getType()?->getNames() ?? [];
-            if ($typeNames !== [] && !in_array('array', $typeNames, true)) {
-                continue;
+        // The slot keys of the compositions of a property and of its elements are numbered together, an element
+        // shares the name of its enclosing property. The values of the additional, pattern and unevaluated properties
+        // continue the numbering, their names are unique per kind of property.
+        $rootProperties = $schema->getProperties();
+        $valueProperties = EvaluatedItemsScope::valuePropertiesOf($schema);
+
+        foreach ([...$rootProperties, ...$valueProperties] as $rootProperty) {
+            if (in_array($rootProperty, $rootProperties, true)) {
+                $this->slotKeyCounter = 0;
             }
 
-            $propertyJson = $schemaProperty->getJsonSchema()->getJson();
-            $hasDirectUnevaluatedItems = array_key_exists('unevaluatedItems', $propertyJson);
-            // A composition branch may carry unevaluatedItems even when the array property itself
-            // does not (e.g. allOf: [{unevaluatedItems: {schema}}]). The branch's validator still
-            // needs the _evaluatedItemIndices field declared on the class.
-            $hasBranchUnevaluatedItems = $this->propertyHasBranchUnevaluatedItems($schemaProperty);
+            foreach ([$rootProperty, ...EvaluatedItemsScope::elementPropertiesOf($rootProperty)] as $arrayProperty) {
+                [$propertyNeedsIndices, $propertyActivatedComposition] = $this->activateArrayProperty($arrayProperty);
 
-            if (!$hasDirectUnevaluatedItems && !$hasBranchUnevaluatedItems) {
-                continue;
-            }
-
-            $evaluatedItemIndicesNeeded = true;
-
-            // Composition activation and sibling crediting are only relevant when the property
-            // itself carries an unevaluatedItems check that reads those annotations. A branch-only
-            // unevaluatedItems validates within its own branch and needs no outer crediting.
-            if (!$hasDirectUnevaluatedItems) {
-                continue;
-            }
-
-            // A direct-sibling `contains` credits its matched indices to the property's evaluated
-            // set so the sibling unevaluatedItems check sees them as evaluated.
-            $this->enableDirectSiblingContainsTracking($schemaProperty);
-
-            $this->slotKeyCounter = 0;
-            $this->activatedCompositions = [];
-
-            foreach ($schemaProperty->getOrderedValidators() as $validator) {
-                if ($validator instanceof AbstractComposedPropertyValidator) {
-                    $this->activateArrayComposition($validator, $schemaProperty);
-                    $compositionActivated = true;
-                }
+                $evaluatedItemIndicesNeeded = $evaluatedItemIndicesNeeded || $propertyNeedsIndices;
+                $compositionActivated = $compositionActivated || $propertyActivatedComposition;
             }
         }
 
@@ -429,10 +422,13 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
 
         if ($evaluatedItemIndicesNeeded) {
             // Per-array-property index map of indices the property's UnevaluatedItems validator
-            // successfully evaluated, shaped as [propertyName => [index => true]]. Inner and outer
-            // UnevaluatedItems validators share the same instance field — there are no nested
-            // array classes to cross. Transient: every chain run overwrites it; never registered
-            // with the rollback registry, never snapshotted across setter calls.
+            // successfully evaluated, shaped as [propertyName => [index => true]]. A composition
+            // branch and an array which is an element of another array evaluate in an evaluation
+            // scope of their own (see ComposedItem.phptpl and RenderHelper::renderValidators()), the
+            // indices of a branch which succeeded reach the entry of the array, also if its
+            // composition fails.
+            // Transient: every chain run overwrites it; never registered with the rollback registry,
+            // never snapshotted across setter calls.
             $schema->addProperty(
                 (new Property(
                     'evaluatedItemIndices',
@@ -446,53 +442,118 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
     }
 
     /**
-     * True when any composition validator directly on the property carries a branch declaring
-     * `unevaluatedItems` — either directly in the branch's own JSON, or nested one or more
-     * levels deeper inside a composition the branch itself carries. Such a branch's validator
-     * writes and reads `_evaluatedItemIndices`, so the field must be declared even though the
-     * array property itself has no unevaluatedItems.
+     * Activates the evaluation tracking for a single array property.
      *
-     * An array-typed branch never gets its own nested `Schema` (unlike an object-typed branch,
-     * which always routes through `processSchema()`), so a further composition keyword nested
-     * inside the branch's own JSON — e.g. the branch is itself `{oneOf: [{unevaluatedItems:
-     * ...}]}` — has no `Schema` object for `getNestedSchema()` to recurse into. Recursing
-     * through the branch's wrapped property's own validators instead mirrors how
-     * `activateValidatorsInBranch()` already walks this exact structure for the activation step
-     * itself.
-     *
-     * A self-referencing array composition (e.g. `{type: array, allOf: [{$ref: "#"}]}`) makes
-     * the wrapped property this recurses into the same property again, indefinitely — required
-     * cycle protection, not defensive. Keyed on file+pointer rather than object identity because
-     * `getOrderedValidators()` returns fresh clones on every call (see
-     * `activateValidatorsInBranch()`'s own comment on this), so the wrapped `PropertyInterface`
-     * instance is not guaranteed stable across recursive calls even for the same schema location.
+     * @return array{0: bool, 1: bool} Whether the property needs the `_evaluatedItemIndices` field, whether a
+     *                                 property-level composition was activated
      */
-    private function propertyHasBranchUnevaluatedItems(PropertyInterface $property, array &$seen = []): bool
+    private function activateArrayProperty(PropertyInterface $arrayProperty): array
     {
-        $propertyKey = $property->getJsonSchema()->getFile() . '#' . $property->getJsonSchema()->getPointer();
-
-        if (array_key_exists($propertyKey, $seen)) {
-            return $seen[$propertyKey];
+        // A composition branch may carry unevaluatedItems even when the array property itself
+        // does not (e.g. allOf: [{unevaluatedItems: {schema}}]). The branch's validator still
+        // needs the _evaluatedItemIndices field declared on the class. Skipping a property whose
+        // type can't hold an array was rejected: a composition narrows the type of an untyped
+        // property after its unevaluatedItems validator was added, and a branch may declare
+        // another type than its property. The validators are rendered, so they need the field.
+        if (!EvaluatedItemsScope::isTracked($arrayProperty)) {
+            return [false, false];
         }
 
-        $seen[$propertyKey] = false;
+        // Composition activation and sibling crediting of the property itself are only relevant when the property
+        // carries an unevaluatedItems check that reads those annotations. A branch-only unevaluatedItems validates
+        // within its own branch and needs no outer crediting, but it still evaluates the items of the contains and
+        // of the compositions of its own branch. The check may be the one of a referenced definition, which is not
+        // part of the JSON of the property.
+        if (!$this->holdsUnevaluatedItemsValidator($arrayProperty)) {
+            return [true, $this->activateBranchEvaluation($arrayProperty)];
+        }
 
-        foreach ($property->getOrderedValidators() as $validator) {
+        // A direct-sibling `contains` credits its matched indices to the property's evaluated
+        // set so the sibling unevaluatedItems check sees them as evaluated.
+        $this->enableDirectSiblingContainsTracking($arrayProperty);
+
+        $compositionActivated = false;
+
+        foreach ($this->getSourceValidators($arrayProperty) as $validator) {
+            if ($validator instanceof AbstractComposedPropertyValidator) {
+                $this->activateArrayComposition($validator, $arrayProperty);
+                $compositionActivated = true;
+            }
+        }
+
+        return [true, $compositionActivated];
+    }
+
+    /**
+     * The validator objects of the property. The ordered validators of a PropertyProxy are clones which are created on
+     * every call: a flag set on a clone is invisible at render time. The validators of the proxy are the validator
+     * objects of the property it stands for, in the order of their priority like getOrderedValidators().
+     *
+     * @return PropertyValidatorInterface[]
+     */
+    private function getSourceValidators(PropertyInterface $property): array
+    {
+        $validators = $property->getValidators();
+
+        usort(
+            $validators,
+            static fn(Validator $validator, Validator $comparedValidator): int =>
+                $validator->getPriority() <=> $comparedValidator->getPriority(),
+        );
+
+        return array_map(
+            static fn(Validator $validator): PropertyValidatorInterface => $validator->getValidator(),
+            $validators,
+        );
+    }
+
+    /**
+     * Activates the evaluation of the branches of the compositions of the property which carry an unevaluatedItems
+     * keyword: such a branch evaluates the items of its own contains and of the compositions nested in the branch.
+     * The walk covers the compositions nested in the branches.
+     *
+     * The walk needs no guard against a cycle: a composition which leads back to a schema on the way without
+     * descending into the value is rejected when the schema is processed (CompositionCycleDetector). A guard on the
+     * path was rejected: no schema the generator accepts can trigger it. A definition reached by two branches is
+     * walked, and its compositions are activated, once per branch (see activateArrayComposition()).
+     *
+     * @return bool Whether a composition was activated: the model requires the field of the compositions then
+     */
+    private function activateBranchEvaluation(PropertyInterface $property): bool
+    {
+        $compositionActivated = false;
+
+        foreach ($this->getSourceValidators($property) as $validator) {
             if (!$validator instanceof AbstractComposedPropertyValidator) {
                 continue;
             }
 
             foreach ($validator->getComposedProperties() as $composedProperty) {
-                if (array_key_exists('unevaluatedItems', $composedProperty->getBranchSchema()->getJson())) {
-                    return $seen[$propertyKey] = true;
+                $wrappedProperty = $composedProperty->getWrappedProperty();
+
+                if ($composedProperty->getEvaluatedItemsKey() !== null) {
+                    $this->enableDirectSiblingContainsTracking($wrappedProperty);
+
+                    foreach ($this->getSourceValidators($wrappedProperty) as $branchValidator) {
+                        if ($branchValidator instanceof AbstractComposedPropertyValidator) {
+                            $this->activateArrayComposition($branchValidator, $wrappedProperty);
+                            $compositionActivated = true;
+                        }
+                    }
                 }
 
-                if (
-                    $composedProperty->getNestedSchema() === null
-                    && $this->propertyHasBranchUnevaluatedItems($composedProperty->getWrappedProperty(), $seen)
-                ) {
-                    return $seen[$propertyKey] = true;
-                }
+                $compositionActivated = $this->activateBranchEvaluation($wrappedProperty) || $compositionActivated;
+            }
+        }
+
+        return $compositionActivated;
+    }
+
+    private function holdsUnevaluatedItemsValidator(PropertyInterface $property): bool
+    {
+        foreach ($property->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof AbstractUnevaluatedItemsValidator) {
+                return true;
             }
         }
 
@@ -501,12 +562,13 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
 
     /**
      * Enable direct-sibling index crediting on any `contains` validator sitting directly on the
-     * property, so a sibling unevaluatedItems check sees the matched indices as evaluated.
+     * property, so a sibling unevaluatedItems check sees the matched indices as evaluated. Only a
+     * `contains` of a draft which annotates the matched items (Draft 2020-12 on) evaluates them.
      */
     private function enableDirectSiblingContainsTracking(PropertyInterface $property): void
     {
-        foreach ($property->getOrderedValidators() as $validator) {
-            if ($validator instanceof ArrayContainsValidator) {
+        foreach ($this->getSourceValidators($property) as $validator) {
+            if ($validator instanceof ArrayContainsValidator && $validator->evaluatesItems()) {
                 $validator->setTrackEvaluatedItems();
             }
         }
@@ -521,20 +583,16 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * validator gets its trackBranchMatches flag set so the contains template exports per-
      * index match results to the surrounding composition body.
      *
-     * The instance-level `$activatedCompositions` set guards against `$ref`-induced cycles
-     * in the composition graph; activating the same validator twice would double-emit slot
-     * writes and confuse the rebuild.
+     * Two branches referencing the same definition (`anyOf: [{$ref: "#/$defs/x"}, {$ref: "#/$defs/x"}]`) share the
+     * composition validators of the definition, such a validator is activated once per branch. The activation is
+     * repeatable: the flags are set again, and the slot key set last is the one the validator is rendered with
+     * wherever it occurs. Skipping a validator activated before was rejected: it only saves the repeated walk of its
+     * branches.
      */
     private function activateArrayComposition(
         AbstractComposedPropertyValidator $compositionValidator,
         PropertyInterface $parentProperty,
     ): void {
-        $compositionId = spl_object_id($compositionValidator);
-        if (isset($this->activatedCompositions[$compositionId])) {
-            return;
-        }
-        $this->activatedCompositions[$compositionId] = true;
-
         $compositionValidator->enableEvaluationTracking();
         $compositionValidator->setSlotKey($parentProperty->getName() . '_' . $this->slotKeyCounter++);
 
@@ -547,17 +605,25 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
         CompositionPropertyDecorator $composedProperty,
         PropertyInterface $parentProperty,
     ): void {
-        // Iterate the wrapped property's validators directly. The decorator's
-        // getOrderedValidators() returns fresh withProperty() clones every call, so a
+        // Iterate the source validators of the wrapped property. The decorator's
+        // getOrderedValidators() (and the one of a proxy) returns fresh withProperty() clones every call, so a
         // mutation on those clones would be invisible at render time.
-        foreach ($composedProperty->getWrappedProperty()->getOrderedValidators() as $validator) {
+        $evaluatesItsOwnItems = $composedProperty->getEvaluatedItemsKey() !== null;
+
+        foreach ($this->getSourceValidators($composedProperty->getWrappedProperty()) as $validator) {
             if ($validator instanceof AbstractComposedPropertyValidator) {
                 $this->activateArrayComposition($validator, $parentProperty);
                 continue;
             }
 
-            if ($validator instanceof ArrayContainsValidator) {
+            if ($validator instanceof ArrayContainsValidator && $validator->evaluatesItems()) {
                 $validator->setTrackBranchMatches(true);
+
+                // The unevaluatedItems of the branch itself sees the matched items too, see
+                // enableDirectSiblingContainsTracking()
+                if ($evaluatesItsOwnItems) {
+                    $validator->setTrackEvaluatedItems();
+                }
             }
         }
     }
@@ -878,11 +944,11 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * one of its compositions, meaning composition validators on this schema must emit the
      * _compositionEvaluations cache.
      *
-     * A nested schema (the class of an object property or of an object-typed branch) is not
-     * searched: it is processed by this post processor on its own and activates its own tracking
-     * if the keyword is reachable from it. Searching the nested schemas as well was rejected: a
-     * keyword deep inside a nested class activated the tracking of every enclosing class, which
-     * no unevaluated keyword of the enclosing classes reads.
+     * A nested schema (the class of an object property, of an object element of an array or of an
+     * object-typed branch) is not searched: it is processed by this post processor on its own and
+     * activates its own tracking if the keyword is reachable from it. Searching the nested schemas
+     * as well was rejected: a keyword deep inside a nested class activated the tracking of every
+     * enclosing class, which no unevaluated keyword of the enclosing classes reads.
      */
     private function needsActivation(Schema $schema): bool
     {
@@ -896,18 +962,19 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             return true;
         }
 
-        // Check each property: its own JSON and any composition sitting directly on it. Array
-        // properties never carry a nested schema — their unevaluatedItems lives in the property's
-        // own JSON or in a composition branch on the property (e.g.
-        // {tags: {type: array, allOf: [{unevaluatedItems: {schema}}]}}), so both must be checked.
-        foreach ($schema->getProperties() as $schemaProperty) {
-            $propertyJson = $schemaProperty->getJsonSchema()->getJson();
-
-            if (array_key_exists('unevaluatedItems', $propertyJson)) {
+        // Check each array property: its own validators and the ones of the compositions sitting directly on it.
+        // Array properties never carry a nested schema — this class validates their unevaluatedItems and the one of
+        // a composition branch on the property (e.g. {tags: {type: array, allOf: [{unevaluatedItems: {schema}}]}}).
+        // The same holds for the arrays nested in those properties (the items of an array which is an item of
+        // another array, ...). The validators decide, as they are what the class renders. Looking for the keyword
+        // in the JSON of the property and of its branches was rejected: the JSON of a reference to a definition
+        // doesn't hold the keywords of the definition, the class rendered a validator it couldn't execute.
+        foreach ($this->arrayPropertiesOf($schema) as $arrayProperty) {
+            if (EvaluatedItemsScope::isTracked($arrayProperty)) {
                 return true;
             }
 
-            if ($this->compositionValidatorsNeedActivation($schemaProperty->getOrderedValidators())) {
+            if ($this->compositionValidatorsNeedActivation($arrayProperty->getOrderedValidators())) {
                 return true;
             }
         }

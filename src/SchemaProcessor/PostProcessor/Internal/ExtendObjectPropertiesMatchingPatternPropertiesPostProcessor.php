@@ -18,6 +18,7 @@ use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\NumericLiteral;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeNameFormatter;
 
@@ -77,9 +78,12 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         foreach ($this->getMatchableProperties($schema) as $property) {
             /** @var ForbiddenPatternPropertiesValidator $forbiddenValidator */
             foreach ($forbiddenValidators as $forbiddenValidator) {
-                $escapedPattern = addcslashes($forbiddenValidator->getPattern(), '/');
-
-                if (!preg_match("/$escapedPattern/", $property->getName())) {
+                if (
+                    !preg_match(
+                        PcrePattern::fromSchemaPattern($forbiddenValidator->getPattern()),
+                        $property->getName(),
+                    )
+                ) {
                     continue;
                 }
 
@@ -143,7 +147,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
-                if (!preg_match('/' . addcslashes($pattern, '/') . '/', $property->getName())) {
+                if (!preg_match(PcrePattern::fromSchemaPattern($pattern), $property->getName())) {
                     continue;
                 }
 
@@ -248,7 +252,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             foreach ($patternPropertiesValidators as $patternPropertiesValidator) {
                 if (
                     !preg_match(
-                        '/' . addcslashes($patternPropertiesValidator->getPattern(), '/') . '/',
+                        PcrePattern::fromSchemaPattern($patternPropertiesValidator->getPattern()),
                         $property->getName(),
                     )
                 ) {
@@ -278,7 +282,6 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                             TypeNameFormatter::fromPhpTypes($patternType->getNames()),
                         ),
                         $patternPropertiesValidator->getSchemaProcessor(),
-                        $schema,
                     ),
                 );
             }
@@ -413,7 +416,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             foreach ($patternPropertiesValidators as $patternPropertiesValidator) {
                 if (
                     !preg_match(
-                        '/' . addcslashes($patternPropertiesValidator->getPattern(), '/') . '/',
+                        PcrePattern::fromSchemaPattern($patternPropertiesValidator->getPattern()),
                         $property->getName(),
                     )
                 ) {

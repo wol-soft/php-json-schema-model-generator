@@ -13,8 +13,11 @@ use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
+use PHPModelGenerator\Model\Validator\AbstractPropertyValidator;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
+use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
+use PHPModelGenerator\Model\Validator\TypeCheckValidator;
 use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
@@ -109,7 +112,13 @@ class PropertyMerger
             && $incoming->getType(true) === null
         ) {
             $this->reconcileAllOfDefaults($existing, $incoming);
-            $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+            $this->reapplyTypeSpecificConstraintsIfNeeded(
+                $existing,
+                $incoming,
+                $rebuildFrom,
+                $schemaProcessor,
+                $schema,
+            );
             return false;
         }
 
@@ -129,7 +138,13 @@ class PropertyMerger
         ) {
             if ($isAllOf) {
                 $this->reconcileAllOfDefaults($existing, $incoming);
-                $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+                $this->reapplyTypeSpecificConstraintsIfNeeded(
+                    $existing,
+                    $incoming,
+                    $rebuildFrom,
+                    $schemaProcessor,
+                    $schema,
+                );
             }
             return false;
         }
@@ -164,14 +179,15 @@ class PropertyMerger
      * check is a no-op for those paths — the composition validator handles branch defaults
      * separately). This method has effect only for direct allOf merges that bypass the
      * composition machinery: $ref + sibling at base level and object×object property-level
-     * merges in PropertyFactory.
+     * merges in PropertyFactory. PropertyFactory calls it on its own for a $ref + sibling which
+     * leaves several types, as nothing but the default is left to merge.
      *
      * When both sides declare non-identical non-null defaults the schema is contradictory.
      * When only the incoming side carries a default it is propagated to the existing slot.
      *
      * @throws SchemaException when both sides declare non-identical non-null defaults
      */
-    private function reconcileAllOfDefaults(
+    public function reconcileAllOfDefaults(
         PropertyInterface $existing,
         PropertyInterface $incoming,
     ): void {
@@ -406,7 +422,13 @@ class PropertyMerger
         // reapplyTypeSpecificConstraints()'s own effective-type check, so this is a no-op
         // whenever there's genuinely nothing to reapply.
         if ($intersection === null) {
-            $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
+            $this->reapplyTypeSpecificConstraintsIfNeeded(
+                $existing,
+                $incoming,
+                $rebuildFrom,
+                $schemaProcessor,
+                $schema,
+            );
 
             return;
         }
@@ -419,9 +441,21 @@ class PropertyMerger
             $hasNull = true;
         }
 
-        $this->applyNarrowedType($existing, $existingOutput, $intersection, $hasNull, $schemaProcessor, $schema);
-        $this->reapplyTypeSpecificConstraintsIfNeeded($existing, $rebuildFrom, $schemaProcessor, $schema);
-        NumericLiteral::rebuildLiteralValidators($existing);
+        $this->applyNarrowedType(
+            $existing,
+            $existingOutput,
+            $intersection,
+            $hasNull,
+            self::declaresNull($existing) && self::declaresNull($incoming),
+            $schemaProcessor,
+        );
+        $this->reapplyTypeSpecificConstraintsIfNeeded(
+            $existing,
+            $incoming,
+            $rebuildFrom,
+            $schemaProcessor,
+            $schema,
+        );
     }
 
     /**
@@ -434,8 +468,8 @@ class PropertyMerger
      * Throws SchemaException with $conflictMessage when the declared intersection is empty
      * (the schema is unsatisfiable).
      *
-     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor and
-     * $schema are required.
+     * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor is
+     * required.
      *
      * @throws SchemaException
      */
@@ -444,7 +478,6 @@ class PropertyMerger
         PropertyType $constraintType,
         string $conflictMessage,
         SchemaProcessor $schemaProcessor,
-        Schema $schema,
     ): void {
         $existingOutput = $existing->getType(true);
 
@@ -461,15 +494,20 @@ class PropertyMerger
             return;
         }
 
+        $acceptsNull = self::declaresNull($existing) && $constraintType->isNullable() === true;
+
         $this->applyNarrowedType(
             $existing,
             $existingOutput,
             $intersection,
             in_array('null', $intersection, true),
+            $acceptsNull,
             $schemaProcessor,
-            $schema,
         );
-        NumericLiteral::rebuildLiteralValidators($existing);
+
+        // A pattern property declares no schema of the property to rebuild the type-specific keywords from (see
+        // reapplyTypeSpecificConstraints()), so the removed type check is replaced by the check of the narrowed type.
+        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor);
     }
 
     /**
@@ -515,25 +553,27 @@ class PropertyMerger
 
     /**
      * Apply the result of a type intersection to $existing: update its PropertyType and strip stale
-     * type-check validators. A number narrowed to int is retyped by NumberRetyper, like a number
-     * narrowed by its own composition: the int-to-float cast is removed, the type check and the
-     * range keywords of the number are rebuilt for the int and an integer default stays an int.
-     * Only removing the cast was rejected: the range keywords of the number are guarded by
-     * is_float, so they silently stopped applying to the int, and the default stayed the float the
-     * cast produced, which the getter of the int property can't return.
+     * type-check validators. A number narrowed to int gets the type check of the narrowed type right
+     * away, and is retyped by NumberRetyper like a number narrowed by its own composition: an integer
+     * default stays an int. The numeric cast follows the narrowed type by itself (see
+     * NumericCastDecorator). Leaving the type check to the rebuild of the type-specific keywords was
+     * rejected: a pattern property has no schema to rebuild them from, so the int property accepted
+     * 7.5. Keeping the default was rejected: it stayed the float the number converted it to, which
+     * the getter of the int property can't return.
      *
      * @param string[] $intersection effective type name set after intersection (may include 'null')
+     * @param bool $hasNull whether the property may hold null, e.g. as it is absent
+     * @param bool $acceptsNull whether both declarations allow a null value (see addTypeCheckOfNarrowedType())
      *
-     * @throws SchemaException
-     * @throws LogicException when a number is narrowed to int without $schemaProcessor and $schema
+     * @throws LogicException when a number is narrowed to int without $schemaProcessor
      */
     private function applyNarrowedType(
         PropertyInterface $existing,
         PropertyType $existingOutput,
         array $intersection,
         bool $hasNull,
+        bool $acceptsNull,
         ?SchemaProcessor $schemaProcessor,
-        ?Schema $schema,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 
@@ -557,22 +597,63 @@ class PropertyMerger
 
         // Every merge which can narrow (the allOf transfer of a composition, the merge of a `$ref` with its
         // siblings, the merged schema of a `$ref` object and the pattern property constraint) passes the schema
-        // processor and the schema. Falling back to only removing the int-to-float cast was rejected: the range
-        // keywords of the number are guarded by is_float and silently stopped applying to the int.
-        if ($schemaProcessor === null || $schema === null) {
+        // processor. Falling back to keeping the default was rejected: the int property rejected the float default.
+        if ($schemaProcessor === null) {
             throw new LogicException(
                 sprintf(
-                    "The number property '%s' is narrowed to int without a schema processor and a schema to retype it",
+                    "The number property '%s' is narrowed to int without a schema processor to retype it",
                     $existing->getName(),
                 ),
             );
         }
 
-        (new NumberRetyper($schemaProcessor, $schema))->retypeForNarrowedType($existing, []);
+        // The default is fitted to the type checks of the property, so the check is added before the retyping
+        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor);
+        (new NumberRetyper($schemaProcessor))->retypeForNarrowedType($existing);
+    }
+
+    /**
+     * Adds the type check of the type $existing was narrowed to, unless a type check is left: a single type is
+     * checked like a declared `type`, several types (or a type and an explicit null) like a type list. The draft
+     * skips its own type check later for a type this check accepts (see TypeCheckModifier), so the rebuild of the
+     * type-specific keywords adds no second one.
+     *
+     * $acceptsNull states whether both declarations allow null. Reading it from the nullability of the narrowed type
+     * was rejected: a composition marks the type of an optional property as nullable, as the getter returns null for an
+     * absent property, so the check accepted a null no declaration allows.
+     */
+    private function addTypeCheckOfNarrowedType(
+        PropertyInterface $existing,
+        bool $acceptsNull,
+        SchemaProcessor $schemaProcessor,
+    ): void {
+        foreach ($existing->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof TypeCheckInterface) {
+                return;
+            }
+        }
+
+        // Both callers run applyNarrowedType() first, which types $existing
+        $typeNames = $existing->getType()->getNames();
+        $allowImplicitNull = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
+            && !$existing->isRequired();
+
+        // Null is checked as a type of its own only where no implicit null lets it pass, like the draft checks a
+        // declared `type`.
+        if ($acceptsNull && !$allowImplicitNull && !in_array('null', $typeNames, true)) {
+            $typeNames[] = 'null';
+        }
+
+        $typeCheck = count($typeNames) === 1
+            ? new TypeCheckValidator($typeNames[0], $existing, $allowImplicitNull)
+            : new MultiTypeCheckValidator($typeNames, $existing, $allowImplicitNull);
+
+        $existing->addValidator($typeCheck->withJsonPointer($existing->getJsonSchema()->getPointer() . '/type'), 2);
     }
 
     private function reapplyTypeSpecificConstraintsIfNeeded(
         PropertyInterface $existing,
+        PropertyInterface $incoming,
         ?JsonSchema $rebuildFrom,
         ?SchemaProcessor $schemaProcessor,
         ?Schema $schema,
@@ -581,7 +662,7 @@ class PropertyMerger
             return;
         }
 
-        $this->reapplyTypeSpecificConstraints($existing, $rebuildFrom, $schemaProcessor, $schema);
+        $this->reapplyTypeSpecificConstraints($existing, $incoming, $rebuildFrom, $schemaProcessor, $schema);
     }
 
     /**
@@ -592,11 +673,14 @@ class PropertyMerger
      * using the correct type-check function for the effective type (e.g. is_int after narrowing
      * from number to integer).
      *
+     * The keywords of an array are taken over from $incoming instead (see takeOverArrayKeywords()).
+     *
      * Only operates for single scalar types. Multi-type and untyped results use different
      * validation paths and are left untouched.
      */
     private function reapplyTypeSpecificConstraints(
         PropertyInterface $existing,
+        PropertyInterface $incoming,
         JsonSchema $rebuildFrom,
         SchemaProcessor $schemaProcessor,
         Schema $schema,
@@ -621,6 +705,10 @@ class PropertyMerger
             }
 
             foreach ($coveredType->getModifiers() as $modifier) {
+                if ($effectiveTypeName === 'array' && $modifier instanceof AbstractValidatorFactory) {
+                    continue;
+                }
+
                 $countBefore = count($existing->getValidators());
                 $modifier->modify($schemaProcessor, $schema, $existing, $rebuildFromWithEffectiveType);
 
@@ -630,6 +718,46 @@ class PropertyMerger
                     }
                 }
             }
+        }
+
+        if ($effectiveTypeName === 'array') {
+            $this->takeOverArrayKeywords($existing, $incoming, $schemaProcessor->getGeneratorConfiguration());
+        }
+    }
+
+    /**
+     * Adds the validators of the array keywords of $incoming to $existing. The checks of an array don't depend on the
+     * type the merge results in, so nothing has to be rebuilt for a narrowed type.
+     *
+     * Building them once more from the JSON of $incoming was rejected: the JSON says less than the property. A `$ref`
+     * inside of the keywords (`items`, `contains`, ...) is relative to the document of $incoming, $existing may belong
+     * to another document, where the same reference leads to a different definition or to none. The JSON of a reference
+     * next to other keywords doesn't hold the reference, so a rebuilt unevaluatedItems rejected the items the
+     * referenced definition evaluates.
+     *
+     * The draft of the schema a validator was built from decides whether its keyword belongs to an array, not the
+     * draft of $incoming: the property of a Draft 2019-09 schema holds the validator of the `prefixItems` of a Draft
+     * 2020-12 definition it references, a keyword its own draft doesn't know.
+     */
+    private function takeOverArrayKeywords(
+        PropertyInterface $existing,
+        PropertyInterface $incoming,
+        GeneratorConfiguration $generatorConfiguration,
+    ): void {
+        foreach ($incoming->getValidators() as $validatorWrapper) {
+            $validator = $validatorWrapper->getValidator();
+            $keywordSchema = $validator instanceof AbstractPropertyValidator ? $validator->getKeywordSchema() : null;
+            $draft = $generatorConfiguration->getBuiltDraft($keywordSchema ?? $incoming->getJsonSchema());
+
+            if (!in_array($validatorWrapper->getSourceKey(), $draft->getKeywordsForType('array'), true)) {
+                continue;
+            }
+
+            $existing->addValidator(
+                $validator->withProperty($existing),
+                $validatorWrapper->getPriority(),
+                $validatorWrapper->getSourceKey(),
+            );
         }
     }
 
@@ -672,6 +800,24 @@ class PropertyMerger
             static fn(Validator $validator): bool =>
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
+    }
+
+    /**
+     * Whether a declaration allows a null value. Its type check knows the declared types, its type doesn't (see
+     * addTypeCheckOfNarrowedType()). A property without a type check is typed by its composition, whose branches check
+     * the value.
+     */
+    private static function declaresNull(PropertyInterface $property): bool
+    {
+        foreach ($property->getValidators() as $validator) {
+            $validator = $validator->getValidator();
+
+            if ($validator instanceof TypeCheckInterface) {
+                return in_array('null', $validator->getTypes(), true);
+            }
+        }
+
+        return $property->getType(true)?->isNullable() === true;
     }
 
     /**

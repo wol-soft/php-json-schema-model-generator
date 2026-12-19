@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "definitions": {
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "unevaluatedItems": false
+    }
+  },
+  "properties": {
+    "contains": {
+      "$ref": "#/definitions/tuple",
+      "contains": {
+        "type": "integer"
+      }
+    }
+  }
+}

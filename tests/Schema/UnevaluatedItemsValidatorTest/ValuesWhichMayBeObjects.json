@@ -1,0 +1,39 @@
+{
+  "type": "object",
+  "properties": {
+    "noItems": {
+      "unevaluatedItems": false
+    },
+    "stringItems": {
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    },
+    "arrayWithoutItems": {
+      "type": "array",
+      "unevaluatedItems": false
+    },
+    "arrayOfStrings": {
+      "type": "array",
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    },
+    "branch": {
+      "anyOf": [
+        {
+          "unevaluatedItems": false
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "nested": {
+      "type": "array",
+      "items": {
+        "unevaluatedItems": false
+      }
+    }
+  }
+}

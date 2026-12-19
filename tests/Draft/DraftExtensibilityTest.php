@@ -10,11 +10,13 @@ use PHPModelGenerator\Draft\Draft_07;
 use PHPModelGenerator\Draft\Element\Type;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
 use PHPModelGenerator\Draft\Producer\RefResolver;
+use PHPModelGenerator\Exception\Number\MultipleOfException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\String\MinLengthException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Validator\Factory\Number\MultipleOfPropertyValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\SimplePropertyValidatorFactory;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
@@ -236,6 +238,54 @@ class DraftExtensibilityTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className(['value' => 'longer string']);
         $this->assertSame('longer string', $object->getValue());
+    }
+
+    /**
+     * The draft registers multipleOf without a type guard, a custom draft may guard it by the PHP type of the value:
+     * an integral divisor checks a guarded int with the exact int modulo, a guarded float with fmod().
+     */
+    public function testCustomDraftWithTypeGuardedMultipleOfChecksIntsByModuloAndFloatsByFmod(): void
+    {
+        $customDraft = new class implements DraftInterface {
+            public function getDefinition(): DraftBuilder
+            {
+                $builder = (new Draft_07())->getDefinition();
+                $builder->getType('integer')->addValidator(
+                    'multipleOf',
+                    new MultipleOfPropertyValidatorFactory('is_int', isInteger: true),
+                );
+                $builder->getType('number')->addValidator(
+                    'multipleOf',
+                    new MultipleOfPropertyValidatorFactory('is_float', isInteger: false),
+                );
+
+                return $builder;
+            }
+        };
+
+        $className = $this->generateClassFromFile(
+            'NumbersWithTypedMultipleOf.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setDraft($customDraft),
+        );
+
+        // 2^53 + 1 is a multiple of 3, which only the int modulo tells: fmod() converts it to the float 2^53 first
+        $object = new $className(['integerMultiple' => 9007199254740993, 'numberMultiple' => 4]);
+        $this->assertSame(9007199254740993, $object->getIntegerMultiple());
+        // the number property stores the int as a float, which the is_float guard checks
+        $this->assertSame(4.0, $object->getNumberMultiple());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['integerMultiple' => 10],
+            MultipleOfException::class,
+            "Value for 'integerMultiple' must be a multiple of 3",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['numberMultiple' => 3],
+            MultipleOfException::class,
+            "Value for 'numberMultiple' must be a multiple of 2",
+        );
     }
 
     /**
