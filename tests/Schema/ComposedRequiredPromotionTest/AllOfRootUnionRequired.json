@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "type": ["string", "integer"]
+    },
+    "label": {
+      "type": "string"
+    }
+  },
+  "allOf": [
+    {
+      "required": ["value"]
+    }
+  ]
+}
