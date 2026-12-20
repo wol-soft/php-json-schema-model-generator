@@ -81,7 +81,7 @@ class BranchTypeConflictChecker
         // the internal object marker, so e.g. an object branch next to a string branch conflicts
         // with the declared type as well, but the cause is the two branches.
         if ($keyword === 'allOf') {
-            self::assertNoAllOfConflict($property, $compositionProperties);
+            $this->assertNoAllOfConflict($property, $compositionProperties);
         }
 
         $disjointBranches = $this->getBranchesDisjointFromDeclaredType($property, $compositionProperties);
@@ -304,18 +304,18 @@ class BranchTypeConflictChecker
      * @throws SchemaException when allOf branches declare conflicting types, including an
      *                          object-shaped branch conflicting with a scalar-typed branch.
      */
-    private static function assertNoAllOfConflict(
+    private function assertNoAllOfConflict(
         PropertyInterface $property,
         array $compositionProperties,
     ): void {
         foreach ($compositionProperties as $compositionProperty) {
             if ($compositionProperty->getNestedSchema() !== null) {
-                self::assertNoObjectScalarTypeConflict($property, $compositionProperties);
+                $this->assertNoObjectScalarTypeConflict($property, $compositionProperties);
                 return;
             }
         }
 
-        self::assertScalarTypeIntersectionIsNonEmpty($property, $compositionProperties);
+        $this->assertScalarTypeIntersectionIsNonEmpty($property, $compositionProperties);
     }
 
     /**
@@ -347,7 +347,7 @@ class BranchTypeConflictChecker
      *
      * @throws SchemaException when a scalar-typed branch coexists with an object-asserting branch.
      */
-    private static function assertNoObjectScalarTypeConflict(
+    private function assertNoObjectScalarTypeConflict(
         PropertyInterface $property,
         array $compositionProperties,
     ): void {
@@ -371,7 +371,7 @@ class BranchTypeConflictChecker
         ) !== [];
 
         if ($hasConflictingScalarBranch) {
-            self::throwConflictingAllOfTypesException($property);
+            $this->reportConflictingAllOfTypes($property);
         }
     }
 
@@ -412,8 +412,22 @@ class BranchTypeConflictChecker
     /**
      * @throws SchemaException
      */
-    private static function throwConflictingAllOfTypesException(PropertyInterface $property): void
+    private function reportConflictingAllOfTypes(PropertyInterface $property): void
     {
+        $jsonSchema = $property->getJsonSchema();
+        if (CompositionBranchPosition::isInsideNonAllOfBranch($jsonSchema->getPointer())) {
+            $this->generatorConfiguration->getLogger()->warning(
+                "Property '{property}' at '{pointer}' in file {file} has conflicting types in allOf branches",
+                [
+                    'property' => $property->getName(),
+                    'pointer' => $jsonSchema->getPointer(),
+                    'file' => $jsonSchema->getFile(),
+                ],
+            );
+
+            return;
+        }
+
         throw new SchemaException(
             sprintf(
                 "Property '%s' is defined with conflicting types in allOf composition branches"
@@ -437,7 +451,7 @@ class BranchTypeConflictChecker
      *
      * @throws SchemaException
      */
-    private static function assertScalarTypeIntersectionIsNonEmpty(
+    private function assertScalarTypeIntersectionIsNonEmpty(
         PropertyInterface $property,
         array $compositionProperties,
     ): void {
@@ -451,7 +465,7 @@ class BranchTypeConflictChecker
         [$nonNullNames, $allBranchesAllowNull] = DeclaredTypeNames::intersectAllOfBranches($constrainingBranches);
 
         if (empty($nonNullNames) && !$allBranchesAllowNull) {
-            self::throwConflictingAllOfTypesException($property);
+            $this->reportConflictingAllOfTypes($property);
         }
     }
 }

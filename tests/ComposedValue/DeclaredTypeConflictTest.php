@@ -1652,4 +1652,173 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             );
         }
     }
+
+    public static function nestedTypeConflictProvider(): iterable
+    {
+        $string = ['type' => 'string'];
+        $conflict = ['allOf' => [['type' => 'number'], ['type' => 'array']]];
+
+        $requirements = [
+            'anyOf' => 'at least one composition element',
+            'oneOf' => 'one composition element but matched 0 elements',
+        ];
+        foreach ($requirements as $keyword => $requirement) {
+            yield $keyword => [
+                [$keyword => [$string, $conflict]],
+                ['text'],
+                1,
+                <<<MSG
+                Invalid value for 'value' declined by composition constraint
+                  Requires to match $requirement
+                  - Composition element #1: Failed
+                    * Invalid type for 'value': requires 'string', got 'integer'
+                  - Composition element #2: Failed
+                    * Invalid value for 'value' declined by composition constraint
+                      Requires to match all composition elements but matched 1 element
+                      - Composition element #1: Valid
+                      - Composition element #2: Failed
+                        * Invalid type for 'value': requires 'array', got 'integer'
+                MSG,
+            ];
+        }
+
+        yield 'not' => [['not' => $conflict], ['text', 1, []]];
+        yield 'if' => [['if' => $conflict, 'then' => $string], [1, []]];
+        yield 'then' => [
+            ['if' => $string, 'then' => $conflict],
+            [1],
+            'text',
+            <<<'MSG'
+            Invalid value for 'value' declined by conditional composition constraint
+              - Condition: Valid
+              - Conditional branch failed:
+                * Invalid value for 'value' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid type for 'value': requires 'float', got 'string'
+                  - Composition element #2: Failed
+                    * Invalid type for 'value': requires 'array', got 'string'
+            MSG,
+        ];
+        yield 'else' => [
+            ['if' => $string, 'else' => $conflict],
+            ['text'],
+            [],
+            <<<'MSG'
+            Invalid value for 'value' declined by conditional composition constraint
+              - Condition: Failed
+                * Invalid type for 'value': requires 'string', got 'array'
+              - Conditional branch failed:
+                * Invalid value for 'value' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Invalid type for 'value': requires 'float', got 'array'
+                  - Composition element #2: Valid
+            MSG,
+        ];
+        yield 'object and array' => [
+            ['oneOf' => [$string, ['type' => 'object', 'allOf' => [['type' => 'array']]]]],
+            ['text'],
+            [],
+            <<<'MSG'
+            Invalid value for 'value' declined by composition constraint
+              Requires to match one composition element but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid type for 'value': requires 'string', got 'array'
+              - Composition element #2: Failed
+                * Value for '%class%' is not allowed
+            MSG,
+        ];
+    }
+
+    #[DataProvider('nestedTypeConflictProvider')]
+    public function testNestedTypeConflictOnlyRejectsTheContradictoryBranch(
+        array $schema,
+        array $accepted,
+        mixed $rejected = null,
+        ?string $message = null,
+    ): void {
+        $logger = new RecordingLogger();
+        $className = $this->generateClass(
+            json_encode(['type' => 'object', 'properties' => ['value' => $schema]], JSON_THROW_ON_ERROR),
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($logger),
+        );
+
+        foreach ($accepted as $value) {
+            $input = ['value' => $value];
+            $this->assertSame($input, (new $className($input))->meta()->rawInput());
+        }
+        if ($message !== null) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['value' => $rejected],
+                ValidationException::class,
+                $message,
+            );
+        }
+        $this->assertContains('warning', array_column($logger->getEntries(), 'level'));
+    }
+
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testNestedTypeConflictWithReferenceSibling(): void
+    {
+        $logger = new RecordingLogger();
+        $className = $this->generateClassFromFile(
+            'NestedReferenceTypeConflict.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($logger),
+        );
+
+        $input = ['value' => 'text', 'disjoint' => 'text', 'compatible' => [1]];
+        $this->assertSame($input, (new $className($input))->meta()->rawInput());
+        $this->assertContains('warning', array_column($logger->getEntries(), 'level'));
+        foreach (['value', 'disjoint'] as $name) {
+            foreach ([true, [1]] as $value) {
+                $type = gettype($value);
+                $this->assertInstantiationFailsWithMessage(
+                    $className,
+                    [$name => $value],
+                    ValidationException::class,
+                    <<<MSG
+                    Invalid value for '$name' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Value for '$name' is not allowed
+                      - Composition element #2: Failed
+                        * Invalid type for '$name': requires 'string', got '$type'
+                    MSG,
+                );
+            }
+        }
+    }
+
+    public function testNestedTypeConflictAcrossOptionalPropertyDeclarations(): void
+    {
+        $logger = new RecordingLogger();
+        $className = $this->generateClassFromFile(
+            'NestedPropertyTypeConflict.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($logger),
+        );
+
+        foreach ([[], ['b' => 1, 'c' => true], ['b' => 'text', 'c' => true]] as $input) {
+            $this->assertSame($input, (new $className($input))->meta()->rawInput());
+        }
+        $this->assertContains('warning', array_column($logger->getEntries(), 'level'));
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['b' => 1],
+            ValidationException::class,
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for '%class%' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Valid
+                  - Composition element #2: Failed
+                    * Invalid type for 'b': requires 'string', got 'integer'
+              - Composition element #2: Failed
+                * Missing required value for 'c'
+            MSG,
+        );
+    }
 }
