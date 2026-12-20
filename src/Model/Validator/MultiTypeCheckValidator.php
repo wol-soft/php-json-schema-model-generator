@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Utils\TypeCheck;
 
 class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInterface
 {
@@ -25,11 +26,6 @@ class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInte
         private readonly bool $allowImplicitNull,
         private readonly bool $treatObjectAsUninstantiatedShape = false,
     ) {
-        // if null is explicitly allowed we don't need an implicit null pass through
-        if (in_array('null', $this->types)) {
-            $allowImplicitNull = false;
-        }
-
         parent::__construct(
             $property,
             join(
@@ -43,7 +39,7 @@ class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInte
                         )->getCheck(),
                     $this->types,
                 )
-            ) . ($allowImplicitNull ? ' && $value !== null' : ''),
+            ),
             InvalidTypeException::class,
             [$this->types],
         );
@@ -64,6 +60,13 @@ class MultiTypeCheckValidator extends PropertyValidator implements TypeCheckInte
         }
 
         return $copy;
+    }
+
+    public function getCheck(): string
+    {
+        return $this->check . ($this->allowImplicitNull && !in_array('null', $this->types, true)
+            ? TypeCheck::implicitNullGuard($this->property)
+            : '');
     }
 
     /**

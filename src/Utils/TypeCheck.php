@@ -111,6 +111,21 @@ class TypeCheck
     }
 
     /**
+     * A composition can promote a property after its validators are created. Check a supplied null in that
+     * case, but leave a missing key to the composition so it does not produce a second validation error.
+     */
+    public static function implicitNullGuard(PropertyInterface $property): string
+    {
+        if ($property->getType()?->isNullable() === false) {
+            $propertyName = var_export($property->getName(), true);
+
+            return ' && ($value !== null || array_key_exists(' . $propertyName . ', $modelData))';
+        }
+
+        return ' && $value !== null';
+    }
+
+    /**
      * Replace the property's TypeCheckValidator / MultiTypeCheckValidator with a
      * PassThroughTypeCheckValidator that also allows the given pass-through type names.
      *

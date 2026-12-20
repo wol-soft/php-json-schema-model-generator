@@ -12,17 +12,26 @@ class TypeCheckValidator extends PropertyValidator implements TypeCheckInterface
 {
     protected string $type;
 
-    public function __construct(string $type, PropertyInterface $property, bool $allowImplicitNull)
-    {
+    public function __construct(
+        string $type,
+        PropertyInterface $property,
+        private readonly bool $allowImplicitNull,
+    ) {
         $this->type = strtolower($type);
 
         parent::__construct(
             $property,
-            TypeCheck::buildNegatedJsonSchemaTypeCheck($this->type)
-                . ($allowImplicitNull ? ' && $value !== null' : ''),
+            TypeCheck::buildNegatedJsonSchemaTypeCheck($this->type),
             InvalidTypeException::class,
             [$type],
         );
+    }
+
+    public function getCheck(): string
+    {
+        return $this->check . ($this->allowImplicitNull
+            ? TypeCheck::implicitNullGuard($this->property)
+            : '');
     }
 
     /**

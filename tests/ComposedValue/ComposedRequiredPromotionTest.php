@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -519,6 +520,36 @@ class ComposedRequiredPromotionTest extends AbstractPHPModelGeneratorTestCase
     // -------------------------------------------------------------------------
     // implicitNull=true: promoted property must still emit non-nullable type hint
     // -------------------------------------------------------------------------
+
+    public function testPromotedRootPropertyRejectsExplicitNullUnderImplicitNull(): void
+    {
+        $className = $this->generateClassFromFile('AnyOfRootPropertyRequiredInAllBranches.json');
+
+        try {
+            new $className(['name' => null]);
+            $this->fail('Expected an InvalidTypeException for null');
+        } catch (InvalidTypeException $exception) {
+            $this->assertSame("Invalid type for 'name': requires 'string', got 'NULL'", $exception->getMessage());
+        }
+    }
+
+    public function testAllOfRejectsImplicitNullOnlyForPromotedUnion(): void
+    {
+        $className = $this->generateClassFromFile('AllOfRootUnionRequired.json');
+
+        $model = new $className(['value' => 42, 'label' => null]);
+        $this->assertNull($model->getLabel());
+
+        try {
+            new $className(['value' => null]);
+            $this->fail('Expected an InvalidTypeException for null');
+        } catch (InvalidTypeException $exception) {
+            $this->assertSame(
+                "Invalid type for 'value': requires ['string', 'int'], got 'NULL'",
+                $exception->getMessage(),
+            );
+        }
+    }
 
     public function testPromotionSuppressesNullUnderImplicitNull(): void
     {
