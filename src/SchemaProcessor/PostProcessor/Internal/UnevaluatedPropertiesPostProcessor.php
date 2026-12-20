@@ -761,13 +761,15 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                 // through an empty accumulator.
                 $contributions = [];
 
-                if ($declaredPropertyNames !== [] || $dependentNameLists !== []) {
+                $truePatterns = array_keys($json['patternProperties'] ?? [], true, true);
+                if ($declaredPropertyNames !== [] || $dependentNameLists !== [] || $truePatterns !== []) {
                     array_push(
                         $contributions,
                         '    foreach (' . AbstractUnevaluatedPropertiesValidator::buildNameListExpression(
                             RenderHelper::varExportArray($declaredPropertyNames),
                             $dependentNameLists,
                             '$this->_rawModelDataInput',
+                            $truePatterns,
                         ) . ' as $declaredName) {',
                         '        if (array_key_exists($declaredName, $this->_rawModelDataInput)) {',
                         '            $evaluated[$declaredName] = true;',

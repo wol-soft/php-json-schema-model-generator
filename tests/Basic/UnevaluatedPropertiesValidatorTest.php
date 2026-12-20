@@ -52,6 +52,18 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
                 'NoExtraPropertiesAllowed.json',
                 [],
             ],
+            'true pattern credits matching keys' => [
+                'TruePattern.json',
+                ['x-a' => 1],
+            ],
+            'true pattern exempts matching keys from the unevaluated schema' => [
+                'TruePatternWithSchema.json',
+                ['x-a' => 1, 'other' => 'text'],
+            ],
+            'true pattern in allOf credits matching keys to the parent' => [
+                'TruePatternInAllOf.json',
+                ['x-a' => 1],
+            ],
             'pattern-matched property accepted' => [
                 'PatternPropertiesEvaluated.json',
                 ['x_one' => 'a', 'x_two' => 'b'],
@@ -166,6 +178,12 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
                 ['name' => 'Alice', 'extra' => 'value'],
                 UnevaluatedPropertiesException::class,
                 $notAllowed('extra'),
+            ],
+            'true pattern leaves non-matching keys unevaluated' => [
+                'TruePattern.json',
+                ['x-a' => 1, 'other' => 2],
+                UnevaluatedPropertiesException::class,
+                $notAllowed('other'),
             ],
             'non-pattern property rejected' => [
                 'PatternPropertiesEvaluated.json',
