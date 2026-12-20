@@ -41,6 +41,7 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\CompositionBranchPosition;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
@@ -705,7 +706,30 @@ class PropertyFactory
         // resolved rather than ever being compared against it.
         $this->applyModifiers($schemaProcessor, $schema, $targetProperty, $siblingSchema, anyOnly: true);
 
-        $this->assertSiblingTypeCompatibleWithRef($producedType->getNames(), $siblingSchema, $propertyName);
+        $withinAlternative = CompositionBranchPosition::isInsideNonAllOfBranch($siblingSchema->getPointer());
+        $conflict = $this->siblingTypeConflict($producedType, $siblingSchema, $propertyName, $withinAlternative);
+        if ($conflict !== null) {
+            if (!$withinAlternative) {
+                throw new SchemaException($conflict);
+            }
+
+            $schemaProcessor->getGeneratorConfiguration()->getLogger()->warning(
+                $conflict . " at '{pointer}'",
+                ['pointer' => $siblingSchema->getPointer()],
+            );
+            // Keep the referenced type visible to the enclosing composition's diagnostics when
+            // the sibling type was inherited. Neither type alone can validate this branch.
+            $refTypes = array_map(TypeConverter::phpToJsonSchema(...), $producedType->getNames());
+            $siblingJson['type'] = count($refTypes) === 1 ? reset($refTypes) : $refTypes;
+            $targetProperty->setJsonSchema($siblingSchema->withJson($siblingJson));
+            $targetProperty->setType($producedType, $producedType);
+            $targetProperty->addValidator(
+                (new PropertyValidator($targetProperty, 'true', DeniedPropertyException::class))
+                    ->withJsonPointer($siblingSchema->getPointer()),
+            );
+
+            return;
+        }
 
         (new PropertyMerger($schemaProcessor->getGeneratorConfiguration()))->merge(
             $targetProperty,
@@ -809,41 +833,38 @@ class PropertyFactory
     }
 
     /**
-     * Pre-validate a property-level sibling merge's declared type against the ref's produced
-     * type, before PropertyMerger performs the actual (equivalent) intersection check. This
-     * exists only to name both sides' declared JSON Schema type names in the exception message —
-     * PropertyMerger's own conflict message is generic and has no access to the sibling's raw
-     * JSON Schema type keyword.
-     *
-     * If the sibling specifies no 'type' keyword, or specifies an array of types, there is
-     * nothing to pre-validate — PropertyMerger's own (name-set) intersection check covers it.
-     *
-     * @param string[] $producedPhpTypeNames
-     *
-     * @throws SchemaException
+     * A sibling list can only make an alternative impossible when none of its members
+     * overlap the reference. Outside alternatives keep the existing scalar-only diagnostic.
      */
-    private function assertSiblingTypeCompatibleWithRef(
-        array $producedPhpTypeNames,
+    private function siblingTypeConflict(
+        PropertyType $producedType,
         JsonSchema $siblingSchema,
         string $propertyName,
-    ): void {
+        bool $withinAlternative,
+    ): ?string {
         $siblingJson = $siblingSchema->getJson();
-        if (!isset($siblingJson['type']) || is_array($siblingJson['type'])) {
-            return;
+        if (!isset($siblingJson['type']) || (!$withinAlternative && is_array($siblingJson['type']))) {
+            return null;
         }
 
-        $siblingPhpTypeName = TypeConverter::jsonSchemaToPHP($siblingJson['type']);
+        $siblingTypes = array_map(TypeConverter::jsonSchemaToPHP(...), (array) $siblingJson['type']);
+        $producedPhpTypeNames = $producedType->getNames();
+        if ($withinAlternative && $producedType->isNullable() === true) {
+            $producedPhpTypeNames[] = 'null';
+        }
 
-        if (empty(TypeIntersection::compute([$siblingPhpTypeName], $producedPhpTypeNames))) {
-            throw new SchemaException(sprintf(
+        if (empty(TypeIntersection::compute($siblingTypes, $producedPhpTypeNames))) {
+            return sprintf(
                 "Property '%s' in file %s: \$ref resolves to type %s but sibling 'type' "
                     . 'declares %s; the types are incompatible',
                 $propertyName,
                 $siblingSchema->getFile(),
                 TypeNameFormatter::fromPhpTypes($producedPhpTypeNames),
                 TypeNameFormatter::fromJsonTypes($siblingJson['type']),
-            ));
+            );
         }
+
+        return null;
     }
 
     /**

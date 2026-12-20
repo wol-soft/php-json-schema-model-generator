@@ -390,6 +390,7 @@ class PropertyMerger
         $existingOutput = $existing->getType(true);
         $incomingOutput = $incoming->getType(true);
 
+        $branch = CompositionBranchPosition::getEnclosingNonAllOfBranch($existing->getJsonSchema()->getPointer());
         $intersection = $this->resolveEffectiveIntersection(
             $existingOutput,
             $existing->isRequired(),
@@ -397,6 +398,11 @@ class PropertyMerger
             $incoming->isRequired(),
             $conflictMessage,
             $existing->getJsonSchema(),
+            $branch !== null
+                && $existing->getJsonSchema()->getFile() === $incoming->getJsonSchema()->getFile()
+                && $branch === CompositionBranchPosition::getEnclosingNonAllOfBranch(
+                    $incoming->getJsonSchema()->getPointer(),
+                ),
         );
 
         // Reapply even when the intersection is a no-op (returns null: the effective type set
@@ -488,6 +494,7 @@ class PropertyMerger
         bool $incomingIsRequired,
         string $conflictMessage,
         JsonSchema $jsonSchema,
+        bool $withinAlternative = false,
     ): ?array {
         $implicitNull = $this->generatorConfiguration?->isImplicitNullAllowed() ?? false;
 
@@ -497,6 +504,16 @@ class PropertyMerger
         // contradicting each other in what they accept (`string` and `integer`, `string` and `null`) are an
         // authoring error, also when implicit null makes both of them accept null.
         if (!TypeIntersection::compute(self::declaredTypeSet($existingType), self::declaredTypeSet($incomingType))) {
+            if ($withinAlternative) {
+                // Both branches still validate the property when present. Its absence can satisfy both.
+                $this->generatorConfiguration?->getLogger()->warning(
+                    "Conflicting property types at '{pointer}' in file {file}",
+                    ['pointer' => $jsonSchema->getPointer(), 'file' => $jsonSchema->getFile()],
+                );
+
+                return null;
+            }
+
             throw new SchemaException($conflictMessage, $jsonSchema);
         }
 

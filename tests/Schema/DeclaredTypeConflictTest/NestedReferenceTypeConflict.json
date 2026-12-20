@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "$defs": {
+    "array": {
+      "type": "array"
+    }
+  },
+  "properties": {
+    "value": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/array",
+          "type": "boolean"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "disjoint": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/array",
+          "type": ["boolean", "null"]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "compatible": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/array",
+          "type": ["boolean", "array"]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    }
+  }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor;
 
+use PHPModelGenerator\Exception\Generic\DeniedPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
@@ -26,6 +27,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\ComposedPropertiesValidatorFactoryInterface;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
@@ -35,6 +37,7 @@ use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
+use PHPModelGenerator\Utils\CompositionBranchPosition;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
@@ -801,13 +804,22 @@ class SchemaProcessor
                         );
 
                         if ($isConjunctiveComposition && $composedProperty->getType() !== null) {
-                            throw new SchemaException(
-                                sprintf(
-                                    "No nested schema for composed property %s in file %s found",
-                                    $property->getName(),
-                                    $property->getJsonSchema()->getFile(),
-                                ),
-                                $property->getJsonSchema(),
+                            $jsonSchema = $property->getJsonSchema();
+                            if (!CompositionBranchPosition::isInsideNonAllOfBranch($jsonSchema->getPointer())) {
+                                throw new SchemaException(
+                                    sprintf(
+                                        "No nested schema for composed property %s in file %s found",
+                                        $property->getName(),
+                                        $property->getJsonSchema()->getFile(),
+                                    ),
+                                    $property->getJsonSchema(),
+                                );
+                            }
+
+                            // An empty PHP array can represent either JSON shape. The contradictory object
+                            // branch must fail even when the array validator alone accepts that value.
+                            $schema->addBaseValidator(
+                                new PropertyValidator($property, 'true', DeniedPropertyException::class),
                             );
                         }
 

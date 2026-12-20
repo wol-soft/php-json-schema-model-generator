@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "anyOf": [
+    {
+      "allOf": [
+        {
+          "properties": {
+            "b": {
+              "type": "integer"
+            }
+          }
+        },
+        {
+          "properties": {
+            "b": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "required": ["c"]
+    }
+  ]
+}
