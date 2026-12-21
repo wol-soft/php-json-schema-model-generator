@@ -750,6 +750,39 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $objectWithInt->getCount());
     }
 
+    /**
+     * Draft 2019-09+: the definition declares ["string", "integer", "boolean"], the root schema
+     * ["string", "integer", "null"]. The property is narrowed to the types both lists share and
+     * rejects a value of a type only one of them declares. Implicit null is disabled: the null is
+     * judged by the declared types only.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testObjectLevelMultiTypeCollisionChecksTheSharedTypes(): void
+    {
+        $className = $this->generateClassFromFile('ObjectLevelMultiTypeNarrowing.json', implicitNull: false);
+
+        $this->assertSame('hello', (new $className(['count' => 'hello']))->getCount());
+        $this->assertSame(42, (new $className(['count' => 42]))->getCount());
+
+        $rejectedValues = [
+            // declared by the definition only
+            [true, 'boolean'],
+            // declared by the root schema only
+            [null, 'NULL'],
+            // declared by neither of them
+            [1.5, 'double'],
+        ];
+
+        foreach ($rejectedValues as [$value, $providedType]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['count' => $value],
+                InvalidTypeException::class,
+                "Invalid type for 'count': requires ['string', 'int'], got '$providedType'",
+            );
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Untyped $ref with scalar sibling
     // -------------------------------------------------------------------------
