@@ -783,6 +783,35 @@ class RefSiblingsTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
+    /**
+     * Draft 2019-09+: the definition declares ["string", "null"], the root schema ["string", "integer", "null"]. Both
+     * allow null, so the narrowed property accepts it, and the minLength of the definition applies to the strings.
+     * Implicit null is disabled: it would let the null pass independently of the declared types.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testObjectLevelTypeListNarrowedToANullableTypeAcceptsNull(): void
+    {
+        $className = $this->generateClassFromFile('ObjectLevelNullableNarrowing.json', implicitNull: false);
+
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getLabel'));
+        $this->assertNull((new $className(['label' => null]))->getLabel());
+        $this->assertSame('ab', (new $className(['label' => 'ab']))->getLabel());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['label' => 'a'],
+            MinLengthException::class,
+            "Value for 'label' must not be shorter than 2",
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['label' => 5],
+            InvalidTypeException::class,
+            "Invalid type for 'label': requires ['string', 'null'], got 'integer'",
+        );
+    }
+
     // -------------------------------------------------------------------------
     // Untyped $ref with scalar sibling
     // -------------------------------------------------------------------------

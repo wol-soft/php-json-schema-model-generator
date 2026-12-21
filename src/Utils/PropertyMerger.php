@@ -457,6 +457,18 @@ class PropertyMerger
             $schemaProcessor,
             $typeCheckPointer,
         );
+
+        // The transfer of an allOf branch passes no schema to rebuild the type-specific keywords from, and the rebuild
+        // skips a type list, so the removed type check is replaced by the check of the narrowed type: a value of a
+        // type only the branch declares passed both otherwise (true for `["string", "integer"]` narrowed by
+        // `["integer", "boolean"]`). Passing the JSON of the branch to rebuild from was rejected: it added the keywords
+        // the branch validates itself a second time and still left a narrowed type list unchecked.
+        // Added before the rebuild, which keeps an existing type check: it builds the check of a single type, which
+        // rejects the null both declarations allow (`["string", "integer", "null"]` narrowed by `["string", "null"]`).
+        if ($schemaProcessor !== null) {
+            $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor, $typeCheckPointer);
+        }
+
         $this->reapplyTypeSpecificConstraintsIfNeeded(
             $existing,
             $incoming,
@@ -464,15 +476,6 @@ class PropertyMerger
             $schemaProcessor,
             $schema,
         );
-
-        // The transfer of an allOf branch passes no schema to rebuild the type-specific keywords from, and the rebuild
-        // skips a type list, so the removed type check is replaced by the check of the narrowed type: a value of a
-        // type only the branch declares passed both otherwise (true for `["string", "integer"]` narrowed by
-        // `["integer", "boolean"]`). Passing the JSON of the branch to rebuild from was rejected: it added the keywords
-        // the branch validates itself a second time and still left a narrowed type list unchecked.
-        if ($schemaProcessor !== null) {
-            $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor, $typeCheckPointer);
-        }
     }
 
     /**
