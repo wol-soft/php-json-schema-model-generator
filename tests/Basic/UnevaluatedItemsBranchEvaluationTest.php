@@ -9,6 +9,7 @@ use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
+use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
@@ -888,5 +889,75 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
         );
 
         $this->assertSame([true, false], (new $className(['tags' => [true, false]]))->getTags());
+    }
+
+    /**
+     * The composition of the definition is a part of the property and of the branch, which reference the same
+     * definition. Only the unevaluatedItems of the branch reads the items evaluated by the composition of the branch:
+     * rendering one method for both compositions lost them, the branch saw every item as unevaluated.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testBranchSeesTheCompositionOfADefinitionThePropertyReferencesAsWell(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'DefinitionWithACompositionReferencedByAPropertyAndItsBranch.json',
+            $configuration,
+        );
+
+        $validValues = [
+            // the definition evaluates every integer for the branch / for the branch and the property
+            'branch' => [1, 2],
+            'both' => [1, 2],
+            // only the first / only the second branch matches
+            'oneOf' => [1],
+            // the condition holds / fails for the string, which is not evaluated
+            'conditional' => [1],
+        ];
+
+        foreach ($validValues as $property => $value) {
+            $this->assertSame($value, (new $className([$property => $value]))->{'get' . ucfirst($property)}());
+        }
+
+        $this->assertSame([1, 'a'], (new $className(['oneOf' => [1, 'a']]))->getOneOf());
+        $this->assertSame([1, 'a'], (new $className(['conditional' => [1, 'a']]))->getConditional());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['branch' => [1, 'a']],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'branch' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Provided JSON for 'branch' contains not allowed unevaluated items [#1]
+            MSG,
+        );
+
+        // both branches match
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['oneOf' => [1, 2]],
+            $this->getExpectedExceptionClass($configuration, OneOfException::class),
+            <<<'MSG'
+            Invalid value for 'oneOf' declined by composition constraint
+              Requires to match one composition element but matched 2 elements
+              - Composition element #1: Valid
+              - Composition element #2: Valid
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['conditional' => [1, 2]],
+            $this->getExpectedExceptionClass($configuration, ConditionalException::class),
+            <<<'MSG'
+            Invalid value for 'conditional' declined by conditional composition constraint
+              - Condition: Valid
+              - Conditional branch failed:
+                * Array 'conditional' must not contain more than 1 items
+            MSG,
+        );
     }
 }

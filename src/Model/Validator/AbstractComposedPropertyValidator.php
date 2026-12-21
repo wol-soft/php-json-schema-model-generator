@@ -192,6 +192,20 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * The name includes the slot: a definition which is referenced by a property and by a branch of the property adds
+     * its composition to both of them. The two validators share the name of their method, but write different slots,
+     * or only one of them writes a slot. A shared method would write the slot of the validator rendered first only.
+     *
+     * @inheritDoc
+     */
+    public function getMethodNameIn(Schema $schema): string
+    {
+        $methodName = parent::getMethodNameIn($schema);
+
+        return $this->slotKey === null ? $methodName : $methodName . '_' . substr(md5($this->slotKey), 0, 8);
+    }
+
+    /**
      * Returns true when this validator implements `not` composition semantics.
      *
      * When true, composition templates unconditionally roll back _compositionEvaluations
