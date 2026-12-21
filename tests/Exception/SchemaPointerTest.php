@@ -6,9 +6,11 @@ namespace PHPModelGenerator\Tests\Exception;
 
 use PHPModelGenerator\Exception\JSONModelValidationException;
 use PHPModelGenerator\Exception\ValidationException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\ExceptionTree;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPModelGenerator\Utils\Json\JsonPointerLocator;
 
 /**
@@ -138,6 +140,78 @@ class SchemaPointerTest extends AbstractPHPModelGeneratorTestCase
               InvalidTypeException [/properties/items/items/allOf/0/type]
             TREE,
             $this->getValidationException($className, ['items' => [1]]),
+        );
+    }
+
+    /**
+     * A property whose own schema declares no `type` (its type is derived from an `enum`) is narrowed by a second
+     * declaration: an allOf branch or a pattern property. The model checks the narrowed type itself (a number narrowed
+     * to an int keeps its integer default), the check is located at the keyword of the declaration which declares the
+     * narrowed type. Locating it at the `type` of the property itself was rejected: the property declares none.
+     */
+    public function testTypeCheckOfANarrowedTypeIsLocatedAtTheDeclarationOfTheType(): void
+    {
+        $file = 'NarrowedTypeWithoutOwnType.json';
+        $className = $this->generateClassFromFile($file, (new GeneratorConfiguration())->setCollectErrors(true));
+
+        // The allOf branch declares the narrowed type
+        $this->assertSchemaPointers(
+            $file,
+            <<<'TREE'
+            AllOfException [/allOf]
+              InvalidTypeException [/allOf/0/properties/composition/type]
+            InvalidTypeException [/allOf/0/properties/composition/type]
+            TREE,
+            $this->getValidationException($className, ['composition' => 2.5]),
+        );
+        // The const of the allOf branch narrows the type, no declaration contains a `type`
+        $this->assertSchemaPointers(
+            $file,
+            <<<'TREE'
+            AllOfException [/allOf]
+              InvalidConstException [/allOf/0/properties/constant/const]
+            InvalidTypeException [/allOf/0/properties/constant/const]
+            TREE,
+            $this->getValidationException($className, ['constant' => 2.5]),
+        );
+        // Both declarations derive their type from a composition: no keyword declares the narrowed type directly, the
+        // check is located at the schema of the property
+        $this->assertSchemaPointers(
+            $file,
+            <<<'TREE'
+            AllOfException [/allOf]
+              AllOfException [/allOf/0/properties/compositions/allOf]
+                InvalidTypeException [/allOf/0/properties/compositions/allOf/0/type]
+            InvalidTypeException [/properties/compositions]
+            TREE,
+            $this->getValidationException($className, ['compositions' => 2.5]),
+        );
+        // The pattern property declares the narrowed type
+        $this->assertSchemaPointers(
+            $file,
+            <<<'TREE'
+            InvalidPatternPropertiesException [/patternProperties/^pattern]
+              InvalidTypeException [/patternProperties/^pattern/type]
+            InvalidTypeException [/patternProperties/^pattern/type]
+            TREE,
+            $this->getValidationException($className, ['patternMatch' => 2.5]),
+        );
+    }
+
+    /**
+     * The definition referenced next to the properties declares the type which narrows the property, see
+     * testTypeCheckOfANarrowedTypeIsLocatedAtTheDeclarationOfTheType()
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testTypeCheckOfATypeNarrowedByAReferenceIsLocatedAtTheDefinition(): void
+    {
+        $file = 'NarrowedTypeOfAReference.json';
+        $className = $this->generateClassFromFile($file);
+
+        $this->assertSchemaPointers(
+            $file,
+            'InvalidTypeException [/$defs/declaration/properties/value/type]',
+            $this->getValidationException($className, ['value' => 2.5]),
         );
     }
 

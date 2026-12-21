@@ -1,0 +1,63 @@
+{
+  "type": "object",
+  "properties": {
+    "composition": {
+      "enum": [
+        1,
+        "x",
+        2.5
+      ]
+    },
+    "constant": {
+      "enum": [
+        1,
+        "x",
+        2.5
+      ]
+    },
+    "compositions": {
+      "allOf": [
+        {
+          "type": "number"
+        }
+      ]
+    },
+    "patternMatch": {
+      "enum": [
+        1,
+        "x",
+        2.5
+      ]
+    }
+  },
+  "patternProperties": {
+    "^pattern": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "composition": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "constant": {
+          "const": 1
+        },
+        "compositions": {
+          "allOf": [
+            {
+              "type": "integer"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

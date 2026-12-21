@@ -448,6 +448,7 @@ class PropertyMerger
             $hasNull,
             self::declaresNull($existing) && self::declaresNull($incoming),
             $schemaProcessor,
+            self::locateNarrowedType($existing->getJsonSchema(), $incoming->getJsonSchema()),
         );
         $this->reapplyTypeSpecificConstraintsIfNeeded(
             $existing,
@@ -469,7 +470,8 @@ class PropertyMerger
      * (the schema is unsatisfiable).
      *
      * A number narrowed to int is retyped like by narrowToIntersection(), so $schemaProcessor is
-     * required.
+     * required. $constraintPointer is the schema pointer of the keyword which declares $constraintType, the type check
+     * of the narrowed type is located there.
      *
      * @throws SchemaException
      */
@@ -478,6 +480,7 @@ class PropertyMerger
         PropertyType $constraintType,
         string $conflictMessage,
         SchemaProcessor $schemaProcessor,
+        string $constraintPointer,
     ): void {
         $existingOutput = $existing->getType(true);
 
@@ -503,11 +506,12 @@ class PropertyMerger
             in_array('null', $intersection, true),
             $acceptsNull,
             $schemaProcessor,
+            $constraintPointer,
         );
 
         // A pattern property declares no schema of the property to rebuild the type-specific keywords from (see
         // reapplyTypeSpecificConstraints()), so the removed type check is replaced by the check of the narrowed type.
-        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor);
+        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor, $constraintPointer);
     }
 
     /**
@@ -564,6 +568,8 @@ class PropertyMerger
      * @param string[] $intersection effective type name set after intersection (may include 'null')
      * @param bool $hasNull whether the property may hold null, e.g. as it is absent
      * @param bool $acceptsNull whether both declarations allow a null value (see addTypeCheckOfNarrowedType())
+     * @param string $typeCheckPointer schema pointer of the keyword which declares the narrowed type (see
+     *     locateNarrowedType())
      *
      * @throws LogicException when a number is narrowed to int without $schemaProcessor
      */
@@ -574,6 +580,7 @@ class PropertyMerger
         bool $hasNull,
         bool $acceptsNull,
         ?SchemaProcessor $schemaProcessor,
+        string $typeCheckPointer,
     ): void {
         $nonNull = array_values(array_filter($intersection, fn(string $typeName): bool => $typeName !== 'null'));
 
@@ -608,7 +615,7 @@ class PropertyMerger
         }
 
         // The default is fitted to the type checks of the property, so the check is added before the retyping
-        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor);
+        $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor, $typeCheckPointer);
         (new NumberRetyper($schemaProcessor))->retypeForNarrowedType($existing);
     }
 
@@ -626,6 +633,7 @@ class PropertyMerger
         PropertyInterface $existing,
         bool $acceptsNull,
         SchemaProcessor $schemaProcessor,
+        string $typeCheckPointer,
     ): void {
         foreach ($existing->getValidators() as $validator) {
             if ($validator->getValidator() instanceof TypeCheckInterface) {
@@ -648,7 +656,30 @@ class PropertyMerger
             ? new TypeCheckValidator($typeNames[0], $existing, $allowImplicitNull)
             : new MultiTypeCheckValidator($typeNames, $existing, $allowImplicitNull);
 
-        $existing->addValidator($typeCheck->withJsonPointer($existing->getJsonSchema()->getPointer() . '/type'), 2);
+        $existing->addValidator($typeCheck->withJsonPointer($typeCheckPointer), 2);
+    }
+
+    /**
+     * The schema pointer of the keyword which declares the type two declarations are narrowed to: a `type`, the one of
+     * the property itself first, else the `const` or `enum` the type is derived from. The type check of the narrowed
+     * type is located there.
+     *
+     * Locating it at the `type` of the property itself was rejected: a property whose type is derived from an `enum`
+     * and narrowed by the `type` of an allOf branch or of a referenced definition declares no `type`, the pointer led
+     * to nothing. The schema of the property is the fallback for a type no keyword of the two declarations declares
+     * directly (it is derived from their compositions).
+     */
+    private static function locateNarrowedType(JsonSchema $existingSchema, JsonSchema $incomingSchema): string
+    {
+        foreach (['type', 'const', 'enum'] as $keyword) {
+            foreach ([$existingSchema, $incomingSchema] as $declaration) {
+                if (array_key_exists($keyword, $declaration->getJson())) {
+                    return $declaration->getPointer() . '/' . $keyword;
+                }
+            }
+        }
+
+        return $existingSchema->getPointer();
     }
 
     private function reapplyTypeSpecificConstraintsIfNeeded(

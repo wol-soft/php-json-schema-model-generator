@@ -282,6 +282,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                             TypeNameFormatter::fromPhpTypes($patternType->getNames()),
                         ),
                         $patternPropertiesValidator->getSchemaProcessor(),
+                        $patternPropertiesValidator->getJsonPointer() . '/type',
                     ),
                 );
             }
