@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\Basic;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
 use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
@@ -231,6 +232,60 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
         );
 
         $this->generateClassFromFile('DeclaredPropertyConflictsWithPattern.json');
+    }
+
+    /**
+     * The type of a property holding an object is the name of the generated class. A pattern which allows objects is no
+     * contradiction: the property keeps its class, and the pattern is validated in addition.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testObjectPropertyMatchingAPatternWhichAllowsObjectsKeepsItsClass(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('ObjectPropertyMatchingObjectPattern.json', $configuration);
+
+        $object = new $className(['address' => ['city' => 'Berlin'], 'nullable_address' => ['city' => 'Bonn']]);
+        $this->assertSame('Berlin', $object->getAddress()->getCity());
+        $this->assertSame('Bonn', $object->getNullableAddress()->getCity());
+        $this->assertSame(
+            [$object->getAddress()::class, 'null'],
+            $this->getReturnTypeNames($className, 'getAddress'),
+        );
+
+        // rejected by the class of the property
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['address' => ['city' => 1]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'address':
+              - Invalid type for 'city': requires 'string', got 'integer'
+            MSG,
+        );
+
+        // rejected by the pattern
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['address' => []],
+            $this->getExpectedExceptionClass($configuration, InvalidPatternPropertiesException::class),
+            <<<'MSG'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'address' matching pattern '^address$'
+                * Provided object for '%class%' must not contain less than 1 properties
+            MSG,
+        );
+    }
+
+    public function testObjectPropertyConflictingWithPatternThrowsSchemaException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'address' has type '\\w+' but the matching patternProperties pattern '\\^a' requires type"
+                . " 'string': these constraints are contradictory, making this schema unsatisfiable"
+                . ' at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile('ObjectPropertyConflictsWithPattern.json');
     }
 
     public function testDeclaredPropertyMatchingPatternExactlyIsUnchanged(): void

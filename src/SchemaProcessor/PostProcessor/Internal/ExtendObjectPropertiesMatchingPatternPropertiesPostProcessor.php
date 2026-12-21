@@ -268,6 +268,12 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                     continue;
                 }
 
+                // The property is typed with the name of its class, which the type 'object' of the pattern doesn't
+                // match. It holds nothing but objects, so a pattern which allows objects doesn't narrow it.
+                if ($property->getNestedSchema() !== null && in_array('object', $patternType->getNames(), true)) {
+                    continue;
+                }
+
                 $schema->withOwnedProperty(
                     $property->getName(),
                     static fn(PropertyInterface $ownedProperty) => $merger->applyTypeConstraint(
