@@ -28,6 +28,15 @@
         "x",
         2.5
       ]
+    },
+    "number": {
+      "type": "number"
+    },
+    "typeLists": {
+      "type": [
+        "string",
+        "integer"
+      ]
     }
   },
   "patternProperties": {
@@ -55,6 +64,15 @@
             {
               "type": "integer"
             }
+          ]
+        },
+        "number": {
+          "type": "integer"
+        },
+        "typeLists": {
+          "type": [
+            "integer",
+            "boolean"
           ]
         }
       }

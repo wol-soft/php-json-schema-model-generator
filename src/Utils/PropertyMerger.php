@@ -442,7 +442,11 @@ class PropertyMerger
         }
 
         $acceptsNull = self::declaresNull($existing) && self::declaresNull($incoming);
-        $typeCheckPointer = self::locateNarrowedType($existing->getJsonSchema(), $incoming->getJsonSchema());
+        $typeCheckPointer = self::locateNarrowedType(
+            $existing->getJsonSchema(),
+            $incoming->getJsonSchema(),
+            $intersection,
+        );
 
         $this->applyNarrowedType(
             $existing,
@@ -672,17 +676,35 @@ class PropertyMerger
     }
 
     /**
-     * The schema pointer of the keyword which declares the type two declarations are narrowed to: a `type`, the one of
-     * the property itself first, else the `const` or `enum` the type is derived from. The type check of the narrowed
-     * type is located there.
+     * The schema pointer of the keyword which declares the type two declarations are narrowed to: the `type` which
+     * declares no type outside of the narrowed one, else a `type`, the one of the property itself first, else the
+     * `const` or `enum` the type is derived from. The type check of the narrowed type is located there.
      *
      * Locating it at the `type` of the property itself was rejected: a property whose type is derived from an `enum`
      * and narrowed by the `type` of an allOf branch or of a referenced definition declares no `type`, the pointer led
-     * to nothing. The schema of the property is the fallback for a type no keyword of the two declarations declares
-     * directly (it is derived from their compositions).
+     * to nothing, and a `number` narrowed by an `integer` branch pointed to the `number`, which the rejected 2.5
+     * satisfies. Two type lists which only overlap (`["string", "integer"]` and `["integer", "boolean"]`) both
+     * declare more than the narrowed type, each one accepts some of the rejected values. The schema of the property is
+     * the fallback for a type no keyword of the two declarations declares directly (it is derived from their
+     * compositions).
+     *
+     * @param string[] $narrowedTypes the type names of the narrowed type (may include 'null')
      */
-    private static function locateNarrowedType(JsonSchema $existingSchema, JsonSchema $incomingSchema): string
-    {
+    private static function locateNarrowedType(
+        JsonSchema $existingSchema,
+        JsonSchema $incomingSchema,
+        array $narrowedTypes,
+    ): string {
+        $narrowedJsonTypes = array_map(TypeConverter::phpToJsonSchema(...), $narrowedTypes);
+
+        foreach ([$existingSchema, $incomingSchema] as $declaration) {
+            $declaredType = $declaration->getJson()['type'] ?? null;
+
+            if ($declaredType !== null && !array_diff((array) $declaredType, $narrowedJsonTypes)) {
+                return $declaration->getPointer() . '/type';
+            }
+        }
+
         foreach (['type', 'const', 'enum'] as $keyword) {
             foreach ([$existingSchema, $incomingSchema] as $declaration) {
                 if (array_key_exists($keyword, $declaration->getJson())) {

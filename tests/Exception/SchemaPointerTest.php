@@ -144,14 +144,15 @@ class SchemaPointerTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A property whose own schema declares no `type` (its type is derived from an `enum`) is narrowed by a second
-     * declaration: an allOf branch or a pattern property. The model checks the narrowed type itself (a number narrowed
-     * to an int keeps its integer default), the check is located at the keyword of the declaration which declares the
-     * narrowed type. Locating it at the `type` of the property itself was rejected: the property declares none.
+     * A property is narrowed by a second declaration: an allOf branch or a pattern property. The model checks the
+     * narrowed type itself, the check is located at the keyword of the declaration which declares the narrowed type.
+     * Locating it at the `type` of the property itself was rejected: a property whose type is derived from an `enum`
+     * declares none, and a `number` narrowed to an int by an `integer` branch pointed to the `number`, which 2.5
+     * satisfies.
      */
     public function testTypeCheckOfANarrowedTypeIsLocatedAtTheDeclarationOfTheType(): void
     {
-        $file = 'NarrowedTypeWithoutOwnType.json';
+        $file = 'NarrowedType.json';
         $className = $this->generateClassFromFile($file, (new GeneratorConfiguration())->setCollectErrors(true));
 
         // The allOf branch declares the narrowed type
@@ -195,6 +196,27 @@ class SchemaPointerTest extends AbstractPHPModelGeneratorTestCase
             InvalidTypeException [/patternProperties/^pattern/type]
             TREE,
             $this->getValidationException($className, ['patternMatch' => 2.5]),
+        );
+        // Both declarations declare a `type`, the one of the allOf branch is the narrowed type
+        $this->assertSchemaPointers(
+            $file,
+            <<<'TREE'
+            AllOfException [/allOf]
+              InvalidTypeException [/allOf/0/properties/number/type]
+            InvalidTypeException [/allOf/0/properties/number/type]
+            TREE,
+            $this->getValidationException($className, ['number' => 2.5]),
+        );
+        // Neither declaration declares the narrowed type alone (int is what `["string", "integer"]` and
+        // `["integer", "boolean"]` have in common): the check is located at the `type` of the property itself
+        $this->assertSchemaPointers(
+            $file,
+            <<<'TREE'
+            AllOfException [/allOf]
+              InvalidTypeException [/allOf/0/properties/typeLists/type]
+            InvalidTypeException [/properties/typeLists/type]
+            TREE,
+            $this->getValidationException($className, ['typeLists' => 'x']),
         );
     }
 
