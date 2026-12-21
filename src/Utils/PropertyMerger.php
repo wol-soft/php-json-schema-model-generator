@@ -441,14 +441,17 @@ class PropertyMerger
             $hasNull = true;
         }
 
+        $acceptsNull = self::declaresNull($existing) && self::declaresNull($incoming);
+        $typeCheckPointer = self::locateNarrowedType($existing->getJsonSchema(), $incoming->getJsonSchema());
+
         $this->applyNarrowedType(
             $existing,
             $existingOutput,
             $intersection,
             $hasNull,
-            self::declaresNull($existing) && self::declaresNull($incoming),
+            $acceptsNull,
             $schemaProcessor,
-            self::locateNarrowedType($existing->getJsonSchema(), $incoming->getJsonSchema()),
+            $typeCheckPointer,
         );
         $this->reapplyTypeSpecificConstraintsIfNeeded(
             $existing,
@@ -457,6 +460,15 @@ class PropertyMerger
             $schemaProcessor,
             $schema,
         );
+
+        // The transfer of an allOf branch passes no schema to rebuild the type-specific keywords from, and the rebuild
+        // skips a type list, so the removed type check is replaced by the check of the narrowed type: a value of a
+        // type only the branch declares passed both otherwise (true for `["string", "integer"]` narrowed by
+        // `["integer", "boolean"]`). Passing the JSON of the branch to rebuild from was rejected: it added the keywords
+        // the branch validates itself a second time and still left a narrowed type list unchecked.
+        if ($schemaProcessor !== null) {
+            $this->addTypeCheckOfNarrowedType($existing, $acceptsNull, $schemaProcessor, $typeCheckPointer);
+        }
     }
 
     /**
@@ -641,7 +653,7 @@ class PropertyMerger
             }
         }
 
-        // Both callers run applyNarrowedType() first, which types $existing
+        // Every caller runs applyNarrowedType() first, which types $existing
         $typeNames = $existing->getType()->getNames();
         $allowImplicitNull = $schemaProcessor->getGeneratorConfiguration()->isImplicitNullAllowed()
             && !$existing->isRequired();
