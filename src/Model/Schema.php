@@ -12,6 +12,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Interfaces\JSONModelInterface;
 use PHPModelGenerator\Model\Attributes\AttributesTrait;
 use PHPModelGenerator\Model\Attributes\PhpAttribute;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -28,6 +29,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookInterface;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\PropertyMerger;
 
 class Schema
@@ -607,6 +609,34 @@ class Schema
     public function getUnconditionallyEvaluatedPropertyPatterns(): array
     {
         return array_keys($this->unconditionallyEvaluatedPropertyPatterns);
+    }
+
+    /**
+     * The defaults of the patterns which apply to a property of the given name, in the order of the patterns.
+     *
+     * The patterns are taken from the validators: the JSON of the schema doesn't contain the patterns of a definition
+     * which applies through a `$ref` next to the other keywords. A map of the defaults by their pattern was rejected:
+     * both sides of the reference may declare the same pattern with different defaults, which has to be reported as a
+     * conflict.
+     *
+     * @return array<int, array{string, DefaultValue}> pairs of the pattern and its default
+     */
+    public function getPatternDefaults(string $propertyName): array
+    {
+        $patternDefaults = [];
+
+        foreach ($this->getPatternPropertiesValidators() as $validator) {
+            $default = $validator->getPatternSchema()->getJson()['default'] ?? null;
+
+            if (
+                $default !== null
+                && preg_match(PcrePattern::fromSchemaPattern($validator->getPattern()), $propertyName)
+            ) {
+                $patternDefaults[] = [$validator->getPattern(), DefaultValue::fromValue($default)];
+            }
+        }
+
+        return $patternDefaults;
     }
 
     /**

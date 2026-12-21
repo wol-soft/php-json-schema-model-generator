@@ -43,7 +43,6 @@ use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
 use PHPModelGenerator\Utils\NumericLiteral;
-use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
 
@@ -1399,24 +1398,13 @@ class SchemaProcessor
             }
         }
 
-        // Check patternProperties defaults declared on the outer schema. Any pattern that matches
+        // Check patternProperties defaults applying to the outer schema. Any pattern that matches
         // the branch property name either agrees with the branch default (fine) or conflicts with
         // it (SchemaException). When the branch property has no explicit default, the first
         // matching pattern default is propagated to it; subsequent patterns must agree.
-        $patternProperties = $schema->getJsonSchema()->getJson()['patternProperties'] ?? [];
         $effectiveBranchDefault = $branchDefault;
 
-        foreach ($patternProperties as $pattern => $patternSchema) {
-            if (!isset($patternSchema['default'])) {
-                continue;
-            }
-
-            if (!preg_match(PcrePattern::fromSchemaPattern((string) $pattern), $branchProperty->getName())) {
-                continue;
-            }
-
-            $patternDefault = DefaultValue::fromValue($patternSchema['default']);
-
+        foreach ($schema->getPatternDefaults($branchProperty->getName()) as [$pattern, $patternDefault]) {
             if ($effectiveBranchDefault !== null && !$effectiveBranchDefault->declaresSameValueAs($patternDefault)) {
                 throw new SchemaException(
                     sprintf(
