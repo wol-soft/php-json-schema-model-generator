@@ -297,6 +297,44 @@ class FilterNestedArrayItemsTest extends AbstractFilterTestCase
     }
 
     /**
+     * The serializer of the items is called for every value of the property. A value which is no array (an optional
+     * property which isn't set, null or another type of a type list) has no items and is passed through.
+     */
+    #[DataProvider('implicitNullDataProvider')]
+    public function testValueWhichIsNoArrayIsSerializedUnchanged(bool $implicitNull): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayPropertiesWhichMayHoldAnotherValue.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setSerialization(true),
+            implicitNull: $implicitNull,
+        );
+
+        // no property is set
+        $unsetProperties = $implicitNull ? ['optional' => null, 'typeList' => null, 'untyped' => null] : [];
+        $object = new $className([]);
+        $this->assertSame($unsetProperties, $object->toArray());
+
+        $values = [
+            [['typeList' => 'abc', 'untyped' => 5], ['typeList' => 'abc', 'untyped' => 5]],
+            [['typeList' => null, 'untyped' => null], ['typeList' => null, 'untyped' => null]],
+            [['typeList' => ['name' => 'Hans']], ['typeList' => ['name' => 'Hans']]],
+            [
+                ['optional' => ['2020-10-10'], 'typeList' => ['2020-10-11'], 'untyped' => ['2020-10-12']],
+                ['optional' => ['20201010'], 'typeList' => ['20201011'], 'untyped' => ['20201012']],
+            ],
+        ];
+
+        foreach ($values as [$input, $serialized]) {
+            $this->assertSame(array_replace($unsetProperties, $serialized), (new $className($input))->toArray());
+        }
+
+        // the setter replaces an array with another value
+        $object->setTypeList(['2020-10-10']);
+        $object->setTypeList('abc');
+        $this->assertSame('abc', $object->toArray()['typeList']);
+    }
+
+    /**
      * A recursive array (the items reference the array itself) has no filter, the model must still be generated and
      * serialized: walking the items for filters must not loop on the reference cycle.
      */

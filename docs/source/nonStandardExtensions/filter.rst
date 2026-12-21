@@ -293,7 +293,7 @@ The branches may also use the same transforming filter with different options (e
 Filters on array items
 ^^^^^^^^^^^^^^^^^^^^^^
 
-A transforming filter may be applied to the items of an array: to the schema of ``items``, to a single index of a tuple-form ``items`` or to ``unevaluatedItems`` (for the limit of ``unevaluatedItems`` in nested arrays see the end of this section). The transformed items are stored in the property, so the getter returns the transformed values. Like for any other property an already transformed item is accepted as input (the setter of the array and the constructor accept a ``DateTime`` object as well as a date string) and the serialization applies the serializer of the filter to each transformed item (also if the items are arrays themselves, see `Nested arrays`_):
+A transforming filter may be applied to the items of an array: to the schema of ``items``, to a single index of a tuple-form ``items`` or to ``unevaluatedItems`` (for the limit of ``unevaluatedItems`` in nested arrays see the end of this section). The transformed items are stored in the property, so the getter returns the transformed values. Like for any other property an already transformed item is accepted as input (the setter of the array and the constructor accept a ``DateTime`` object as well as a date string) and the serialization applies the serializer of the filter to each transformed item (also if the items are arrays themselves, see `Nested arrays`_). A property which holds no array (``null`` or another type the property accepts) is serialized without the filter:
 
 .. code-block:: json
 

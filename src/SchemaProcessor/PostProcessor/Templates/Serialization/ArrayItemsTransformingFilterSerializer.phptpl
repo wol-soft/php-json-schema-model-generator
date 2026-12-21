@@ -8,13 +8,17 @@
     /**
      * serialize the property {{ property.getAttribute() }}: the transforming filters of the items (schema-form
      * items, tuple indices and unevaluatedItems) are combined into a single method, each slot applies the
-     * serializer of its filter or serializes the arrays of the next level
+     * serializer of its filter or serializes the arrays of the next level. A value which is no array is passed through
      */
-    protected function _serialize{{ viewHelper.ucfirst(property.getAttribute()) }}(): array
+    protected function _serialize{{ viewHelper.ucfirst(property.getAttribute()) }}(): mixed
 {% endif %}
 {
     {% if not methodName %}
         $serialized = $this->{{ property.getAttribute(true) }};
+
+        if (!is_array($serialized)) {
+            return $serialized;
+        }
 
     {% endif %}
     {% if itemsSerializer %}
