@@ -161,10 +161,8 @@ following priority order applies:
    (e.g. ``address``). This produces stable, readable names even for schemas that carry no
    ``title``, ``$id``, or ``$anchor``.
 5. **Inline property name** — when the schema is defined inline directly under a ``properties``
-   keyword, the property key is used without a content hash. Property keys are unique within
-   their containing object, so the combination of parent class name and property key is
-   already collision-free. For example, an inline ``car`` object inside ``Person`` becomes
-   **Person_Car**.
+   keyword, the property key is used without a content hash. For example, an inline ``car``
+   object inside ``Person`` becomes **Person_Car**.
 6. **Array items** — when the schema is the ``items`` of a named array property, the array
    property name is extracted and ``Item`` is appended, making it clear that the class
    represents one element of the array rather than the array itself. For example, the items
@@ -183,6 +181,11 @@ following priority order applies:
 
    The names don't grow with the nesting depth: a branch which contains another composition again results in the
    same name pattern, so deeply nested compositions stay below the file name limit of the file system.
+
+If two different schemas result in the same class name (e.g. an ``address`` property which references a definition
+``address`` in its ``allOf``), the first one keeps the name and a content hash is appended to the name of the other one.
+Schemas with an ``$id`` or an ``$anchor`` are not renamed: the generation fails if two different schemas share the
+identifier.
 
 .. hint::
 

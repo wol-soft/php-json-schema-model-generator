@@ -63,11 +63,11 @@ class SchemaProcessor
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
     /**
-     * The signatures of the schemas of the merged classes by the target file of the class, see getMergedClassName()
+     * The signatures of the schemas of the generated classes by the target file of the class, see getUniqueClassName()
      *
      * @var array<string, string>
      */
-    private array $mergedClassSignatures = [];
+    private array $classSignatures = [];
     /**
      * The merged classes of the keywords next to a reference by their target file, see
      * createObjectRefSiblingMergedSchema()
@@ -297,6 +297,12 @@ class SchemaProcessor
             return $this->processedSchema[$schemaSignature];
         }
 
+        // An explicit identifier used by two different schemas is an error of the schema which has to be reported
+        // instead of being renamed.
+        if (!$initialClass && !array_intersect_key($jsonSchema->getJson(), ['$id' => true, '$anchor' => true])) {
+            $className = $this->getUniqueClassName($classPath, $className, $schemaSignature);
+        }
+
         $schema = new Schema(
             $this->getTargetFileName($classPath, $className),
             $classPath,
@@ -478,7 +484,7 @@ class SchemaProcessor
         );
         $targetFile = $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName);
 
-        // Two schemas only get the same class name if their signatures are equal, see getMergedClassName().
+        // Two schemas only get the same class name if their signatures are equal, see getUniqueClassName().
         if (isset($this->referenceSiblingSchemas[$targetFile])) {
             return $this->referenceSiblingSchemas[$targetFile];
         }
@@ -690,16 +696,10 @@ class SchemaProcessor
     }
 
     /**
-     * The name of a merged class: the name the class name generator derives, followed by the signature of the schema
-     * if a merged class of another schema took the name already. The generator names a merged class by the property or
-     * the definition only: the merged class of object keywords next to a reference on a property `x` and the one of a
-     * definition `x` consisting of a composition got the same name, as did the merged classes of a composition built
-     * for the object variant of a type list and for the property (the branches inherit the object type in the object
-     * variant only). The second class failed the generation ("already exists").
-     *
-     * Numbering the classes was rejected: a number depends on how many classes collided before, so adding a property
-     * could renumber the others. The signature depends on the schema only. Which of the colliding schemas keeps the
-     * plain name still depends on the order in which they are processed.
+     * The generator names a merged class by the property or the definition only: the merged class of object keywords
+     * next to a reference on a property `x` and the one of a definition `x` consisting of a composition got the same
+     * name, as did the merged classes of a composition built for the object variant of a type list and for the property
+     * (the branches inherit the object type in the object variant only).
      */
     private function getMergedClassName(
         string $propertyName,
@@ -707,21 +707,38 @@ class SchemaProcessor
         string $classPath,
         string $signature,
     ): string {
-        $className = $this->generatorConfiguration->getClassNameGenerator()->getClassName(
-            $propertyName,
-            $propertySchema,
-            true,
-            $this->currentClassName,
+        return $this->getUniqueClassName(
+            $classPath,
+            $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+                $propertyName,
+                $propertySchema,
+                true,
+                $this->currentClassName,
+            ),
+            $signature,
         );
+    }
 
+    /**
+     * The name the class name generator derived, followed by the signature of the schema if a class of another schema
+     * took the name already: the names of a property `x` and of a definition `x` are equal, as are the names of a
+     * property declared as an object by a schema and by a branch of its composition. The second class failed the
+     * generation ("already exists").
+     *
+     * Numbering the classes was rejected: a number depends on how many classes collided before, so adding a property
+     * could renumber the others. The signature depends on the schema only. Which of the colliding schemas keeps the
+     * plain name still depends on the order in which they are processed.
+     */
+    private function getUniqueClassName(string $classPath, string $className, string $signature): string
+    {
         $targetFile = $this->getTargetFileName($classPath, $className);
 
-        if (($this->mergedClassSignatures[$targetFile] ?? $signature) !== $signature) {
+        if (($this->classSignatures[$targetFile] ?? $signature) !== $signature) {
             $className .= $signature;
             $targetFile = $this->getTargetFileName($classPath, $className);
         }
 
-        $this->mergedClassSignatures[$targetFile] = $signature;
+        $this->classSignatures[$targetFile] = $signature;
 
         return $className;
     }

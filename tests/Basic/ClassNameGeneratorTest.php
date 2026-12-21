@@ -4,8 +4,11 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
+use PHPModelGenerator\Exception\ComposedValue\AllOfException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
 {
@@ -80,5 +83,51 @@ class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Berlin', $object->getLocation()->getCity());
         $this->assertSame(1, $tags[0]->getId());
         $this->assertSame('php', $tags[0]->getName());
+    }
+
+    /**
+     * Different objects can lead to the same class name: a property and the definition its composition references
+     * share their name (address), or a property is declared as an object by the schema and by a branch (contact). Each
+     * object gets a class of its own, the generation failed ("already exists") if both used the same name. The class
+     * names are kept: the suffix the test case appends to every class name would hide the collision.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testDifferentObjectsNamedAlikeGetClassesOfTheirOwn(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectsNamedAlike.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $object = new $className(['address' => ['city' => 'Berlin'], 'contact' => ['email' => 'test@example.com']]);
+        $this->assertSame('Berlin', $object->getAddress()->getCity());
+        $this->assertIsObject($object->getContact());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['address' => ['city' => 1]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'address':
+              - Invalid value for '%class%_Address' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid type for 'city': requires 'string', got 'integer'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['contact' => ['email' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid nested object for property 'contact':
+                  - Invalid type for 'email': requires 'string', got 'integer'
+            MSG,
+        );
     }
 }
