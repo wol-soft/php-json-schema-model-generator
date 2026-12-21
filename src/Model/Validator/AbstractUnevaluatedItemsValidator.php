@@ -14,12 +14,12 @@ use PHPModelGenerator\Utils\RenderHelper;
  *
  * Both emit a template that calls `$this->collectUnevaluatedIndices(...)` from
  * `CompositionEvaluationTrait` with the array property's name and a list of slot keys
- * identifying the sibling composition validators whose annotations should contribute.
+ * identifying the sibling composition and contains validators whose annotations should contribute.
  * Both checks only apply to a list. `is_array()` alone was rejected: a JSON object is a PHP array as well, its keys
  * are no indices, and the keyword has no effect on an object.
  *
- * The slot-key list is resolved at `getCheck()` time because the owning property's
- * composition validators receive their slot keys during the post-processor pass that runs
+ * The slot-key list is resolved at `getCheck()` time because the validators of the owning
+ * property receive their slot keys during the post-processor pass that runs
  * after the validator is constructed.
  */
 abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidator
@@ -119,7 +119,7 @@ abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidat
         $slotKeys = [];
 
         foreach ($this->parentProperty->getOrderedValidators() as $validator) {
-            if (!$validator instanceof AbstractComposedPropertyValidator || !$this->isSibling($validator)) {
+            if (!$validator instanceof EvaluationSlotInterface || !$this->isSibling($validator)) {
                 continue;
             }
 
@@ -136,13 +136,13 @@ abstract class AbstractUnevaluatedItemsValidator extends PropertyTemplateValidat
     }
 
     /**
-     * Whether the composition is written next to the keyword or in a definition referenced next to the keyword. The
-     * property may hold further compositions: if a `$ref` to a definition has sibling keywords, the keywords of the
-     * definition are merged into the property of the siblings. The unevaluatedItems of the definition only sees what
-     * the definition evaluates, not what the keywords next to the reference do. Crediting every composition of the
+     * Whether the composition or the contains is written next to the keyword or in a definition referenced next to the
+     * keyword. The property may hold further ones: if a `$ref` to a definition has sibling keywords, the keywords of
+     * the definition are merged into the property of the siblings. The unevaluatedItems of the definition only sees
+     * what the definition evaluates, not what the keywords next to the reference do. Crediting every keyword of the
      * property was rejected: `{"$ref": <closed tuple>, "anyOf": [<longer tuple>]}` accepted the longer array.
      */
-    private function isSibling(AbstractComposedPropertyValidator $validator): bool
+    private function isSibling(EvaluationSlotInterface $validator): bool
     {
         return in_array($validator->getKeywordSchema()?->getLocation(), $this->siblingLocations, true);
     }

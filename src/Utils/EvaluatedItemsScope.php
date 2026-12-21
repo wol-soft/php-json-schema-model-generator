@@ -12,6 +12,7 @@ use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
 use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
+use PHPModelGenerator\Model\Validator\EvaluationSlotInterface;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
@@ -47,17 +48,17 @@ final class EvaluatedItemsScope
     }
 
     /**
-     * Whether a composition of the property (or a composition nested in one of its branches) annotates the items its
-     * branches evaluated: the validation of the property then writes the slot of the composition
-     * (`_compositionAnnotated`, see AbstractComposedPropertyValidator::setSlotKey()). The slots are assigned when the
-     * tracking is activated by the UnevaluatedPropertiesPostProcessor, the result is only valid while rendering.
+     * Whether a composition or a contains of the property (or one nested in a branch) records the items it evaluated:
+     * the validation of the property then writes the slot of the validator (`_compositionAnnotated`, see
+     * EvaluationSlotInterface). The slots are assigned when the tracking is activated by the
+     * UnevaluatedPropertiesPostProcessor, the result is only valid while rendering.
      */
-    public static function hasAnnotatingComposition(PropertyInterface $property): bool
+    public static function writesEvaluationSlot(PropertyInterface $property): bool
     {
         return self::holdsValidator(
             $property,
             static fn(PropertyValidatorInterface $validator): bool =>
-                $validator instanceof AbstractComposedPropertyValidator && $validator->getSlotKey() !== null,
+                $validator instanceof EvaluationSlotInterface && $validator->getSlotKey() !== null,
         );
     }
 

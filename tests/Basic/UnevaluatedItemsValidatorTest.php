@@ -2975,4 +2975,25 @@ MSG,
             );
         }
     }
+
+    /**
+     * The serializer of the unevaluatedItems filter runs for the items the keyword validated only. The items matched by
+     * a contains next to it are evaluated as well, but the filter never transformed them: serializing them ended in a
+     * TypeError.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testItemsMatchedByContainsAreNotSerializedByTheFilterOfUnevaluatedItems(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ContainsNextToATransformingFilter.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setSerialization(true),
+        );
+
+        $object = new $className(['tags' => ['none', '2020-10-10']]);
+        $this->assertEquals(['none', new DateTime('2020-10-10')], $object->getTags());
+        $this->assertSame(['tags' => ['none', '20201010']], $object->toArray());
+
+        $object->setTags(['2020-12-12', 'none']);
+        $this->assertSame(['tags' => ['20201212', 'none']], $object->toArray());
+    }
 }

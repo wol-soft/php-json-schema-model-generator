@@ -524,9 +524,7 @@ evaluated. A definition or a branch which declares ``unevaluatedItems`` itself e
 of an array it accepts. ``not`` is a negative applicator and contributes nothing.
 
 The other way round, an ``unevaluatedItems`` declared by the referenced definition only sees what the definition
-evaluates: a tuple, a composition or an ``unevaluatedItems`` next to the ``$ref`` doesn't count for it. The items matched
-by a ``contains`` next to the ``$ref`` are currently counted for the definition as well, which accepts arrays the
-definition should reject.
+evaluates: a tuple, a ``contains``, a composition or an ``unevaluatedItems`` next to the ``$ref`` doesn't count for it.
 
 Unlike ``additionalItems``, ``unevaluatedItems`` looks across composition branches: an index
 covered by a branch that ended up succeeding is credited, and an index covered only by a branch

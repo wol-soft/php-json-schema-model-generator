@@ -9,6 +9,25 @@
         }
       ],
       "unevaluatedItems": false
+    },
+    "unevaluatedStrings": {
+      "type": "array",
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    },
+    "containsString": {
+      "type": "array",
+      "contains": {
+        "type": "string"
+      }
+    },
+    "middle": {
+      "$ref": "#/definitions/containsString",
+      "contains": {
+        "type": "boolean"
+      },
+      "unevaluatedItems": false
     }
   },
   "properties": {
@@ -17,6 +36,39 @@
       "contains": {
         "type": "integer"
       }
+    },
+    "schemaForm": {
+      "$ref": "#/definitions/unevaluatedStrings",
+      "contains": {
+        "type": "integer"
+      }
+    },
+    "bothSides": {
+      "$ref": "#/definitions/containsString",
+      "contains": {
+        "type": "integer"
+      },
+      "unevaluatedItems": false
+    },
+    "chain": {
+      "$ref": "#/definitions/middle",
+      "contains": {
+        "type": "integer"
+      }
+    },
+    "branch": {
+      "type": "array",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/tuple",
+          "contains": {
+            "type": "integer"
+          }
+        },
+        {
+          "maxItems": 0
+        }
+      ]
     }
   }
 }

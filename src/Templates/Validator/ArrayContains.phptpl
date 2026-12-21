@@ -7,7 +7,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
 
-    {% if trackBranchMatches or trackEvaluatedItems %}
+    {% if trackBranchMatches or slotKeyLiteral %}
         $matchedIndices = [];
     {% endif %}
 
@@ -29,14 +29,14 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
                 $this->_errorRegistry = $originalErrorRegistry;
             {% endif %}
 
-            {% if trackBranchMatches or trackEvaluatedItems %}
+            {% if trackBranchMatches or slotKeyLiteral %}
                 $matchedIndices[$index] = true;
             {% endif %}
 
             {% if countMatches %}
                 $containsMatches++;
             {% endif %}
-            {% if not countMatches and not trackBranchMatches and not trackEvaluatedItems %}
+            {% if not countMatches and not trackBranchMatches and not slotKeyLiteral %}
                 // one matched item is enough; no need to keep iterating
                 return false;
             {% endif %}
@@ -56,17 +56,15 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         $branchContainsMatches = ($branchContainsMatches ?? []) + $matchedIndices;
     {% endif %}
 
-    {% if trackEvaluatedItems %}
-        // Credit every matched index to the property's evaluated-index set so a sibling
-        // unevaluatedItems validator sees those indices as evaluated.
-        $this->_evaluatedItemIndices[{{ trackEvaluatedItemsPropertyLiteral }}] =
-            ($this->_evaluatedItemIndices[{{ trackEvaluatedItemsPropertyLiteral }}] ?? []) + $matchedIndices;
+    {% if slotKeyLiteral %}
+        // The unevaluatedItems of the same schema object sees the matched indices as evaluated.
+        $this->_compositionAnnotated[{{ slotKeyLiteral }}] = $matchedIndices;
     {% endif %}
 
     {% if countMatches %}
         return {% if allowNoMatch %}false{% else %}$containsMatches === 0{% endif %};
     {% else %}
-        {% if trackBranchMatches or trackEvaluatedItems %}
+        {% if trackBranchMatches or slotKeyLiteral %}
             return empty($matchedIndices);
         {% else %}
             return true;

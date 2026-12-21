@@ -356,7 +356,7 @@ class RenderHelper
 
     /**
      * True when the property or a branch of one of its compositions carries an unevaluatedItems validator (the
-     * schema-form as well as the `false`-form, which reads the indices credited by a sibling `contains`).
+     * schema-form, which writes the indices, as well as the `false`-form, which reads them).
      *
      * `_evaluatedItemIndices[$propertyName]` must be reset to an empty array before this
      * property's validator chain runs (ahead of any composition validator, which may credit
@@ -395,19 +395,20 @@ class RenderHelper
      * were credited to the level enclosing it. Nothing outside of the element reads the indices while it is
      * validated, an empty set for every array is the state the element has to start with.
      *
-     * The slots in which the compositions of the element annotate the items their branches evaluated belong to the
-     * scope as well: the levels of a recursion are validated by the same composition validators, so a nested node
+     * The slots in which the compositions and the contains of the element record the items they evaluated belong to the
+     * scope as well: the levels of a recursion are validated by the same validators, so a nested node
      * writes the slots of the node enclosing it. If the nested node is validated between the compositions of the
      * enclosing node and its unevaluatedItems (the nested node is an item of a second composition) the enclosing node
-     * would read what the nested node evaluated. The slots are not reset: a composition writes its slot whenever it
+     * would read what the nested node evaluated. The slots are not reset: a validator writes its slot whenever it
      * is evaluated, before the slot is read.
      *
      * The scope is restored in a `finally` block, a failing element (the exception is collected by the caller) and a
      * `continue` of the caller must not leave the credits of the element behind. Resetting the set without restoring
-     * it was rejected: the set of the enclosing array holds the indices a sibling `contains` credited before the
-     * elements are validated, a following unevaluatedItems check of the enclosing array would lose them. Separate
-     * keys per element were rejected as well: the element index is not available to the validators of the element
-     * (extracted methods and closures) and a reference cycle validates the same location on several levels at once.
+     * it was rejected: the set of the enclosing array holds the indices the unevaluatedItems of a definition evaluated
+     * before the elements are validated, a following unevaluatedItems check next to the reference would lose them.
+     * Separate keys per element were rejected as well: the element index is not available to the validators of the
+     * element (extracted methods and closures) and a reference cycle validates the same location on several levels at
+     * once.
      */
     public function renderValidators(PropertyInterface $property, Schema $schema, int $indentLevel = 0): string
     {
@@ -430,7 +431,7 @@ class RenderHelper
             $closeScope[] = '    $this->_evaluatedItemIndices = $savedEvaluatedItemIndices;';
         }
 
-        if (EvaluatedItemsScope::hasAnnotatingComposition($property)) {
+        if (EvaluatedItemsScope::writesEvaluationSlot($property)) {
             $openScope[] = '$savedCompositionAnnotated = $this->_compositionAnnotated;';
             $closeScope[] = '    $this->_compositionAnnotated = $savedCompositionAnnotated;';
         }

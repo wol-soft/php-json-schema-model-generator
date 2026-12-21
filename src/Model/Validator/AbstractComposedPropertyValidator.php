@@ -17,7 +17,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\RenderedMethod;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
 
-abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidator
+abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidator implements EvaluationSlotInterface
 {
     /** @var string */
     protected $compositionProcessor;

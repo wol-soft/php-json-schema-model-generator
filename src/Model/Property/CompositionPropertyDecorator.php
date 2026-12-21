@@ -516,7 +516,7 @@ class CompositionPropertyDecorator extends PropertyProxy
      * The PHP literal of the key under which the unevaluatedItems keyword of this branch records the indices it
      * evaluated, null if the branch has no unevaluatedItems validator of its own (the keyword may as well be declared
      * by the definition the branch references). The key is the name of the array property the validator was created
-     * for, the key the contains of the branch credits its matches to as well.
+     * for.
      */
     public function getEvaluatedItemsKey(): ?string
     {

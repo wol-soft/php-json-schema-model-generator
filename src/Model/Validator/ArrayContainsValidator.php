@@ -23,8 +23,10 @@ use PHPModelGenerator\Utils\RenderHelper;
  * validators following this one, the match map with the composition body of a tracked branch, both live in the
  * scope around the closure.
  */
-class ArrayContainsValidator extends PropertyTemplateValidator
+class ArrayContainsValidator extends PropertyTemplateValidator implements EvaluationSlotInterface
 {
+    private ?string $slotKey = null;
+
     public function __construct(
         PropertyInterface $property,
         private readonly PropertyInterface $nestedProperty,
@@ -43,8 +45,7 @@ class ArrayContainsValidator extends PropertyTemplateValidator
                 'countMatches' => $countMatches,
                 'allowNoMatch' => $allowNoMatch,
                 'trackBranchMatches' => false,
-                'trackEvaluatedItems' => false,
-                'trackEvaluatedItemsPropertyLiteral' => '',
+                'slotKeyLiteral' => null,
                 'validationMethod' => ReservedMethodName::reserve(
                     $schema,
                     RenderHelper::extractedMethodNameCandidate($property, 'ContainedItem'),
@@ -94,18 +95,22 @@ class ArrayContainsValidator extends PropertyTemplateValidator
     }
 
     /**
-     * Enable direct-sibling index crediting: the rendered IIFE writes each matched index into
-     * `$this->_evaluatedItemIndices[<property>]` so a sibling unevaluatedItems validator on the
-     * same property sees the matched indices as evaluated. Used when the `contains` keyword sits
-     * directly on an array property (not inside a composition branch). The property name is the
-     * validator's own bound property — the same name the sibling unevaluatedItems check keys on.
+     * Enable direct-sibling index crediting: the rendered IIFE writes the matched indices into the slot, an
+     * unevaluatedItems of the same schema object reads it.
+     *
+     * Recording the matched indices together with the ones the unevaluatedItems evaluated
+     * (`_evaluatedItemIndices[<property>]`) was rejected: the unevaluatedItems of a definition saw the items matched by
+     * a contains next to the reference, and the serializer of a filter of the unevaluatedItems was applied to them.
      */
-    public function setTrackEvaluatedItems(): void
+    public function setSlotKey(string $slotKey): void
     {
-        $this->templateValues['trackEvaluatedItems'] = true;
-        $this->templateValues['trackEvaluatedItemsPropertyLiteral'] = RenderHelper::exportScalar(
-            $this->property->getName(),
-        );
+        $this->slotKey = $slotKey;
+        $this->templateValues['slotKeyLiteral'] = RenderHelper::exportScalar($slotKey);
+    }
+
+    public function getSlotKey(): ?string
+    {
+        return $this->slotKey;
     }
 
     /**

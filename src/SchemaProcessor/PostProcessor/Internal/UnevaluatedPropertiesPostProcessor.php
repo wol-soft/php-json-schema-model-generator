@@ -368,9 +368,9 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * Walks array properties carrying `unevaluatedItems`, activates evaluation tracking on
      * any composition validator attached to such a property, and declares the two transient
      * array-side fields when their respective write sites are reachable:
-     *   - `_compositionAnnotated` — only when at least one property-level composition was
-     *     activated. The composition template wholesale-overwrites the property's slot at
-     *     the end of every chain run.
+     *   - `_compositionAnnotated` — only when at least one property-level composition or
+     *     `contains` was activated. The template of the validator wholesale-overwrites its slot
+     *     on every chain run.
      *   - `_evaluatedItemIndices` — whenever at least one array property carries
      *     `unevaluatedItems`. The unevaluatedItems template writes a `[propertyName =>
      *     [index => true]]` entry after each successful per-index validation.
@@ -384,9 +384,9 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
     private function activateArrayPropertyTracking(Schema $schema): void
     {
         $evaluatedItemIndicesNeeded = false;
-        $compositionActivated = false;
+        $evaluationSlotsNeeded = false;
 
-        // The slot keys of the compositions of a property and of its elements are numbered together, an element
+        // The slot keys of the validators of a property and of its elements are numbered together, an element
         // shares the name of its enclosing property. The values of the additional, pattern and unevaluated properties
         // continue the numbering, their names are unique per kind of property.
         $rootProperties = $schema->getProperties();
@@ -398,15 +398,15 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             }
 
             foreach ([$rootProperty, ...EvaluatedItemsScope::elementPropertiesOf($rootProperty)] as $arrayProperty) {
-                [$propertyNeedsIndices, $propertyActivatedComposition] = $this->activateArrayProperty($arrayProperty);
+                [$propertyNeedsIndices, $propertyNeedsSlots] = $this->activateArrayProperty($arrayProperty);
 
                 $evaluatedItemIndicesNeeded = $evaluatedItemIndicesNeeded || $propertyNeedsIndices;
-                $compositionActivated = $compositionActivated || $propertyActivatedComposition;
+                $evaluationSlotsNeeded = $evaluationSlotsNeeded || $propertyNeedsSlots;
             }
         }
 
-        if ($compositionActivated) {
-            // Transient bridge between property-level array compositions and a sibling
+        if ($evaluationSlotsNeeded) {
+            // Transient bridge between property-level array compositions or `contains` and a sibling
             // unevaluatedItems validator. Wholesale-overwritten per chain run; never registered
             // with the rollback registry, never snapshotted across setter calls.
             $schema->addProperty(
@@ -445,7 +445,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * Activates the evaluation tracking for a single array property.
      *
      * @return array{0: bool, 1: bool} Whether the property needs the `_evaluatedItemIndices` field, whether a
-     *                                 property-level composition was activated
+     *                                 validator got a slot in the `_compositionAnnotated` field
      */
     private function activateArrayProperty(PropertyInterface $arrayProperty): array
     {
@@ -468,20 +468,18 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
             return [true, $this->activateBranchEvaluation($arrayProperty)];
         }
 
-        // A direct-sibling `contains` credits its matched indices to the property's evaluated
-        // set so the sibling unevaluatedItems check sees them as evaluated.
-        $this->enableDirectSiblingContainsTracking($arrayProperty);
-
-        $compositionActivated = false;
+        // A direct-sibling `contains` records its matched indices so the sibling unevaluatedItems
+        // check sees them as evaluated.
+        $slotAssigned = $this->enableDirectSiblingContainsTracking($arrayProperty);
 
         foreach ($this->getSourceValidators($arrayProperty) as $validator) {
             if ($validator instanceof AbstractComposedPropertyValidator) {
                 $this->activateArrayComposition($validator, $arrayProperty);
-                $compositionActivated = true;
+                $slotAssigned = true;
             }
         }
 
-        return [true, $compositionActivated];
+        return [true, $slotAssigned];
     }
 
     /**
@@ -517,11 +515,11 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * path was rejected: no schema the generator accepts can trigger it. A definition reached by two branches is
      * walked, and its compositions are activated, once per branch (see activateArrayComposition()).
      *
-     * @return bool Whether a composition was activated: the model requires the field of the compositions then
+     * @return bool Whether a validator got a slot: the model requires the field of the slots then
      */
     private function activateBranchEvaluation(PropertyInterface $property): bool
     {
-        $compositionActivated = false;
+        $slotAssigned = false;
 
         foreach ($this->getSourceValidators($property) as $validator) {
             if (!$validator instanceof AbstractComposedPropertyValidator) {
@@ -532,21 +530,21 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                 $wrappedProperty = $composedProperty->getWrappedProperty();
 
                 if ($composedProperty->getEvaluatedItemsKey() !== null) {
-                    $this->enableDirectSiblingContainsTracking($wrappedProperty);
+                    $slotAssigned = $this->enableDirectSiblingContainsTracking($wrappedProperty) || $slotAssigned;
 
                     foreach ($this->getSourceValidators($wrappedProperty) as $branchValidator) {
                         if ($branchValidator instanceof AbstractComposedPropertyValidator) {
                             $this->activateArrayComposition($branchValidator, $wrappedProperty);
-                            $compositionActivated = true;
+                            $slotAssigned = true;
                         }
                     }
                 }
 
-                $compositionActivated = $this->activateBranchEvaluation($wrappedProperty) || $compositionActivated;
+                $slotAssigned = $this->activateBranchEvaluation($wrappedProperty) || $slotAssigned;
             }
         }
 
-        return $compositionActivated;
+        return $slotAssigned;
     }
 
     private function holdsUnevaluatedItemsValidator(PropertyInterface $property): bool
@@ -564,14 +562,26 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
      * Enable direct-sibling index crediting on any `contains` validator sitting directly on the
      * property, so a sibling unevaluatedItems check sees the matched indices as evaluated. Only a
      * `contains` of a draft which annotates the matched items (Draft 2020-12 on) evaluates them.
+     *
+     * @return bool Whether a validator got a slot
      */
-    private function enableDirectSiblingContainsTracking(PropertyInterface $property): void
+    private function enableDirectSiblingContainsTracking(PropertyInterface $property): bool
     {
+        $slotAssigned = false;
+
         foreach ($this->getSourceValidators($property) as $validator) {
             if ($validator instanceof ArrayContainsValidator && $validator->evaluatesItems()) {
-                $validator->setTrackEvaluatedItems();
+                $validator->setSlotKey($this->nextSlotKey($property));
+                $slotAssigned = true;
             }
         }
+
+        return $slotAssigned;
+    }
+
+    private function nextSlotKey(PropertyInterface $property): string
+    {
+        return $property->getName() . '_' . $this->slotKeyCounter++;
     }
 
     /**
@@ -594,7 +604,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
         PropertyInterface $parentProperty,
     ): void {
         $compositionValidator->enableEvaluationTracking();
-        $compositionValidator->setSlotKey($parentProperty->getName() . '_' . $this->slotKeyCounter++);
+        $compositionValidator->setSlotKey($this->nextSlotKey($parentProperty));
 
         foreach ($compositionValidator->getComposedProperties() as $composedProperty) {
             $this->activateValidatorsInBranch($composedProperty, $parentProperty);
@@ -622,7 +632,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                 // The unevaluatedItems of the branch itself sees the matched items too, see
                 // enableDirectSiblingContainsTracking()
                 if ($evaluatesItsOwnItems) {
-                    $validator->setTrackEvaluatedItems();
+                    $validator->setSlotKey($this->nextSlotKey($parentProperty));
                 }
             }
         }

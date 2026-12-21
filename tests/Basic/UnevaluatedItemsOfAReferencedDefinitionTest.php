@@ -350,28 +350,66 @@ class UnevaluatedItemsOfAReferencedDefinitionTest extends AbstractPHPModelGenera
     }
 
     /**
-     * Known gap: the unevaluatedItems of a definition must not see the items evaluated by the keywords next to the
-     * reference. The items matched by a contains next to the reference are recorded for the property, not for the
-     * schema object holding the keyword, so the definition takes them for evaluated and accepts an array it should
-     * reject (compositions, tuples and an unevaluatedItems are told apart). The test pins the current behaviour; it
-     * must be updated together with the fix.
+     * The unevaluatedItems of a definition only sees the items the definition evaluates, not the ones matched by a
+     * contains next to the reference. The unevaluatedItems next to a reference sees both.
      */
-    public function testKnownGapDefinitionSeesTheItemsOfAContainsNextToTheReference(): void
-    {
-        $className = $this->generateClassFromFile(
-            'ContainsNextToAReference.json',
-            (new GeneratorConfiguration())->setCollectErrors(false),
-        );
+    #[DataProvider('validationMethodDataProvider')]
+    public function testDefinitionDoesNotSeeTheItemsOfAContainsNextToTheReference(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('ContainsNextToAReference.json', $configuration);
 
-        // The tuple of the definition evaluates the first item only, the definition should reject the second one
-        $this->assertSame(['a', 1], (new $className(['contains' => ['a', 1]]))->getContains());
+        $validValues = [
+            'bothSides' => [1, 'a', 2, 'b'],
+            'branch' => [],
+        ];
 
-        // An item which no keyword evaluates is rejected by the definition
+        foreach ($validValues as $property => $value) {
+            $this->assertSame($value, (new $className([$property => $value]))->{'get' . ucfirst($property)}());
+        }
+
+        $deniedValues = [
+            // the tuple of the definition evaluates the first item only
+            'contains' => [['a', 1, 'b'], '#1, #2'],
+            // no contains matches the last item
+            'bothSides' => [[1, 'a', true], '#2'],
+            // the definition in the middle sees its own contains and the one of the definition it references
+            'chain' => [['a', true, 1], '#2'],
+        ];
+
+        foreach ($deniedValues as $property => [$value, $unevaluatedItems]) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$property => $value],
+                $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+                "Provided JSON for '$property' contains not allowed unevaluated items [$unevaluatedItems]",
+            );
+        }
+
+        // the integer matched by the contains is validated against the unevaluatedItems of the definition
         $this->assertInstantiationFailsWithMessage(
             $className,
-            ['contains' => ['a', 1, 'b']],
-            UnevaluatedItemsException::class,
-            "Provided JSON for 'contains' contains not allowed unevaluated items [#2]",
+            ['schemaForm' => ['a', 1]],
+            $this->getExpectedExceptionClass($configuration, InvalidUnevaluatedItemsException::class),
+            <<<'MSG'
+            Invalid unevaluated items in array 'schemaForm':
+              - invalid unevaluated item #1
+                * Invalid type for 'unevaluated item': requires 'string', got 'integer'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['branch' => ['a', 1]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'branch' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Provided JSON for 'branch' contains not allowed unevaluated items [#1]
+              - Composition element #2: Failed
+                * Array 'branch' must not contain more than 0 items
+            MSG,
         );
     }
 }
