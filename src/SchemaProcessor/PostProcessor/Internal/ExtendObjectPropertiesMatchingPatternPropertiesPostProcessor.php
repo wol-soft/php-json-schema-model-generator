@@ -260,7 +260,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 }
 
                 $patternType = $this->resolvePatternTypeFromJson(
-                    $schema->getJsonSchema()->getJson()['patternProperties'][$patternPropertiesValidator->getPattern()],
+                    $patternPropertiesValidator->getPatternSchema()->getJson(),
                     $generatorConfiguration,
                 );
 
@@ -429,21 +429,12 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 ) {
                     continue;
                 }
-                if (
-                    !isset(
-                        $schema->getJsonSchema()->getJson()
-                        ['patternProperties']
-                        [$patternPropertiesValidator->getPattern()]
-                        ['filter'],
-                    )
-                ) {
+
+                $patternFilter = $patternPropertiesValidator->getPatternSchema()->getJson()['filter'] ?? null;
+
+                if ($patternFilter === null) {
                     continue;
                 }
-
-                $patternFilter = $schema->getJsonSchema()->getJson()
-                    ['patternProperties']
-                    [$patternPropertiesValidator->getPattern()]
-                    ['filter'];
 
                 // The owned property, not $property: a filter transferred by a previously matching pattern was added
                 // to the copy of a shared property, which the check must see.

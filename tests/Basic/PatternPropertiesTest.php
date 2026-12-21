@@ -15,6 +15,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\PatternPropertiesAccessorPos
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
@@ -205,6 +206,38 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getNumber());
         $this->assertNull($object->getText());
         $this->assertSame('pattern', $object->getPText());
+    }
+
+    /**
+     * From Draft 2019-09 on the patterns of a referenced definition apply to the properties declared next to the
+     * reference: they narrow the type and transfer the filter like the patterns of the schema itself. The schema holds
+     * the reference only, so its JSON must not be searched for the pattern (the generation failed with a TypeError).
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testPatternOfAReferencedDefinitionAppliesToThePropertiesNextToTheReference(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('PatternOfAReferencedDefinition.json', $configuration);
+
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getTagMain'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getCountAll'));
+
+        $object = new $className(['tag_main' => ' a ', 'count_all' => 2, 'nested' => ['tag_main' => ' b ']]);
+        $this->assertSame('a', $object->getTagMain());
+        $this->assertSame(2, $object->getCountAll());
+        $this->assertSame('b', $object->getNested()->getTagMain());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tag_main' => 'abcd'],
+            $this->getExpectedExceptionClass($configuration, InvalidPatternPropertiesException::class),
+            <<<'MSG'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'tag_main' matching pattern '^tag_'
+                * Value for 'pattern property' must not be longer than 3
+            MSG,
+        );
     }
 
     /**

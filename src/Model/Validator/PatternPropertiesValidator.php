@@ -28,7 +28,7 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
         private readonly SchemaProcessor $schemaProcessor,
         Schema $schema,
         private readonly string $pattern,
-        JsonSchema $propertyStructure,
+        private readonly JsonSchema $propertyStructure,
     ) {
         $this->key = md5($propertyStructure->getJson()['key'] ?? $this->pattern);
 
@@ -84,6 +84,15 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
     public function getSchemaProcessor(): SchemaProcessor
     {
         return $this->schemaProcessor;
+    }
+
+    /**
+     * The schema of the pattern. The schema of the object doesn't necessarily contain the pattern, it may only refer to
+     * the definition declaring it.
+     */
+    public function getPatternSchema(): JsonSchema
+    {
+        return $this->propertyStructure;
     }
 
     public function getPattern(): string
