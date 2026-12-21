@@ -824,4 +824,69 @@ class UnevaluatedItemsBranchEvaluationTest extends AbstractPHPModelGeneratorTest
             MSG,
         );
     }
+
+    /**
+     * The branch holds two `contains`: the one of the definition and the one next to the reference. Both hand the items
+     * they matched to the enclosing unevaluatedItems, but each of them requires a match of its own: sharing the matches
+     * let the second one pass if only the first one matched.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testEachContainsOfABranchRequiresAMatchOfItsOwn(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile(
+            'BranchWithAContainsNextToAReferenceToAnotherContains.json',
+            $configuration,
+        );
+
+        // the items matched by both keywords are evaluated / the second branch succeeds (no items)
+        foreach ([['a', 1], [1, 'a', 2], []] as $value) {
+            $this->assertSame($value, (new $className(['tags' => $value]))->getTags());
+        }
+
+        // only the contains of the definition / only the one next to the reference matches
+        foreach ([['a'], [1]] as $value) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['tags' => $value],
+                $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+                <<<'MSG'
+                Invalid value for 'tags' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * No item in array 'tags' matches the 'contains' constraint
+                  - Composition element #2: Failed
+                    * Array 'tags' must not contain more than 0 items
+                MSG . ($configuration->collectErrors()
+                    // the failed composition evaluates no item
+                    ? "\nProvided JSON for 'tags' contains not allowed unevaluated items [#0]"
+                    : ''),
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tags' => ['a', 1, true]],
+            $this->getExpectedExceptionClass($configuration, UnevaluatedItemsException::class),
+            "Provided JSON for 'tags' contains not allowed unevaluated items [#2]",
+        );
+    }
+
+    /**
+     * The contains in the composition of the definition is rendered for two compositions: the one of the property,
+     * whose evaluated items nobody reads, and the one of the branch, whose unevaluatedItems reads them. Only the latter
+     * prepares the list of the matched items: adding the matches to the missing list crashed the validation.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testContainsOfADefinitionReferencedWithAndWithoutUnevaluatedItems(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'ContainsOfADefinitionReferencedWithAndWithoutUnevaluatedItems.json',
+            $configuration,
+        );
+
+        $this->assertSame([true, false], (new $className(['tags' => [true, false]]))->getTags());
+    }
 }
