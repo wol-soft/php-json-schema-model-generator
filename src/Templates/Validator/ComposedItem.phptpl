@@ -314,6 +314,17 @@
                 }
 
                 {{ viewHelper.resolvePropertyDecorator(mergedProperty, false, 2) }}
+
+                {% if generatorConfiguration.collectErrors() %}
+                    {#
+                        The instantiation of a rejected merged class returns the exception, its errors are collected
+                        already. Keeping the exception as the value was rejected: the following validators (e.g. a
+                        second composition of the property) expect the provided value.
+                    #}
+                    if ($value instanceof \Throwable) {
+                        $value = $originalModelData;
+                    }
+                {% endif %}
             {% endif %}
         } elseif ($compositionSatisfied) {
             $value = $proposedValue;
