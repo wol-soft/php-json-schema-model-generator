@@ -603,7 +603,8 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * The negated schema of a property of an object branch is validated for the provided value only, the property
-     * which is merged from the branch is nullable.
+     * which is merged from the branch is nullable. The branch validates the property, so a violation is reported once
+     * by the composition, also with error collection.
      *
      * @throws FileSystemException
      * @throws RenderException
@@ -631,28 +632,15 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
             $className,
             ['limited' => 7],
             $this->getExpectedExceptionClass($configuration, AllOfException::class),
-            $configuration->collectErrors()
-                ? <<<'MSG'
-                Invalid value for '%class%' declined by composition constraint
-                  Requires to match all composition elements but matched 1 element
-                  - Composition element #1: Failed
-                    * Invalid value for 'limited' declined by composition constraint
-                      Requires to match none composition element but matched 1 element
-                      - Composition element #1: Valid
-                  - Composition element #2: Valid
-                Invalid value for 'limited' declined by composition constraint
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Failed
+                * Invalid value for 'limited' declined by composition constraint
                   Requires to match none composition element but matched 1 element
                   - Composition element #1: Valid
-                MSG
-                : <<<'MSG'
-                Invalid value for '%class%' declined by composition constraint
-                  Requires to match all composition elements but matched 1 element
-                  - Composition element #1: Failed
-                    * Invalid value for 'limited' declined by composition constraint
-                      Requires to match none composition element but matched 1 element
-                      - Composition element #1: Valid
-                  - Composition element #2: Valid
-                MSG,
+              - Composition element #2: Valid
+            MSG,
         );
     }
 }
