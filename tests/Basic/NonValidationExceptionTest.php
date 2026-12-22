@@ -21,11 +21,13 @@ use ReflectionClass;
 use Throwable;
 
 /**
- * Only a validation result (a ValidationException or an error registry) is evaluated by a generated model. Any other
- * exception raised while a value is validated - by a format validator breaking its contract to return a bool or by a
- * schema hook - leaves the model as the original exception, wherever the value is nested and in both error modes.
- * Converting such an exception into a validation error was rejected: inside a not, an if condition, a contains or an
- * anyOf/oneOf a crashing validator would turn into a validation verdict (a not would even accept the value).
+ * Only a validation result (the error registry with error collection, a ValidationException otherwise) is evaluated by
+ * a generated model. With error collection also a single ValidationException thrown by a schema hook of a nested object
+ * is evaluated. Any other exception raised while a value is validated - by a format validator breaking its contract to
+ * return a bool or by a schema hook - leaves the model as the original exception, wherever the value is nested and in
+ * both error modes. Converting such an exception into a validation error was rejected: inside a not, an if condition, a
+ * contains or an anyOf/oneOf a crashing validator would turn into a validation verdict (a not would even accept the
+ * value).
  *
  * Filters and content validators are the exception to the rule: their contract makes a throw mean "invalid", so they
  * convert the exception into a validation error where they are called.

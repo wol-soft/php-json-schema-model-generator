@@ -229,9 +229,14 @@ class RenderHelper
     }
 
     /**
-     * The type of the catch blocks of the generated code which evaluate the result of a validation: a validation error,
-     * or the error registry which collects them. Any other exception (a format validator which breaks its contract to
-     * return a bool, a schema hook) is no validation result and leaves the model unchanged.
+     * The type of the catch blocks of the generated code which evaluate the result of a validation: the error registry
+     * with error collection, a validation error otherwise. Any other exception (a format validator which breaks its
+     * contract to return a bool, a schema hook) is no validation result and leaves the model unchanged.
+     *
+     * Catching both types in both modes was rejected: no validation produces the type of the other mode, and the
+     * exceptions of the collections can't handle an error registry as the error of an item. Only the instantiation of a
+     * nested object has to expect a single validation error next to the registry, see
+     * ObjectInstantiationDecorator.phptpl.
      *
      * Catching \Exception was rejected: wherever the result of a validation is negated or only counted (not, the if
      * condition, contains, anyOf, oneOf) the exception of a crashing validator turned into a validation verdict, a not
@@ -240,7 +245,9 @@ class RenderHelper
      */
     public function validationResultExceptions(): string
     {
-        return '\\' . ValidationException::class . ' | \\' . ErrorRegistryExceptionInterface::class;
+        return '\\' . ($this->generatorConfiguration->collectErrors()
+            ? ErrorRegistryExceptionInterface::class
+            : ValidationException::class);
     }
 
     /**

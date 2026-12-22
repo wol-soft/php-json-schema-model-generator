@@ -237,9 +237,8 @@
                     composition exception surfaces the underlying reason in direct-exception mode. The collect-errors
                     mode recorded the registry of the branch already, the branch body throws it to count the branch.
                 #}
-                $compositionErrorCollection[] = $branchException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
-                    ? $branchException
-                    : (new \PHPModelGenerator\Exception\ErrorRegistryException())->addError($branchException);
+                $compositionErrorCollection[] = (new \PHPModelGenerator\Exception\ErrorRegistryException())
+                    ->addError($branchException);
             {% endif %}
 
             $succeededCompositionElements--;
