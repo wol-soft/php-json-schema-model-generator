@@ -71,8 +71,8 @@ class DependencyPropertyConversionPostProcessor extends PostProcessor
             if ($probeProperty === null) {
                 $declarations[] = sprintf(
                     '%s => [null, null, %s, false, %d]',
-                    var_export((string) $trigger, true),
-                    var_export($group, true),
+                    RenderHelper::exportScalar((string) $trigger),
+                    RenderHelper::exportScalar($group),
                     $componentIndex++,
                 );
 
@@ -83,10 +83,10 @@ class DependencyPropertyConversionPostProcessor extends PostProcessor
 
             $declarations[] = sprintf(
                 '%s => [%s::class, %s, %s, %s, %d]',
-                var_export((string) $trigger, true),
+                RenderHelper::exportScalar((string) $trigger),
                 $probe->getClassName(),
-                var_export('get' . ucfirst($probeProperty->getAttribute()), true),
-                var_export($group, true),
+                RenderHelper::exportScalar('get' . ucfirst($probeProperty->getAttribute())),
+                RenderHelper::exportScalar($group),
                 $probeProperty->getNestedSchema() !== null ? 'true' : 'false',
                 $componentIndex++,
             );
@@ -106,7 +106,7 @@ class DependencyPropertyConversionPostProcessor extends PostProcessor
                 [
                     'property' => $property,
                     'conversionMethod' => $conversion->getConversionMethod(),
-                    'key' => var_export($property->getName(), true),
+                    'key' => RenderHelper::exportScalar($property->getName()),
                     'single' => count($declarations) === 1,
                     'declarations' => '[' . implode(', ', $declarations) . ']',
                     'mergedClass' => $mergedProperty?->getNestedSchema()->getClassName() ?? '',
@@ -188,7 +188,7 @@ class DependencyPropertyConversionPostProcessor extends PostProcessor
                     array_map(
                         static function (array $dependentConversion): string {
                             [$dependentProperty, $conversion] = $dependentConversion;
-                            $key = var_export($dependentProperty->getName(), true);
+                            $key = RenderHelper::exportScalar($dependentProperty->getName());
 
                             return sprintf(
                                 "if (array_key_exists(%s, \$this->_rawModelDataInput)) {\n"

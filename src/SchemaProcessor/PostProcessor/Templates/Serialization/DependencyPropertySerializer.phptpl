@@ -4,8 +4,8 @@
  */
 protected function _serialize{{ viewHelper.ucfirst(property.getAttribute()) }}()
 {
-    return array_key_exists({{ var_export(property.getName(), true) }}, $this->_rawModelDataInput)
-        ? $this->{{ conversion.getConversionMethod() }}($this->_rawModelDataInput[{{ var_export(property.getName(), true) }}], [], true)
+    return array_key_exists({{ viewHelper.exportScalar(property.getName()) }}, $this->_rawModelDataInput)
+        ? $this->{{ conversion.getConversionMethod() }}($this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}], [], true)
         : $this->{{ property.getAttribute(true) }};
 }
 {% endif %}
