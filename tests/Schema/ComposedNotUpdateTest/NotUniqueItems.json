@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "a": {
+      "type": "string"
+    },
+    "b": {
+      "type": "array"
+    }
+  },
+  "not": {
+    "properties": {
+      "b": {
+        "type": "array",
+        "uniqueItems": true
+      }
+    },
+    "required": [
+      "b"
+    ]
+  }
+}

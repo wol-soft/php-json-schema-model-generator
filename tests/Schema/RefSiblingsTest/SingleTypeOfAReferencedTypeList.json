@@ -1,0 +1,74 @@
+{
+  "definitions": {
+    "text": {
+      "type": "string"
+    },
+    "nullableText": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 2
+    },
+    "nullableNumber": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "maximum": 10,
+      "default": 5
+    }
+  },
+  "type": "object",
+  "properties": {
+    "nothing": {
+      "$ref": "#/definitions/nullableText",
+      "type": "null",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "maxLength": 1
+        }
+      ]
+    },
+    "nothingByReference": {
+      "$ref": "#/definitions/nullableText",
+      "type": "null",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/text",
+          "description": "A text"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "text": {
+      "$ref": "#/definitions/nullableText",
+      "type": "string",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "maxLength": 3
+        }
+      ]
+    },
+    "integer": {
+      "$ref": "#/definitions/nullableNumber",
+      "type": "integer",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "minimum": 2
+        }
+      ]
+    }
+  }
+}

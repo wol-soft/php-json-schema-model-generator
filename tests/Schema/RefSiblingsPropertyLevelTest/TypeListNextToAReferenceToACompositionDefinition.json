@@ -1,0 +1,66 @@
+{
+  "type": "object",
+  "$defs": {
+    "aOrB": {
+      "anyOf": [
+        {
+          "required": [
+            "a"
+          ]
+        },
+        {
+          "required": [
+            "b"
+          ]
+        }
+      ]
+    },
+    "bIfA": {
+      "if": {
+        "required": [
+          "a"
+        ]
+      },
+      "then": {
+        "required": [
+          "b"
+        ]
+      }
+    }
+  },
+  "properties": {
+    "objectOrInteger": {
+      "$ref": "#/$defs/aOrB",
+      "type": [
+        "object",
+        "integer"
+      ]
+    },
+    "nullableObject": {
+      "$ref": "#/$defs/aOrB",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "conditionalObject": {
+      "$ref": "#/$defs/bIfA",
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "withProperties": {
+      "$ref": "#/$defs/aOrB",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

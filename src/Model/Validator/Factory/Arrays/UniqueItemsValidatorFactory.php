@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator\Factory\Arrays;
 
-use PHPModelGenerator\Exception\Arrays\UniqueItemsException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
-use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 
 class UniqueItemsValidatorFactory extends AbstractValidatorFactory
 {
@@ -27,11 +27,8 @@ class UniqueItemsValidatorFactory extends AbstractValidatorFactory
         }
 
         $property->addValidator(
-            new PropertyTemplateValidator(
-                $property,
-                DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ArrayUnique.phptpl',
-                [],
-                UniqueItemsException::class,
+            (new UniqueItemsValidator($property))->withJsonPointer(
+                $propertySchema->getPointer() . '/' . JsonSchemaUtil::encodePointer($this->key),
             ),
         );
     }

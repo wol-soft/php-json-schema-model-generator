@@ -1,0 +1,77 @@
+{
+  "type": "object",
+  "$defs": {
+    "named": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "namedWithLength": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "minLength": 3
+    },
+    "namedWithComposition": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "not": {
+        "type": "string"
+      }
+    }
+  },
+  "properties": {
+    "plain": {
+      "$ref": "#/$defs/named"
+    },
+    "described": {
+      "$ref": "#/$defs/named",
+      "description": "names something"
+    },
+    "withProperties": {
+      "$ref": "#/$defs/named",
+      "properties": {
+        "id": {
+          "type": "integer"
+        }
+      }
+    },
+    "withRequired": {
+      "$ref": "#/$defs/named",
+      "required": [
+        "id"
+      ]
+    },
+    "withMinLength": {
+      "$ref": "#/$defs/named",
+      "minLength": 2
+    },
+    "withComposition": {
+      "$ref": "#/$defs/named",
+      "not": {
+        "required": [
+          "forbidden"
+        ]
+      }
+    },
+    "keywordsOfTheDefinition": {
+      "$ref": "#/$defs/namedWithLength",
+      "description": "names something"
+    },
+    "compositionOfTheDefinition": {
+      "$ref": "#/$defs/namedWithComposition",
+      "description": "names something"
+    },
+    "objectType": {
+      "$ref": "#/$defs/named",
+      "type": "object"
+    }
+  }
+}

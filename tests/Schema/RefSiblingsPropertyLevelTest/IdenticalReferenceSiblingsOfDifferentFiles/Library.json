@@ -1,0 +1,31 @@
+{
+  "$defs": {
+    "limit": {
+      "anyOf": [
+        {
+          "required": [
+            "c"
+          ]
+        },
+        {
+          "required": [
+            "e"
+          ]
+        }
+      ]
+    },
+    "library": {
+      "type": "object",
+      "properties": {
+        "setting": {
+          "$ref": "#/$defs/limit",
+          "properties": {
+            "b": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  }
+}

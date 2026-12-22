@@ -9,14 +9,14 @@
 {% foreach schema.getProperties() as property %}
     {% if not property.isInternal() %}
         if (
-            array_key_exists({{ var_export(property.getName(), true) }}, $modelData) &&
-            $modelData[{{ var_export(property.getName(), true) }}] !== $this->{{ property.getAttribute(true) }}
+            array_key_exists({{ viewHelper.exportScalar(property.getName()) }}, $modelData) &&
+            $modelData[{{ viewHelper.exportScalar(property.getName()) }}] !== $this->{{ property.getAttribute(true) }}
         ) {
             {{ schemaHookResolver.resolveSetterBeforeValidationHook(property, true) }}
 
             $updatedProperties['{{ property.getAttribute(true) }}'] = true;
             {% if dependencyValidation %}
-                $validatedProperties[] = {{ var_export(property.getName(), true) }};
+                $validatedProperties[] = {{ viewHelper.exportScalar(property.getName()) }};
             {% endif %}
             $this->_process{{ viewHelper.ucfirst(property.getAttribute()) }}($modelData);
         }

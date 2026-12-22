@@ -1,0 +1,159 @@
+{
+  "type": "object",
+  "definitions": {
+    "person": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "small",
+            "large"
+          ]
+        },
+        "age": {
+          "type": "number",
+          "minimum": 1
+        }
+      }
+    },
+    "node": {
+      "$ref": "#/definitions/person",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/node"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "maxLength": 3
+            }
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "allOf": {
+      "$ref": "#/definitions/person",
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "maxLength": 3
+            }
+          }
+        }
+      ]
+    },
+    "anyOf": {
+      "$ref": "#/definitions/person",
+      "anyOf": [
+        {
+          "required": [
+            "nick"
+          ]
+        },
+        {
+          "properties": {
+            "name": {
+              "maxLength": 3
+            }
+          }
+        }
+      ]
+    },
+    "oneOf": {
+      "$ref": "#/definitions/person",
+      "oneOf": [
+        {
+          "required": [
+            "nick"
+          ]
+        },
+        {
+          "properties": {
+            "name": {
+              "maxLength": 3
+            }
+          }
+        }
+      ]
+    },
+    "conditional": {
+      "$ref": "#/definitions/person",
+      "if": {
+        "required": [
+          "name"
+        ]
+      },
+      "then": {
+        "properties": {
+          "name": {
+            "maxLength": 3
+          }
+        }
+      }
+    },
+    "withObjectType": {
+      "$ref": "#/definitions/person",
+      "type": "object",
+      "allOf": [
+        {
+          "properties": {
+            "name": {
+              "maxLength": 3
+            }
+          }
+        }
+      ]
+    },
+    "narrowed": {
+      "$ref": "#/definitions/person",
+      "allOf": [
+        {
+          "properties": {
+            "size": {
+              "type": "string",
+              "maxLength": 5
+            },
+            "age": {
+              "type": "integer"
+            }
+          }
+        }
+      ]
+    },
+    "recursive": {
+      "$ref": "#/definitions/node"
+    },
+    "plain": {
+      "$ref": "#/definitions/person"
+    },
+    "nameRequired": {
+      "$ref": "#/definitions/person",
+      "type": "object",
+      "allOf": [
+        {
+          "required": [
+            "name"
+          ],
+          "properties": {
+            "age": {
+              "type": "integer"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

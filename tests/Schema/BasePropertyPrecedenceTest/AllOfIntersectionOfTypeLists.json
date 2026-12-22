@@ -1,0 +1,38 @@
+{
+  "$id": "AllOfIntersectionOfTypeLists",
+  "type": "object",
+  "properties": {
+    "age": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "flag": {
+      "type": [
+        "string",
+        "integer",
+        "boolean"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "age": {
+          "type": [
+            "integer",
+            "boolean"
+          ]
+        },
+        "flag": {
+          "type": [
+            "integer",
+            "boolean",
+            "array"
+          ]
+        }
+      }
+    }
+  ]
+}
