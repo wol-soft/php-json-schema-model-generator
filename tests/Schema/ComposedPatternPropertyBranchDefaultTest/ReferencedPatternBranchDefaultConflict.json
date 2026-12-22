@@ -1,0 +1,25 @@
+{
+  "definitions": {
+    "retries": {
+      "type": "object",
+      "patternProperties": {
+        "^retry_": {
+          "type": "integer",
+          "default": 3
+        }
+      }
+    }
+  },
+  "$ref": "#/definitions/retries",
+  "type": "object",
+  "anyOf": [
+    {
+      "properties": {
+        "retry_count": {
+          "type": "integer",
+          "default": 5
+        }
+      }
+    }
+  ]
+}

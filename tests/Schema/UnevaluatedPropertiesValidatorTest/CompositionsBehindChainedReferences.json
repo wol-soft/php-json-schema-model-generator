@@ -1,0 +1,95 @@
+{
+  "type": "object",
+  "properties": {
+    "chained": {
+      "type": "object",
+      "%1$s": [
+        {
+          "$ref": "#/$defs/one"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "inlineNestingBehindReference": {
+      "type": "object",
+      "%1$s": [
+        {
+          "$ref": "#/$defs/inlineNesting"
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "referenceNextToUnevaluated": {
+      "type": "object",
+      "$ref": "#/$defs/one",
+      "unevaluatedProperties": false
+    },
+    "failedNestedBranch": {
+      "type": "object",
+      "%1$s": [
+        {
+          "$ref": "#/$defs/oneWithFailingBranch"
+        }
+      ],
+      "unevaluatedProperties": false
+    }
+  },
+  "$defs": {
+    "one": {
+      "%1$s": [
+        {
+          "$ref": "#/$defs/two"
+        }
+      ]
+    },
+    "two": {
+      "%1$s": [
+        {
+          "properties": {
+            "c": true
+          }
+        }
+      ]
+    },
+    "inlineNesting": {
+      "%1$s": [
+        {
+          "%1$s": [
+            {
+              "properties": {
+                "c": true
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "oneWithFailingBranch": {
+      "%1$s": [
+        {
+          "$ref": "#/$defs/twoWithFailingBranch"
+        }
+      ]
+    },
+    "twoWithFailingBranch": {
+      "anyOf": [
+        {
+          "required": [
+            "c"
+          ],
+          "properties": {
+            "c": true
+          }
+        },
+        {
+          "required": [
+            "z"
+          ],
+          "properties": {
+            "d": true
+          }
+        }
+      ]
+    }
+  }
+}

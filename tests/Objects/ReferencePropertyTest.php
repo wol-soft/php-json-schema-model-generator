@@ -8,7 +8,10 @@ use PHPModelGenerator\Attributes\SchemaName;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Object\AdditionalPropertiesException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -38,7 +41,7 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            sprintf('/Unresolved Reference %s in file .*\.json/', str_replace('/', '\/', $reference)),
+            '/^' . preg_quote("Unresolved Reference $reference in file ", '/') . '.*\.json$/',
         );
 
         $this->generateClassFromFileTemplate('NotResolvedReference.json', [$reference]);
@@ -49,6 +52,34 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
         return [
             'Internal path reference'  => ['#/definitions/person'],
             'Internal direct reference' => ['#person'],
+        ];
+    }
+
+    /**
+     * A reference inside a composition is peeked before the property is built (the composition cycle detection
+     * follows it statically). A reference which can't be resolved isn't followed there: the reference resolution
+     * reports it as unresolved, also for a pointer to an empty key (`#/`) which leads to no definition at all.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     */
+    #[DataProvider('notResolvedReferenceInACompositionProvider')]
+    public function testNotResolvedReferenceInACompositionThrowsAnException(string $reference): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote("Unresolved Reference $reference in file ", '/') . '.*\.json$/',
+        );
+
+        $this->generateClassFromFileTemplate('NotResolvedReferenceInAComposition.json', [$reference]);
+    }
+
+    public static function notResolvedReferenceInACompositionProvider(): array
+    {
+        return [
+            'pointer to an empty key' => ['#/'],
+            'pointer to a missing definition' => ['#/definitions/person'],
+            'missing anchor' => ['#person'],
         ];
     }
 
@@ -863,7 +894,7 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $className = $this->generateClassFromFileTemplate(
             'SameRelativeReferenceInDifferentIdScopes.json',
-            ["file://localhost$idScopeDirectory/anchor.json"],
+            [$this->getLocalFileUrl("$idScopeDirectory/anchor.json")],
         );
 
         $object = new $className([
@@ -873,6 +904,80 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame('text', $object->getDocumentScoped()->getValue());
         $this->assertSame(42, $object->getIdScoped()->getTarget()->getValue());
+    }
+
+    /**
+     * The same relative external $ref next to the same object keywords in two $id scopes names two different files (see
+     * testSameRelativeReferenceInDifferentIdScopesResolvesAgainstEachScope()). Identical keywords next to the same
+     * reference share one class otherwise: sharing it by the JSON only was rejected, the integer target of the $id
+     * scope would be validated against the string target of the document.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testSameRelativeReferenceWithSiblingsInDifferentIdScopesGetsClassesOfItsOwn(): void
+    {
+        $idScopeDirectory = dirname(TEST_BASE_DIR) . '/ReferencePropertyTest_external/idScope/scope';
+
+        $className = $this->generateClassFromFileTemplate(
+            'SameRelativeReferenceWithSiblingsInDifferentIdScopes.json',
+            [$this->getLocalFileUrl("$idScopeDirectory/anchor.json")],
+            originalClassNames: true,
+        );
+
+        $object = new $className([
+            'target' => ['value' => 'text', 'note' => 'first'],
+            'idScoped' => ['target' => ['value' => 42, 'note' => 'second']],
+        ]);
+
+        $this->assertSame('text', $object->getTarget()->getValue());
+        $this->assertSame('first', $object->getTarget()->getNote());
+        $this->assertSame(42, $object->getIdScoped()->getTarget()->getValue());
+        $this->assertSame('second', $object->getIdScoped()->getTarget()->getNote());
+    }
+
+    /**
+     * The items of a definition reference a file which is nothing but a reference to this definition. The class of the
+     * file took over the definition while it was still being built: the class had no properties and accepted every
+     * object.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testRecursionOverAFileReferencingTheDefinitionTakesOverTheWholeDefinition(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->generateDirectory(
+            'RecursionOverAReferencingFile',
+            $configuration->setNamespacePrefix('RecursionOverAReferencingFile' . uniqid()),
+        );
+
+        $catalogClassName = "\\{$this->lastGeneratedNamespacePrefix}\\Catalog";
+        $nodeClassName = "\\{$this->lastGeneratedNamespacePrefix}\\Node";
+
+        $node = new $nodeClassName(['children' => [['name' => 'child']], 'name' => 'node']);
+        $this->assertSame('node', $node->getName());
+        $this->assertSame('child', $node->getChildren()[0]->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $nodeClassName,
+            ['name' => 1],
+            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+            "Invalid type for 'name': requires 'string', got 'integer'",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $nodeClassName,
+            ['other' => 1],
+            $this->getExpectedExceptionClass($configuration, AdditionalPropertiesException::class),
+            "Provided JSON for '%class%' contains not allowed additional properties ['other']",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $catalogClassName,
+            ['root' => ['children' => [['name' => 1]]]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'root':
+              - Invalid items in array 'children':
+                  - invalid item #0
+                    * Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
     }
 
     public function testInvalidBaseReferenceThrowsAnException(): void
@@ -1068,7 +1173,7 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Two schema files whose ROOT compositions reference each other must still generate.
+     * Two schema files whose ROOT compositions require each other can't be generated.
      *
      * SchemaProcessor::checkObjectRepresentability() classifies the root before any property is
      * processed, and that classification peeks through `$ref` chains - for a cross-file reference
@@ -1076,63 +1181,80 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
      * target eagerly. The peek therefore re-enters the SchemaProcessor, which
      * ObjectShapeResolver's own $visitedReferences cycle guard cannot see: it is local to one
      * classify() call. Only the file-path registration performed before the check stops the
-     * mutual references from recursing until the stack is exhausted.
+     * mutual references from recursing until the stack is exhausted, the rejection of the cycle
+     * relies on the same registration.
      *
-     * Neither file declares any property, so the pair is deliberately degenerate - what is being
-     * asserted is that generation terminates and yields one class per file.
+     * Neither file declares any property, so the pair is deliberately degenerate: each file is
+     * nothing but the other one. Although an allOf of objects is flattened into one class per file
+     * and the pair would construct, the schema requires itself for the very same value and is
+     * rejected like every other composition which leads back to its own schema without descending
+     * into the value.
+     *
+     * The file which is processed first processes the other file eagerly, the cycle is reported for the
+     * second file: the property is named after the class of the reporting file, the cycle starts and ends at
+     * that file.
      *
      * @throws FileSystemException
      * @throws RenderException
-     * @throws SchemaException
      */
-    public function testMutuallyReferencingRootCompositionsGenerateWithoutRecursingInfinitely(): void
+    public function testMutuallyReferencingRootCompositionsAreRejected(): void
     {
         $namespace = 'MutuallyReferencingRootCompositions';
-        $this->generateDirectory('MutuallyReferencingRootCompositions', $this->directoryConfig($namespace));
 
-        $namespacePrefix = $this->lastGeneratedNamespacePrefix;
-        $aClass = "\\{$namespacePrefix}\\A";
-        $bClass = "\\{$namespacePrefix}\\B";
+        try {
+            $this->generateDirectory('MutuallyReferencingRootCompositions', $this->directoryConfig($namespace));
+        } catch (SchemaException $exception) {
+            $this->assertMatchesRegularExpression(
+                // the separator of the directories is a backslash on Windows
+                "~^Composition of property '(?<reporting>[AB])' in file .+[\\\\/](?P=reporting)\\.json references "
+                    . "itself without descending into the value: '\\#' -> '.+[\\\\/](?!(?P=reporting))[AB]\\.json\\#' "
+                    . "-> '\\#' "
+                    . "at line \\d+, column \\d+$~",
+                $exception->getMessage(),
+            );
 
-        $this->assertInstanceOf($aClass, new $aClass([]));
-        $this->assertInstanceOf($bClass, new $bClass([]));
+            return;
+        }
+
+        $this->fail('Expected a SchemaException for the allOf compositions which require each other');
     }
 
     /**
-     * The `anyOf`/`oneOf` analogue of the `allOf` case above does NOT terminate, unlike that
-     * one. `allOf` branches referencing each other get flattened into one class per file at
-     * generation time (`RefResolver`'s `hasComposedPropertyValidator()` +
-     * `SchemaProcessor::transferComposedPropertiesToSchema()` merge a referenced allOf's
-     * properties/validators directly into the referencing schema, since allOf requires every
-     * branch simultaneously) - confirmed by inspecting the allOf fixture's own generated output:
-     * `A`'s constructor never references `B` at all, only two classes exist in total.
+     * The `anyOf`/`oneOf` analogue of the `allOf` case above can't be generated. `allOf` branches
+     * referencing each other get flattened into one class per file at generation time (`RefResolver`'s
+     * `hasComposedPropertyValidator()` + `SchemaProcessor::transferComposedPropertiesToSchema()` merge a
+     * referenced allOf's properties/validators directly into the referencing schema, since allOf requires
+     * every branch simultaneously). `anyOf`/`oneOf` can't use the same trick: only one branch must hold, so
+     * each branch stays an independently instantiable class, and testing a mutually-referencing branch means
+     * actually constructing the referenced class. Constructing `A` would try the second `anyOf` branch (a
+     * full `B`), which tries *its* second branch (a full `A`), forever - the compositions require each other
+     * for the very same value, there is no base case. The generator rejects the cycle instead of generating a
+     * model which overflows the stack on construction.
      *
-     * `anyOf`/`oneOf` cannot use the same trick: only one branch must hold, so each branch stays
-     * an independently instantiable class, and testing a mutually-referencing branch means
-     * actually constructing the referenced class. Constructing `A` here tries the second `anyOf`
-     * branch (a full `B`), which tries *its* second branch (a full `A`), forever - no base case.
-     * Confirmed via direct reproduction: generation succeeds (two classes plus their branch
-     * companions), but `new $aClass([])` stack-overflows (Xdebug's own infinite-loop guard
-     * catches it at ~512 frames).
-     *
-     * Deferred - a real fix is a design decision (reject the mutual reference at generation
-     * time, which would refuse a legitimately useful "recursive polymorphic node" schema shape
-     * unlike the tautological allOf case, vs. runtime cycle memoization), not a mechanical one.
-     * Marked incomplete rather than attempting construction, to avoid burning ~512 stack frames
-     * through Xdebug on every suite run for a known, already-diagnosed failure.
+     * The file which is processed first processes the other file eagerly, the cycle is reported for the
+     * second file: the property is named after the class of the reporting file, the cycle starts and ends at
+     * that file.
      */
-    public function testMutuallyReferencingAnyOfRootCompositionsDoesNotYetTerminate(): void
+    public function testMutuallyReferencingAnyOfRootCompositionsAreRejected(): void
     {
         $namespace = 'MutuallyReferencingAnyOfRootCompositions';
-        $this->generateDirectory('MutuallyReferencingAnyOfRootCompositions', $this->directoryConfig($namespace));
 
-        $this->markTestIncomplete(
-            'Generation succeeds, but constructing an instance recurses indefinitely - a '
-            . 'mutually-referencing anyOf/oneOf composition has no base case for runtime '
-            . 'branch-matching, unlike allOf (which flattens at generation time instead). '
-            . 'Deferred: a real fix needs a design decision (reject the mutual reference at '
-            . 'generation time vs. runtime cycle memoization).',
-        );
+        try {
+            $this->generateDirectory('MutuallyReferencingAnyOfRootCompositions', $this->directoryConfig($namespace));
+        } catch (SchemaException $exception) {
+            $this->assertMatchesRegularExpression(
+                // the separator of the directories is a backslash on Windows
+                "~^Composition of property '(?<reporting>[AB])' in file .+[\\\\/](?P=reporting)\\.json references "
+                    . "itself without descending into the value: '\\#' -> '.+[\\\\/](?!(?P=reporting))[AB]\\.json\\#' "
+                    . "-> '\\#' "
+                    . "at line \\d+, column \\d+$~",
+                $exception->getMessage(),
+            );
+
+            return;
+        }
+
+        $this->fail('Expected a SchemaException for the anyOf compositions which require each other');
     }
 
     /**
@@ -1169,13 +1291,30 @@ class ReferencePropertyTest extends AbstractPHPModelGeneratorTestCase
         // classes, not a second copy of A.
         $this->assertCount(3, $this->getGeneratedFiles());
 
-        // The class closing the cycle carries the referenced composition but no accessors of its
-        // own. That is a pre-existing limitation of recursive cross-file references (master
-        // generates the identical class), asserted here so that this test pins only the
-        // one-class-per-file guarantee and any future improvement surfaces as a named failure
-        // rather than silently changing what this test appears to cover.
-        $this->assertIsObject($object->getParent());
-        $this->assertFalse(method_exists($object->getParent(), 'getName'));
+        // The class which closes the cycle takes over the properties of B as well, on every level
+        $object = new $aClass(['parent' => ['name' => 'Dieter', 'parent' => ['name' => 'Anna']]]);
+        $this->assertSame('Dieter', $object->getParent()->getName());
+        $this->assertSame('Anna', $object->getParent()->getParent()->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $aClass,
+            ['parent' => ['parent' => ['name' => 1]]],
+            AllOfException::class,
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid nested object for property 'parent':
+                  - Invalid value for '%class%' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Invalid nested object for property 'parent':
+                          - Invalid value for '%class%' declined by composition constraint
+                              Requires to match all composition elements but matched 0 elements
+                              - Composition element #1: Failed
+                                * Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
     }
 
     // -------------------------------------------------------------------------

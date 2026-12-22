@@ -1,0 +1,16 @@
+{
+  "$ref": "#/definitions/object",
+  "definitions": {
+    "object": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "integer"
+        }
+      },
+      "const": {
+        "a": 1
+      }
+    }
+  }
+}

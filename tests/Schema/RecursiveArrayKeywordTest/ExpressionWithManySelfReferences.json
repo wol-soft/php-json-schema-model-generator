@@ -1,0 +1,84 @@
+{
+  "type": "object",
+  "definitions": {
+    "expression": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "+"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            }
+          ],
+          "items": false,
+          "minItems": 3
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "if"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            }
+          ],
+          "items": false,
+          "minItems": 4
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "=="
+            },
+            {
+              "$ref": "#/definitions/expression"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            }
+          ],
+          "items": false,
+          "minItems": 3
+        },
+        {
+          "type": "array",
+          "prefixItems": [
+            {
+              "const": "not"
+            },
+            {
+              "$ref": "#/definitions/expression"
+            }
+          ],
+          "items": false,
+          "minItems": 2
+        }
+      ]
+    }
+  },
+  "properties": {
+    "expression": {
+      "$ref": "#/definitions/expression"
+    }
+  }
+}

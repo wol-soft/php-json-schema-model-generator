@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "$defs": {
+    "counter": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "filter": "stringToInt",
+      "allOf": [
+        {
+          "$ref": "#/$defs/digits"
+        },
+        {
+          "minimum": 0
+        }
+      ]
+    },
+    "digits": {
+      "type": "string",
+      "minLength": 2
+    }
+  },
+  "properties": {
+    "filteredProperty": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/counter"
+        },
+        {
+          "$ref": "../FilterCompositionRuntimeTest_external/counter.json#/$defs/counter"
+        }
+      ]
+    }
+  }
+}

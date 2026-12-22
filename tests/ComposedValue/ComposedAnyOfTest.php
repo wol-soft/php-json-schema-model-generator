@@ -710,4 +710,84 @@ class ComposedAnyOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
         $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
     }
+
+    /**
+     * The class merged from the objects of a composition provides the properties of every object, also of an object
+     * with `uniqueItems`.
+     */
+    public function testMergedClassProvidesThePropertiesOfAnObjectWithUniqueItems(): void
+    {
+        $className = $this->generateClassFromFile('ObjectWithUniqueItems.json');
+
+        $owner = (new $className(['owner' => ['name' => 'Ann', 'tags' => ['a', 'b'], 'id' => 5]]))->getOwner();
+        $this->assertSame('Ann', $owner->getName());
+        $this->assertSame(['a', 'b'], $owner->getTags());
+        $this->assertSame(5, $owner->getId());
+    }
+
+    /**
+     * The only object of a composition holds a further composition with objects. The model of the branch was created
+     * a second time from the models it already held: the inner composition received a model instead of the provided
+     * data, so a valid value caused a TypeError or was rejected.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionInsideTheOnlyObjectBranch(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile('CompositionInsideTheOnlyObjectBranch.json', $configuration);
+
+        $propertyNames = ['anyOfScalar', 'anyOfObjects', 'oneOfObjects', 'conditional', 'single', 'default'];
+        foreach ($propertyNames as $propertyName) {
+            $object = new $className([$propertyName => ['inner' => ['a' => 1]]]);
+            $this->assertSame(1, $object->{'get' . ucfirst($propertyName)}()->getInner()->getA(), $propertyName);
+        }
+
+        // the second object of the inner composition matches
+        foreach (['anyOfObjects', 'oneOfObjects', 'conditional', 'single'] as $propertyName) {
+            $object = new $className([$propertyName => ['inner' => ['b' => 2]]]);
+            $this->assertSame(2, $object->{'get' . ucfirst($propertyName)}()->getInner()->getB(), $propertyName);
+        }
+
+        // a value which is no object, in the inner and in the outer composition
+        $this->assertSame('x', (new $className(['anyOfScalar' => ['inner' => 'x']]))->getAnyOfScalar()->getInner());
+        $this->assertSame('x', (new $className(['anyOfScalar' => 'x']))->getAnyOfScalar());
+
+        $items = (new $className(['items' => ['inner' => [['a' => 1], ['b' => 2]]]]))->getItems()->getInner();
+        $this->assertSame(1, $items[0]->getA());
+        $this->assertSame(2, $items[1]->getB());
+
+        $recursive = (new $className(['recursive' => ['child' => ['child' => ['child' => 'x', 'a' => 3], 'a' => 2]]]))
+            ->getRecursive();
+        $this->assertSame(2, $recursive->getChild()->getA());
+        $this->assertSame(3, $recursive->getChild()->getChild()->getA());
+        $this->assertSame('x', $recursive->getChild()->getChild()->getChild());
+
+        // the raw input of the branch is the provided data, without the default and the models of the branch
+        $default = (new $className(['default' => ['inner' => ['a' => 1]]]))->getDefault();
+        $this->assertSame(5, $default->getInner()->getFallback());
+        $this->assertSame(['inner' => ['a' => 1]], $default->meta()->rawInput());
+
+        // The branch which describes the object itself is preferred. If it fails, the value is the model of the other
+        // branch, the failed branch can't reject the value.
+        $this->assertSame(2, (new $className(['besideNested' => ['a' => 1, 'b' => 2]]))->getBesideNested()->getB());
+        $this->assertSame(1, (new $className(['besideNested' => ['a' => 1, 'b' => 'x']]))->getBesideNested()->getA());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['anyOfScalar' => ['inner' => ['a' => 'x']]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'anyOfScalar' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'inner' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid type for 'a': requires 'int', got 'string'
+                  - Composition element #2: Failed
+                    * Invalid type for 'inner': requires 'string', got 'object'
+              - Composition element #2: Failed
+                * Invalid type for 'anyOfScalar': requires 'string', got 'object'
+            MSG,
+        );
+    }
 }

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "siblingPrefixItems": {
+      "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2019.json#/$defs/prefixItems",
+      "unevaluatedItems": false
+    },
+    "branchPrefixItems": {
+      "type": "array",
+      "allOf": [
+        {
+          "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2019.json#/$defs/prefixItems"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "conditionPrefixItems": {
+      "type": "array",
+      "if": {
+        "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2019.json#/$defs/prefixItems"
+      },
+      "unevaluatedItems": false
+    },
+    "siblingTuple": {
+      "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2019.json#/$defs/tuple",
+      "unevaluatedItems": false
+    },
+    "branchTuple": {
+      "type": "array",
+      "allOf": [
+        {
+          "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2019.json#/$defs/tuple"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "conditionTuple": {
+      "type": "array",
+      "if": {
+        "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2019.json#/$defs/tuple"
+      },
+      "unevaluatedItems": false
+    }
+  }
+}

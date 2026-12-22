@@ -95,8 +95,7 @@ class ObjectDescribingSchemaWarningTest extends AbstractPHPModelGeneratorTestCas
         $this->assertSame([], $this->describeLocations($warnings));
 
         // The generated code is unchanged: the allOf reaches the bare schema through a chain of references and still
-        // validates it. (The anyOf property is not used for the rejection: the composition behind its third branch is
-        // a known gap, tracked by NestedCompositionBehindReferenceTest.)
+        // validates it.
         new $className(['name' => 'Hannes', 'trigger' => 'value', 'allOfProperty' => ['name' => 'Hannes']]);
         $this->assertRejected($className, ['name' => 'Hannes', 'allOfProperty' => ['name' => 1]]);
 
