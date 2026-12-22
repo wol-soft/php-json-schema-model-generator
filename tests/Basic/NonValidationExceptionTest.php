@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\Basic;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\Hook\ConstructorBeforeValidationHookInterface;
@@ -271,6 +272,86 @@ class NonValidationExceptionTest extends AbstractPHPModelGeneratorTestCase
                     'object property' => ['person' => $invalid],
                     'array item' => ['people' => [$invalid]],
                     'oneOf branch' => ['choice' => $invalid],
+                ],
+            ),
+        );
+    }
+
+    /**
+     * An object which matches several branches of an anyOf is held by a class which merges the branches. It is
+     * instantiated after the branches were evaluated: a validation error raised by its hook must not end up in the
+     * error registry of the last branch, which nobody reads any longer. The value would be accepted and the getter
+     * would return the exception.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testValidationErrorOfASchemaHookOfAMergedCompositionClassIsReported(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new class () extends PostProcessor {
+                public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+                {
+                    $propertyNames = array_map(
+                        static fn(PropertyInterface $property): string => $property->getName(),
+                        $schema->getProperties(),
+                    );
+
+                    // Only the merged class holds the properties of both branches: the branches themselves succeed
+                    if (array_diff(['left', 'right'], $propertyNames) !== []) {
+                        return;
+                    }
+
+                    $schema->addSchemaHook(new class () implements ConstructorBeforeValidationHookInterface {
+                        public function getCode(): string
+                        {
+                            return <<<'CODE'
+                                if (($rawModelDataInput['left'] ?? null) === 'invalid') {
+                                    throw new \PHPModelGenerator\Exception\Object\RequiredValueException(
+                                        null,
+                                        'nickname',
+                                        '#/properties/nickname',
+                                    );
+                                }
+                                CODE;
+                        }
+                    });
+                }
+            });
+        };
+
+        $className = $this->generateClassFromFile('MergedComposition.json', $configuration);
+
+        $valid = ['left' => 'a', 'right' => 'b'];
+        $object = new $className(['choice' => $valid, 'choices' => [$valid], 'nestedChoice' => $valid]);
+
+        $this->assertSame('a', $object->getChoice()->getLeft());
+        $this->assertSame('b', $object->getChoice()->getRight());
+
+        $invalid = ['left' => 'invalid', 'right' => 'b'];
+
+        $this->assertSame(
+            [
+                'property' => "RequiredValueException: Missing required value for 'nickname'",
+                'array item' => <<<'MSG'
+                    InvalidItemException: Invalid items in array 'choices':
+                      - invalid item #0
+                        * Missing required value for 'nickname'
+                    MSG,
+                'oneOf branch' => <<<'MSG'
+                    OneOfException: Invalid value for 'nestedChoice' declined by composition constraint
+                      Requires to match one composition element but matched 0 elements
+                      - Composition element #1: Failed
+                        * Missing required value for 'nickname'
+                      - Composition element #2: Failed
+                        * Invalid type for 'nestedChoice': requires 'int', got 'object'
+                    MSG,
+            ],
+            $this->describeExceptions(
+                $className,
+                [
+                    'property' => ['choice' => $invalid],
+                    'array item' => ['choices' => [$invalid]],
+                    'oneOf branch' => ['nestedChoice' => $invalid],
                 ],
             ),
         );
