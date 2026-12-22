@@ -1,0 +1,29 @@
+{
+  "definitions": {
+    "object": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "default": {
+        "a": "d"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "plainReference": {
+      "$ref": "#/definitions/object"
+    },
+    "typedReference": {
+      "$ref": "#/definitions/object",
+      "type": "object"
+    },
+    "referenceNextToObjectKeyword": {
+      "$ref": "#/definitions/object",
+      "minProperties": 1
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "type": "object",
+  "$defs": {
+    "objectOrText": {
+      "type": [
+        "object",
+        "string"
+      ],
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "minLength": 2
+    },
+    "shortText": {
+      "$ref": "#/$defs/objectOrText",
+      "maxLength": 4
+    }
+  },
+  "properties": {
+    "plain": {
+      "$ref": "#/$defs/objectOrText"
+    },
+    "withSibling": {
+      "$ref": "#/$defs/objectOrText",
+      "maxLength": 4
+    },
+    "chained": {
+      "$ref": "#/$defs/shortText",
+      "description": "An object or a short text"
+    },
+    "objectOnly": {
+      "type": "object",
+      "$ref": "#/$defs/objectOrText"
+    },
+    "objectOfTypeLists": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "$ref": "#/$defs/objectOrText"
+    },
+    "extended": {
+      "type": "object",
+      "$ref": "#/$defs/objectOrText",
+      "properties": {
+        "b": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

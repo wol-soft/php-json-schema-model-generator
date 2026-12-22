@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "properties": {
+    "unsatisfiable": {
+      "type": "number",
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ],
+      "not": {
+        "type": "integer"
+      }
+    },
+    "unsatisfiableBranch": {
+      "type": "number",
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "type": "integer"
+            }
+          ],
+          "not": {
+            "type": "integer"
+          }
+        },
+        {
+          "minimum": 5
+        }
+      ]
+    }
+  }
+}
