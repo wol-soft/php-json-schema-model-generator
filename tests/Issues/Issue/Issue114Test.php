@@ -1,0 +1,48 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PHPModelGenerator\Tests\Issues\Issue;
+
+use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\SchemaProcessor\PostProcessor\EnumPostProcessor;
+use PHPModelGenerator\Tests\Issues\AbstractIssueTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+
+#[ApplicableDrafts]
+class Issue114Test extends AbstractIssueTestCase
+{
+    public function testEnumWithConstConditionalGeneratesClass(): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $modelGenerator): void {
+            $modelGenerator->addPostProcessor(new EnumPostProcessor(
+                TEST_BASE_DIR . DIRECTORY_SEPARATOR . 'Enum',
+                'Enum',
+                true,
+            ));
+        };
+
+        $className = $this->generateClassFromFile('enumConstConditional.json');
+
+        $object = new $className(['buying_mode' => 'wholesale', 'min_quantity' => 10]);
+        $this->assertSame('wholesale', $object->getBuyingMode()->value);
+        $this->assertSame(10, $object->getMinQuantity());
+    }
+
+    public function testEnumWithConstConditionalBriefModeIsValid(): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $modelGenerator): void {
+            $modelGenerator->addPostProcessor(new EnumPostProcessor(
+                TEST_BASE_DIR . DIRECTORY_SEPARATOR . 'Enum',
+                'Enum',
+                true,
+            ));
+        };
+
+        $className = $this->generateClassFromFile('enumConstConditional.json');
+
+        $object = new $className(['buying_mode' => 'brief']);
+        $this->assertSame('brief', $object->getBuyingMode()->value);
+        $this->assertNull($object->getMinQuantity());
+    }
+}

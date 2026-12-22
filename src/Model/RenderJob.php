@@ -1,45 +1,36 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Model;
 
 use PHPMicroTemplate\Exception\PHPMicroTemplateException;
-use PHPMicroTemplate\Render;
+use PHPModelGenerator\Attributes\Internal;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
+use PHPModelGenerator\SchemaProcessor\ModelUpdate\SetterValidationRenderer;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class RenderJob
- *
- * @package PHPModelGenerator\Model
- */
 class RenderJob
 {
     /**
      * Create a new class render job
      *
-     * @param string $fileName  The file name
-     * @param string $classPath The relative path of the class for namespace generation
-     * @param string $className The class name
-     * @param Schema $schema    The Schema object which holds properties and validators
+     * @param Schema $schema The Schema object which holds properties and validators
      */
     public function __construct(
-        protected string $fileName,
-        protected string $classPath,
-        protected string $className,
         protected Schema $schema,
     ) {}
 
     /**
      * @param PostProcessor[] $postProcessors
      */
-    public function postProcess(array $postProcessors, GeneratorConfiguration $generatorConfiguration): void
+    public function executePostProcessors(array $postProcessors, GeneratorConfiguration $generatorConfiguration): void
     {
         foreach ($postProcessors as $postProcessor) {
             $postProcessor->process($this->schema, $generatorConfiguration);
@@ -58,25 +49,35 @@ class RenderJob
 
         $class = $this->renderClass($generatorConfiguration);
 
-        if (file_exists($this->fileName)) {
-            throw new FileSystemException("File {$this->fileName} already exists. Make sure object IDs are unique.");
+        if (file_exists($this->schema->getTargetFileName())) {
+            throw new FileSystemException(
+                "File {$this->schema->getTargetFileName()} already exists. Make sure object IDs are unique.",
+            );
         }
 
-        if (!file_put_contents($this->fileName, $class)) {
+        if (!file_put_contents($this->schema->getTargetFileName(), $class)) {
             // @codeCoverageIgnoreStart
-            throw new FileSystemException("Can't write class $this->classPath\\$this->className.");
+            throw new FileSystemException(
+                "Can't write class {$this->schema->getClassPath()}\\{$this->schema->getClassName()}.",
+            );
             // @codeCoverageIgnoreEnd
         }
 
-        if ($generatorConfiguration->isOutputEnabled()) {
-            echo sprintf(
-                "Rendered class %s\n",
-                join(
+        require $this->schema->getTargetFileName();
+
+        $generatorConfiguration->getLogger()->info(
+            'Rendered class {class}',
+            [
+                'class' => join(
                     '\\',
-                    array_filter([$generatorConfiguration->getNamespacePrefix(), $this->classPath, $this->className]),
-                )
-            );
-        }
+                    array_filter([
+                        $generatorConfiguration->getNamespacePrefix(),
+                        $this->schema->getClassPath(),
+                        $this->schema->getClassName(),
+                    ]),
+                ),
+            ],
+        );
     }
 
     /**
@@ -86,9 +87,11 @@ class RenderJob
      */
     protected function generateModelDirectory(): void
     {
-        $destination = dirname($this->fileName);
+        $destination = dirname($this->schema->getTargetFileName());
         if (!is_dir($destination) && !mkdir($destination, 0777, true)) {
+            // @codeCoverageIgnoreStart
             throw new FileSystemException("Can't create path $destination");
+            // @codeCoverageIgnoreEnd
         }
     }
 
@@ -99,32 +102,41 @@ class RenderJob
      */
     protected function renderClass(GeneratorConfiguration $generatorConfiguration): string
     {
-        $namespace = trim(join('\\', [$generatorConfiguration->getNamespacePrefix(), $this->classPath]), '\\');
+        $namespace = trim(
+            join('\\', [$generatorConfiguration->getNamespacePrefix(), $this->schema->getClassPath()]),
+            '\\',
+        );
+
+        $schemaHookResolver = new SchemaHookResolver($this->schema);
 
         try {
-            $class = (new Render(__DIR__ . '/../Templates/'))->renderTemplate(
+            $class = RenderFactory::create(__DIR__ . '/../Templates/')->renderTemplate(
                 'Model.phptpl',
                 [
                     'namespace'                         => $namespace,
                     'use'                               => $this->getUseForSchema($generatorConfiguration, $namespace),
-                    'class'                             => $this->className,
                     'schema'                            => $this->schema,
-                    'schemaHookResolver'                => new SchemaHookResolver($this->schema),
+                    'schemaHookResolver'                => $schemaHookResolver,
+                    'setterValidationRenderer'          => new SetterValidationRenderer(
+                        $this->schema,
+                        $generatorConfiguration,
+                        $schemaHookResolver,
+                    ),
                     'generatorConfiguration'            => $generatorConfiguration,
                     'viewHelper'                        => new RenderHelper($generatorConfiguration),
-                    // one hack a day keeps the problems away. Make true literal available for the templating. Easy fix
-                    'true'                              => true,
-                    'baseValidatorsWithoutCompositions' => array_filter(
-                        $this->schema->getBaseValidators(),
-                        static fn($validator): bool => !is_a($validator, AbstractComposedPropertyValidator::class),
-                    ),
                 ],
             );
         } catch (PHPMicroTemplateException $exception) {
-            throw new RenderException("Can't render class $this->classPath\\$this->className", 0, $exception);
+            // @codeCoverageIgnoreStart
+            throw new RenderException(
+                "Can't render class {$this->schema->getClassPath()}\\{$this->schema->getClassName()}",
+                0,
+                $exception,
+            );
+            // @codeCoverageIgnoreEnd
         }
 
-        return $class;
+        return RenderHelper::collapseBlankLines($class);
     }
 
     /**
@@ -132,21 +144,30 @@ class RenderJob
      */
     protected function getUseForSchema(GeneratorConfiguration $generatorConfiguration, string $namespace): array
     {
-        $use = array_unique(
-            array_merge(
-                $this->schema->getUsedClasses(),
-                $generatorConfiguration->collectErrors()
-                    ? [$generatorConfiguration->getErrorRegistryClass()]
-                    : [ValidationException::class],
-            )
+        $attributeFqcns = array_map(
+            static fn(PhpAttribute $attr): string => $attr->getFqcn(),
+            $this->schema->getAttributes(),
         );
 
-        // filter out non-compound uses and uses which link to the current namespace
-        $use = array_filter($use, static fn($classPath): bool =>
-            strstr(trim(str_replace("$namespace", '', $classPath), '\\'), '\\') ||
-            (!strstr($classPath, '\\') && !empty($namespace)),
-        );
+        foreach ($this->schema->getProperties() as $property) {
+            foreach ($property->getAttributes() as $attr) {
+                $attributeFqcns[] = $attr->getFqcn();
+            }
+        }
 
-        return $use;
+        $attributeFqcns[] = Internal::class;
+
+        return RenderHelper::filterClassImports(
+            array_unique(
+                array_merge(
+                    $this->schema->getUsedClasses(),
+                    $attributeFqcns,
+                    $generatorConfiguration->collectErrors()
+                        ? [$generatorConfiguration->getErrorRegistryClass()]
+                        : [ValidationException::class],
+                ),
+            ),
+            $namespace,
+        );
     }
 }

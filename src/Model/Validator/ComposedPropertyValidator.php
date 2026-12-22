@@ -1,42 +1,84 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator;
 
-use PHPModelGenerator\Exception\ComposedValue\InvalidComposedValueException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
-use PHPModelGenerator\Model\MethodInterface;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator;
+use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class ComposedPropertyValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class ComposedPropertyValidator extends AbstractComposedPropertyValidator
 {
-    private string $modifiedValuesMethod;
-
     public function __construct(
         GeneratorConfiguration $generatorConfiguration,
         PropertyInterface $property,
         array $composedProperties,
         string $compositionProcessor,
+        string $exceptionClass,
         array $validatorVariables,
     ) {
-        $this->modifiedValuesMethod = '_getModifiedValues_' . substr(md5(spl_object_hash($this)), 0, 5);
+        $schema = $validatorVariables['schema'];
+
+        $this->initModifiedValuesMethod($schema, $property);
         $this->isResolved = true;
 
         parent::__construct(
             $generatorConfiguration,
             $property,
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ComposedItem.phptpl',
-            array_merge($validatorVariables, ['modifiedValuesMethod' => $this->modifiedValuesMethod]),
-            $this->getExceptionByProcessor($compositionProcessor),
+            array_merge($validatorVariables, [
+                // Set by getCheck(), see getProvidedPropertyCheck().
+                'providedPropertyCheck' => '',
+                'modifiedValuesMethod' => $this->modifiedValuesMethod,
+                // Set by getCheck(), see getFilterSourceMap().
+                'filterSourceMap' => '',
+                // Rendered as its own template and embedded via viewHelper.indent() instead of being inlined
+                // directly: the shared per-composition-element validation body sits at a different real nesting
+                // depth depending on whether isMutableBaseValidator holds (it wraps the body in an extra
+                // "} else {" for its cache-check) - one literal indentation can't be correct for both, so the
+                // body is written once, at its own canonical depth, and the two call sites in ComposedItem.phptpl
+                // each indent the rendered result to their own real depth. Rendered once per composition
+                // property, so it must be a closure invoked from inside the {% foreach %} loop rather than a
+                // value precomputed here.
+                // The template hands over the schema whose class renders the composition (see setScope()): the
+                // branches add the methods of their validators to it. The schema the validator was created for
+                // was rejected: the composition of a definition of another file is created for the schema of that
+                // file, the methods of its branches ended up in a class which never calls them. Reading the scope
+                // of the validator in here was rejected as well: the closure is bound to the validator which
+                // created it, the validator which is rendered may be a clone of it (see withProperty()).
+                'renderComposedItemBody' => function (
+                    Schema $renderingSchema,
+                    $compositionProperty,
+                    $isMutableBaseValidator,
+                    $hasModifiedValuesMethod,
+                    $modifiedValuesMethod,
+                    $postPropose,
+                    $filterSourceMap,
+                ) use ($generatorConfiguration): string {
+                    return $this->getRenderer()->renderTemplate(
+                        DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ComposedItemBody.phptpl',
+                        [
+                            'compositionProperty' => $compositionProperty,
+                            'schema' => $renderingSchema,
+                            'generatorConfiguration' => $generatorConfiguration,
+                            'viewHelper' => new RenderHelper($generatorConfiguration),
+                            'isMutableBaseValidator' => $isMutableBaseValidator,
+                            'hasModifiedValuesMethod' => $hasModifiedValuesMethod,
+                            'modifiedValuesMethod' => $modifiedValuesMethod,
+                            'postPropose' => $postPropose,
+                            'filterSourceMap' => $filterSourceMap,
+                        ],
+                    );
+                },
+            ]),
+            $exceptionClass,
             ['&$succeededCompositionElements', '&$compositionErrorCollection'],
+            $schema,
         );
 
         $this->compositionProcessor = $compositionProcessor;
@@ -44,77 +86,126 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     }
 
     /**
-     * TODO: add method only if nested objects contain filter (else also skip method call)
+     * Registers the helper method that propagates filter-transformed values from nested
+     * composition objects back to the merged model, but only when at least one composition
+     * branch has a nested schema with declared properties (the only case where the method
+     * would ever produce non-empty results).
      */
     public function getCheck(): string
     {
-        /**
-         * Add a method to the schema to gather values from a nested object which are modified.
-         * This is required to adopt filter changes to the values which are passed into a merged property
-         */
-        $this->scope->addMethod(
-            $this->modifiedValuesMethod,
-            new class ($this->composedProperties, $this->modifiedValuesMethod) implements MethodInterface {
-                public function __construct(
-                    /** @var CompositionPropertyDecorator[] $compositionProperties */
-                    private array $compositionProperties,
-                    private string $modifiedValuesMethod
-                ) {}
+        // Make this validator instance available to the template so the unevaluatedProperties
+        // tracking guards (hasEvaluationTrackingEnabled, isNotComposition) can be evaluated.
+        $this->templateValues['compositionValidator'] = $this;
+        $this->templateValues['evaluationGuard'] = $this->buildEvaluationGuard();
+        $this->templateValues['providedPropertyCheck'] = $this->getProvidedPropertyCheck();
+        // Exactly one branch has a nested schema, see SchemaProcessor::createMergedProperty(). Resolved by the
+        // factories after the validator is created, so it can't be decided in the constructor.
+        $this->templateValues['mergedPropertyIsBranch'] =
+            ($this->templateValues['mergedProperty'] ?? null) instanceof CompositionPropertyDecorator;
 
-                public function getCode(): string
-                {
-                    $defaultValueMap = [];
-                    $propertyAccessors = [];
-                    foreach ($this->compositionProperties as $compositionProperty) {
-                        if (!$compositionProperty->getNestedSchema()) {
-                            continue;
-                        }
+        $filteredKeyMap = $this->getBranchFilteredKeyMap();
 
-                        foreach ($compositionProperty->getNestedSchema()->getProperties() as $property) {
-                            $propertyAccessors[$property->getName()] = 'get' . ucfirst($property->getAttribute());
+        $this->setupBranchDefaultHelpers($filteredKeyMap, $this->setupFilterSourceTemplateValues());
 
-                            if ($property->getDefaultValue() !== null) {
-                                $defaultValueMap[] = $property->getName();
-                            }
-                        }
-                    }
-
-                    return sprintf('
-                        private function %s(array $originalModelData, object $nestedCompositionObject): array {
-                            $modifiedValues = [];
-                            $defaultValueMap = %s;
-    
-                            foreach (%s as $key => $accessor) {
-                                if ((isset($originalModelData[$key]) || in_array($key, $defaultValueMap))
-                                    && method_exists($nestedCompositionObject, $accessor)
-                                    && ($modifiedValue = $nestedCompositionObject->$accessor()) !== ($originalModelData[$key] ?? !$modifiedValue)
-                                ) {
-                                    $modifiedValues[$key] = $modifiedValue;
-                                }
-                            }
-    
-                            return $modifiedValues;
-                        }',
-                        $this->modifiedValuesMethod,
-                        var_export($defaultValueMap, true),
-                        var_export($propertyAccessors, true),
-                    );
-                }
-            },
-        );
+        $this->templateValues['publishesFilteredValues'] = $filteredKeyMap !== [];
+        $this->templateValues['filteredKeyLookup'] = $this->createFilteredKeyLookup($filteredKeyMap);
 
         return parent::getCheck();
     }
 
     /**
-     * Initialize all variables which are required to execute a composed property validator
+     * The check whether the validated value is provided, rendered in front of a composition which denies a provided
+     * value (a `not`, a `false` branch): an absent optional property isn't validated, the presence of its key decides
+     * (an explicitly provided null is a value). Empty for a value which is always provided: a required property, the
+     * object of a class (the composition of a schema, also the one of a definition transferred to a class, see
+     * SchemaProcessor::transferComposedPropertiesToSchema()) and a value without a name of its own (an additional
+     * property, a property matching a pattern, an item: they are created as required).
+     *
+     * Decided when the composition is rendered, for the property the validator is bound to. Deciding it when the
+     * composition was built was rejected: a composition transferred to a class is bound to the class afterwards (see
+     * withProperty()), the class looked up a key named like the referencing property inside the object, took the object
+     * for absent and skipped the denial. Checking the key inside each false branch was rejected as well: the branches
+     * are shared by the validator and its copies, a branch can't tell which property it is rendered for.
+     */
+    private function getProvidedPropertyCheck(): string
+    {
+        $deniesAProvidedValue = $this->isNotComposition() || array_filter(
+            $this->composedProperties,
+            static fn(CompositionPropertyDecorator $branch): bool => $branch->isAlwaysFalseBranch(),
+        ) !== [];
+
+        if (!$deniesAProvidedValue || $this->property instanceof BaseProperty || $this->property->isRequired()) {
+            return '';
+        }
+
+        return 'array_key_exists(' . RenderHelper::exportScalar($this->property->getName()) . ', $modelData)';
+    }
+
+    /**
+     * Initialize all variables which are required to execute a composed property validator.
      */
     public function getValidatorSetUp(): string
     {
-        return '
-            $succeededCompositionElements = 0;
-            $compositionErrorCollection = [];
-        ';
+        $setUp = ['$succeededCompositionElements = 0;', '$compositionErrorCollection = [];'];
+
+        if ($this->getBranchFilteredKeyMap() !== []) {
+            // The published values and the components which were evaluated (not answered from the state of the
+            // previous evaluation) by this validation.
+            $setUp[] = '$publishedValues = null;';
+            $setUp[] = '$evaluatedComponents = [];';
+
+            // The producing filters of the published values, see getFilterSourceMap().
+            if ($this->getFilterSourceMap() !== []) {
+                $setUp[] = '$publishedSources = [];';
+            }
+        }
+
+        return implode("\n", $setUp);
+    }
+
+    protected function getBranchExceptionsExpression(): string
+    {
+        return '$compositionErrorCollection';
+    }
+
+    /**
+     * Create a subset of this validator containing only the composition branches at the
+     * given indices. Used by FilterProcessor to split an allOf validator whose branches
+     * span both input-space and output-space around a transforming filter.
+     *
+     * @param int[]  $branchIndices Branch indices (0-based) to retain.
+     * @param string $methodSuffix  Appended to the extracted method name to keep
+     *                              the subset validators distinct in the generated class.
+     *
+     * @return self
+     */
+    public function createSubsetValidator(array $branchIndices, string $methodSuffix): self
+    {
+        $filteredProperties = array_values(
+            array_intersect_key($this->composedProperties, array_flip($branchIndices)),
+        );
+        $availableAmount = count($filteredProperties);
+
+        $subsetValidator = clone $this;
+
+        // Give the subset validator a unique extracted method name so it generates
+        // its own method in the target class instead of colliding with the original.
+        $subsetValidator->deriveExtractedMethod($methodSuffix);
+
+        // Regenerate the modifiedValuesMethod name so the subset validator's helper
+        // method is distinct from the original's.
+        $subsetValidator->modifiedValuesMethod = $this->modifiedValuesMethod . $methodSuffix;
+
+        $subsetValidator->composedProperties = $filteredProperties;
+        $subsetValidator->templateValues = array_merge($this->templateValues, [
+            'compositionProperties' => $filteredProperties,
+            'availableAmount'       => $availableAmount,
+            'composedValueValidation' => "\$succeededCompositionElements === $availableAmount",
+            'mergedProperty'        => null,
+            'modifiedValuesMethod'  => $subsetValidator->modifiedValuesMethod,
+        ]);
+
+        return $subsetValidator;
     }
 
     /**
@@ -127,29 +218,24 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     {
         $validator = clone $this;
 
+        // Only a branch with a nested schema has a class which validates the nested composition. A branch which is a
+        // reference to a definition without a type (a definition consisting of a composition) has none, its nested
+        // composition is validated nowhere else. Stripping the composition of every branch was rejected: each object
+        // which violates the composition of such a definition was accepted.
         /** @var CompositionPropertyDecorator $composedProperty */
         foreach ($validator->composedProperties as $composedProperty) {
             $composedProperty->onResolve(static function () use ($composedProperty): void {
-                $composedProperty->filterValidators(static fn(Validator $validator): bool => !is_a($validator->getValidator(), AbstractComposedPropertyValidator::class));
+                if ($composedProperty->getNestedSchema() === null) {
+                    return;
+                }
+
+                $composedProperty->filterValidators(
+                    static fn(Validator $validator): bool =>
+                        !is_a($validator->getValidator(), AbstractComposedPropertyValidator::class),
+                );
             });
         }
 
         return $validator;
-    }
-
-    /**
-     * Parse the composition type (allOf, anyOf, ...) from the given processor and get the corresponding exception class
-     */
-    private function getExceptionByProcessor(string $compositionProcessor): string
-    {
-        return str_replace(
-                DIRECTORY_SEPARATOR,
-                '\\',
-                dirname(str_replace('\\', DIRECTORY_SEPARATOR, InvalidComposedValueException::class)),
-            ) . '\\' . str_replace(
-                'Processor',
-                '',
-                substr($compositionProcessor, strrpos($compositionProcessor, '\\') + 1),
-            ) . 'Exception';
     }
 }

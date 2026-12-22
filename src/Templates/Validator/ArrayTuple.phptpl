@@ -8,6 +8,10 @@ is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
         // ---------------- validate a single tuple of the array ------------------
         try {
             if ($index === count($items)) {
+                {% if generatorConfiguration.collectErrors() %}
+                    $this->_errorRegistry = $originalErrorRegistry;
+                {% endif %}
+
                 return !empty($invalidTuples);
             }
 
@@ -15,24 +19,25 @@ is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
                 $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
             {% endif %}
 
-            $value = &$items[$index++];
-            {{ viewHelper.resolvePropertyDecorator(tuple) }}
+            $value = &$items[$index];
+            {{ viewHelper.resolvePropertyDecorator(tuple, false, 2) }}
 
-            {% foreach tuple.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema) }}
-            {% endforeach %}
+            {{ viewHelper.renderValidators(tuple, schema, 2) }}
 
             {% if generatorConfiguration.collectErrors() %}
                 if ($this->_errorRegistry->getErrors()) {
                     $invalidTuples[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $e) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid tuples
             isset($invalidTuples[$index])
-                ? $invalidTuples[$index][] = $e
-                : $invalidTuples[$index] = [$e];
+                ? $invalidTuples[$index][] = $exception
+                : $invalidTuples[$index] = [$exception];
         }
+
+        // advanced after storing the errors, which are keyed by the index of the element
+        $index++;
     {% endforeach %}
 
     {% if generatorConfiguration.collectErrors() %}

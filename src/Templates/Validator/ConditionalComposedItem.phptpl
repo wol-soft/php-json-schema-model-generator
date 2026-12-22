@@ -1,23 +1,56 @@
 {%if onlyForDefinedValues %}
     $value !== null &&
 {% endif %}
+{% if evaluationGuard %}
+    {{ evaluationGuard }} &&
+{% endif %}
 (function (&$value) use (
     &$modelData,
     &$ifException,
     &$thenException,
-    &$elseException
+    &$elseException,
+    &$validatorIndex{% if publishesFilteredValues %},
+    &$publishedValues{% endif %}{% if filterSourceMap %},
+    &$publishedSources{% endif %}
 ) {
     $originalModelData = $value;
+
+    {% if compositionValidator.getSlotKey() %}
+        $slotKey = {{ viewHelper.exportScalar(compositionValidator.getSlotKey()) }};
+        $compositionEvaluatedIndices = [];
+    {% endif %}
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
         $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
     {% endif %}
 
+    {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and ifProperty.getNestedSchema() %}
+        $capturedIfInstance = null;
+    {% endif %}
+
+    {% if compositionValidator.getSlotKey() and ifProperty.branchHasContains() %}
+        $branchContainsMatches = [];
+    {% endif %}
+
+    {% if compositionValidator.tracksEvaluatedItems() %}
+        {#
+            The branches evaluate their items in a scope of their own, see ComposedItem.phptpl: the indices of a
+            branch which fails are discarded, the indices of the condition and the branch which succeeded are handed
+            to the enclosing array, also if the conditional as a whole fails (a condition which succeeds keeps its
+            annotations when its then branch fails).
+        #}
+        $evaluatedItemIndicesBeforeComposition = $this->_evaluatedItemIndices;
+        $evaluatedItemIndicesOfSucceededBranches = [];
+    {% endif %}
+    {% if ifProperty.tracksEvaluatedItems() %}
+        $this->_evaluatedItemIndices = [];
+    {% endif %}
+
     try {
-        {{ viewHelper.resolvePropertyDecorator(ifProperty) }}
+        {{ viewHelper.resolvePropertyDecorator(ifProperty, false, 2) }}
 
         {% foreach ifProperty.getOrderedValidators() as validator %}
-            {{ viewHelper.renderValidator(validator, schema) }}
+            {{ viewHelper.renderValidator(validator, schema, 2) }}
         {% endforeach %}
 
         {% if generatorConfiguration.collectErrors() %}
@@ -25,10 +58,76 @@
                 throw $this->_errorRegistry;
             }
         {% endif %}
-    } catch (\Exception $e) {
-        $ifException = $e;
+
+        {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and ifProperty.getNestedSchema() %}
+            $capturedIfInstance = is_object($value) ? $value : null;
+        {% endif %}
+    } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
+        $ifException = $exception;
+    {% if ifProperty.tracksEvaluatedItems() %}
+    } finally {
+        $branchEvaluatedItemIndices = $this->_evaluatedItemIndices;
+        $this->_evaluatedItemIndices = $evaluatedItemIndicesBeforeComposition;
     }
+    {% else %}
+    }
+    {% endif %}
+    {% if ifProperty.tracksEvaluatedItems() %}
+        if (!$ifException) {
+            $evaluatedItemIndicesOfSucceededBranches = $branchEvaluatedItemIndices;
+        }
+    {% endif %}
+
     $value = $originalModelData;
+
+    {#
+        Gated like ComposedItem.phptpl by needsEvaluatedIndexAggregation(), not by branchIsArrayKind() alone: a part
+        which declares no array keyword itself but nests a composition (then: {allOf: [{prefixItems: [...]}]}) or a
+        conditional (then: {if: {contains: ...}}) credits the indices the nested composition evaluated.
+    #}
+    {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and ifProperty.needsEvaluatedIndexAggregation() %}
+        if (!$ifException && is_array($originalModelData)) {
+            {% if ifProperty.branchClaimsAllIndices() %}
+                $compositionEvaluatedIndices += array_fill_keys(array_keys($originalModelData), true);
+            {% endif %}
+            {% if not ifProperty.branchClaimsAllIndices() and ifProperty.getBranchTupleItemsCount() %}
+                $compositionEvaluatedIndices += array_fill(
+                    0,
+                    min({{ ifProperty.getBranchTupleItemsCount() }}, count($originalModelData)),
+                    true,
+                );
+            {% endif %}
+            {% if ifProperty.branchHasContains() %}
+                $compositionEvaluatedIndices += $branchContainsMatches;
+            {% endif %}
+            {% foreach ifProperty.getNestedCompositionSlotKeys() as nestedCompositionSlotKey %}
+                // A composition nested directly inside the condition tracked its claimed indices under its own slot
+                $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
+            {% endforeach %}
+            {% if ifProperty.getEvaluatedItemsKey() %}
+                $compositionEvaluatedIndices += $branchEvaluatedItemIndices[{{ ifProperty.getEvaluatedItemsKey() }}] ?? [];
+            {% endif %}
+        }
+    {% endif %}
+    {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+        if ($ifException) {
+            $this->_compositionEvaluations[$validatorIndex][0] = null;
+        } else {
+            {% if ifProperty.branchClaimsAllKeys() %}
+                $this->_compositionEvaluations[$validatorIndex][0] = true;
+            {% endif %}
+            {% if not ifProperty.branchClaimsAllKeys() and ifProperty.getNestedSchema() %}
+                $this->_compositionEvaluations[$validatorIndex][0] = $capturedIfInstance;
+            {% endif %}
+            {% if not ifProperty.branchClaimsAllKeys() and not ifProperty.getNestedSchema() %}
+                $this->_compositionEvaluations[$validatorIndex][0] = $this->collectEvaluatedProperties(
+                    $modelData,
+                    {{ ifProperty.getBranchDeclaredPropertyNamesPhpLiteral() }},
+                    {{ ifProperty.getBranchPatternPropertyPatternsPhpLiteral() }},
+                );
+            {% endif %}
+        }
+    {% endif %}
 
     {% if generatorConfiguration.collectErrors() %}
         $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
@@ -36,11 +135,23 @@
 
     if (!$ifException) {
         {% if thenProperty %}
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and thenProperty.getNestedSchema() %}
+                $capturedThenInstance = null;
+            {% endif %}
+
+            {% if compositionValidator.getSlotKey() and thenProperty.branchHasContains() %}
+                $branchContainsMatches = [];
+            {% endif %}
+
+            {% if thenProperty.tracksEvaluatedItems() %}
+                $this->_evaluatedItemIndices = [];
+            {% endif %}
+
             try {
-                {{ viewHelper.resolvePropertyDecorator(thenProperty) }}
+                {{ viewHelper.resolvePropertyDecorator(thenProperty, false, 3) }}
 
                 {% foreach thenProperty.getOrderedValidators() as validator %}
-                    {{ viewHelper.renderValidator(validator, schema) }}
+                    {{ viewHelper.renderValidator(validator, schema, 3) }}
                 {% endforeach %}
 
                 {% if generatorConfiguration.collectErrors() %}
@@ -48,17 +159,100 @@
                         throw $this->_errorRegistry;
                     }
                 {% endif %}
-            } catch (\Exception $e) {
-                $thenException = $e;
+
+                {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and thenProperty.getNestedSchema() %}
+                    $capturedThenInstance = is_object($value) ? $value : null;
+                {% endif %}
+            } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
+                $thenException = $exception;
+            {% if thenProperty.tracksEvaluatedItems() %}
+            } finally {
+                $branchEvaluatedItemIndices = $this->_evaluatedItemIndices;
+                $this->_evaluatedItemIndices = $evaluatedItemIndicesBeforeComposition;
             }
+            {% else %}
+            }
+            {% endif %}
+            {% if thenProperty.tracksEvaluatedItems() %}
+                if (!$thenException) {
+                    $evaluatedItemIndicesOfSucceededBranches = array_replace_recursive(
+                        $evaluatedItemIndicesOfSucceededBranches,
+                        $branchEvaluatedItemIndices,
+                    );
+                }
+            {% endif %}
+
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and thenProperty.needsEvaluatedIndexAggregation() %}
+                if (!$thenException && is_array($originalModelData)) {
+                    {% if thenProperty.branchClaimsAllIndices() %}
+                        $compositionEvaluatedIndices += array_fill_keys(array_keys($originalModelData), true);
+                    {% endif %}
+                    {% if not thenProperty.branchClaimsAllIndices() and thenProperty.getBranchTupleItemsCount() %}
+                        $compositionEvaluatedIndices += array_fill(
+                            0,
+                            min({{ thenProperty.getBranchTupleItemsCount() }}, count($originalModelData)),
+                            true,
+                        );
+                    {% endif %}
+                    {% if thenProperty.branchHasContains() %}
+                        $compositionEvaluatedIndices += $branchContainsMatches;
+                    {% endif %}
+                    {% foreach thenProperty.getNestedCompositionSlotKeys() as nestedCompositionSlotKey %}
+                        // A composition nested directly inside the then branch tracked its claimed indices under its
+                        // own slot
+                        $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
+                    {% endforeach %}
+                    {% if thenProperty.getEvaluatedItemsKey() %}
+                        $compositionEvaluatedIndices += $branchEvaluatedItemIndices[{{ thenProperty.getEvaluatedItemsKey() }}] ?? [];
+                    {% endif %}
+                }
+            {% endif %}
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+                if ($thenException) {
+                    $this->_compositionEvaluations[$validatorIndex][1] = null;
+                } else {
+                    {% if thenProperty.branchClaimsAllKeys() %}
+                        $this->_compositionEvaluations[$validatorIndex][1] = true;
+                    {% endif %}
+                    {% if not thenProperty.branchClaimsAllKeys() and thenProperty.getNestedSchema() %}
+                        $this->_compositionEvaluations[$validatorIndex][1] = $capturedThenInstance;
+                    {% endif %}
+                    {% if not thenProperty.branchClaimsAllKeys() and not thenProperty.getNestedSchema() %}
+                        $this->_compositionEvaluations[$validatorIndex][1] = $this->collectEvaluatedProperties(
+                            $modelData,
+                            {{ thenProperty.getBranchDeclaredPropertyNamesPhpLiteral() }},
+                            {{ thenProperty.getBranchPatternPropertyPatternsPhpLiteral() }},
+                        );
+                    {% endif %}
+                }
+            {% endif %}
+        {% endif %}
+        {% if not thenProperty and compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+            $this->_compositionEvaluations[$validatorIndex][1] = null;
+        {% endif %}
+
+        {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+            $this->_compositionEvaluations[$validatorIndex][2] = null;
         {% endif %}
     } else {
         {% if elseProperty %}
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and elseProperty.getNestedSchema() %}
+                $capturedElseInstance = null;
+            {% endif %}
+
+            {% if compositionValidator.getSlotKey() and elseProperty.branchHasContains() %}
+                $branchContainsMatches = [];
+            {% endif %}
+
+            {% if elseProperty.tracksEvaluatedItems() %}
+                $this->_evaluatedItemIndices = [];
+            {% endif %}
+
             try {
-                {{ viewHelper.resolvePropertyDecorator(elseProperty) }}
+                {{ viewHelper.resolvePropertyDecorator(elseProperty, false, 3) }}
 
                 {% foreach elseProperty.getOrderedValidators() as validator %}
-                    {{ viewHelper.renderValidator(validator, schema) }}
+                    {{ viewHelper.renderValidator(validator, schema, 3) }}
                 {% endforeach %}
 
                 {% if generatorConfiguration.collectErrors() %}
@@ -66,9 +260,80 @@
                         throw $this->_errorRegistry;
                     }
                 {% endif %}
-            } catch (\Exception $e) {
-                $elseException = $e;
+
+                {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and elseProperty.getNestedSchema() %}
+                    $capturedElseInstance = is_object($value) ? $value : null;
+                {% endif %}
+            } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
+                $elseException = $exception;
+            {% if elseProperty.tracksEvaluatedItems() %}
+            } finally {
+                $branchEvaluatedItemIndices = $this->_evaluatedItemIndices;
+                $this->_evaluatedItemIndices = $evaluatedItemIndicesBeforeComposition;
             }
+            {% else %}
+            }
+            {% endif %}
+            {% if elseProperty.tracksEvaluatedItems() %}
+                if (!$elseException) {
+                    $evaluatedItemIndicesOfSucceededBranches = array_replace_recursive(
+                        $evaluatedItemIndicesOfSucceededBranches,
+                        $branchEvaluatedItemIndices,
+                    );
+                }
+            {% endif %}
+
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and compositionValidator.getSlotKey() and elseProperty.needsEvaluatedIndexAggregation() %}
+                if (!$elseException && is_array($originalModelData)) {
+                    {% if elseProperty.branchClaimsAllIndices() %}
+                        $compositionEvaluatedIndices += array_fill_keys(array_keys($originalModelData), true);
+                    {% endif %}
+                    {% if not elseProperty.branchClaimsAllIndices() and elseProperty.getBranchTupleItemsCount() %}
+                        $compositionEvaluatedIndices += array_fill(
+                            0,
+                            min({{ elseProperty.getBranchTupleItemsCount() }}, count($originalModelData)),
+                            true,
+                        );
+                    {% endif %}
+                    {% if elseProperty.branchHasContains() %}
+                        $compositionEvaluatedIndices += $branchContainsMatches;
+                    {% endif %}
+                    {% foreach elseProperty.getNestedCompositionSlotKeys() as nestedCompositionSlotKey %}
+                        // A composition nested directly inside the else branch tracked its claimed indices under its
+                        // own slot
+                        $compositionEvaluatedIndices += $this->_compositionAnnotated[{{ viewHelper.exportScalar(nestedCompositionSlotKey) }}] ?? [];
+                    {% endforeach %}
+                    {% if elseProperty.getEvaluatedItemsKey() %}
+                        $compositionEvaluatedIndices += $branchEvaluatedItemIndices[{{ elseProperty.getEvaluatedItemsKey() }}] ?? [];
+                    {% endif %}
+                }
+            {% endif %}
+            {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+                if ($elseException) {
+                    $this->_compositionEvaluations[$validatorIndex][2] = null;
+                } else {
+                    {% if elseProperty.branchClaimsAllKeys() %}
+                        $this->_compositionEvaluations[$validatorIndex][2] = true;
+                    {% endif %}
+                    {% if not elseProperty.branchClaimsAllKeys() and elseProperty.getNestedSchema() %}
+                        $this->_compositionEvaluations[$validatorIndex][2] = $capturedElseInstance;
+                    {% endif %}
+                    {% if not elseProperty.branchClaimsAllKeys() and not elseProperty.getNestedSchema() %}
+                        $this->_compositionEvaluations[$validatorIndex][2] = $this->collectEvaluatedProperties(
+                            $modelData,
+                            {{ elseProperty.getBranchDeclaredPropertyNamesPhpLiteral() }},
+                            {{ elseProperty.getBranchPatternPropertyPatternsPhpLiteral() }},
+                        );
+                    {% endif %}
+                }
+            {% endif %}
+        {% endif %}
+        {% if not elseProperty and compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+            $this->_compositionEvaluations[$validatorIndex][2] = null;
+        {% endif %}
+
+        {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() %}
+            $this->_compositionEvaluations[$validatorIndex][1] = null;
         {% endif %}
     }
 
@@ -76,5 +341,97 @@
         $this->_errorRegistry = $originalErrorRegistry;
     {% endif %}
 
-    return $thenException || $elseException;
+    {% if hasModifiedValuesMethod %}
+        $modifiedValues = [];
+        {% if thenProperty %}
+            if (!$ifException && !$thenException && is_object($value)) {
+                $modifiedValues = $this->{{ modifiedValuesMethod }}($originalModelData, $value, {{ thenComponentIndex }});
+            }
+        {% endif %}
+        {% if elseProperty %}
+            if ($ifException !== null && !$elseException && is_object($value)) {
+                $modifiedValues = $this->{{ modifiedValuesMethod }}($originalModelData, $value, {{ elseComponentIndex }});
+            }
+        {% endif %}
+        {% if publishesFilteredValues %}
+            {#
+                Hand the filtered values of the active branch to the schema. The outcome is definitive here: a
+                failed branch throws after this closure and the values are never adopted.
+            #}
+            $publishedValues = [];
+            {% if thenProperty %}
+                if (!$ifException && !$thenException) {
+                    $publishedValues = array_intersect_key($modifiedValues, {{ thenFilteredKeyLookup }});
+                    $activeComponentIndex = {{ thenComponentIndex }};
+                }
+            {% endif %}
+            {% if elseProperty %}
+                if ($ifException !== null && !$elseException) {
+                    $publishedValues = array_intersect_key($modifiedValues, {{ elseFilteredKeyLookup }});
+                    $activeComponentIndex = {{ elseComponentIndex }};
+                }
+            {% endif %}
+            {% if filterSourceMap %}
+
+                // Hand over which filter produced the values (see getFilterSourceMap()).
+                foreach ({{ filterSourceMap }}[$activeComponentIndex ?? -1] ?? [] as $sourceKey => $source) {
+                    if (array_key_exists($sourceKey, $publishedValues)) {
+                        $publishedSources[$sourceKey] = $source === true
+                            ? (function () use ($sourceKey) {
+                                return $this->_branchFilteredSources[$sourceKey] ?? null;
+                            })->call($value)
+                            : $source;
+                    }
+                }
+            {% endif %}
+        {% endif %}
+        // Apply branch defaults only when the outcome is definitive: a branch succeeded, or the
+        // if-condition failed (meaning no then-branch applies and $elseException captures the else
+        // result or null when no else exists). Do NOT run when the if-condition matched but the
+        // then-branch content validation failed — in that case the branch condition is still active
+        // and previously applied defaults must be preserved rather than reset to null.
+        if ((!$ifException && !$thenException) || ($ifException !== null && !$elseException)) {
+            foreach ({{ allBranchDefaultAttributeMap }} as $branchDefaultKey => $branchDefaultAttr) {
+                if (!array_key_exists($branchDefaultKey, $originalModelData)) {
+                    $this->$branchDefaultAttr = array_key_exists($branchDefaultKey, $modifiedValues)
+                        ? $modifiedValues[$branchDefaultKey]
+                        : null;
+                }
+            }
+        }
+    {% endif %}
+
+    $conditionalResult = $thenException || $elseException;
+
+    {% if compositionValidator.tracksEvaluatedItems() %}
+        $this->_evaluatedItemIndices = array_replace_recursive(
+            $this->_evaluatedItemIndices,
+            $evaluatedItemIndicesOfSucceededBranches,
+        );
+    {% endif %}
+
+    {#
+        A failed then/else branch may have left $value as the leftover result of a nested object
+        instantiation attempt (an exception object, when the decorator's instantiation try/catch
+        caught a validation failure) rather than the original input. Unlike the "if" branch, which
+        always restores $originalModelData right after its own check, the then/else branch does not
+        reset on its own — restore it here so a failure reports the real input value instead of an
+        internal exception object. Left untouched on success: hasModifiedValuesMethod above still
+        needs the branch's transformed value, and a successful branch's instantiated object is the
+        correct resulting value for a property whose shape is defined entirely by that branch.
+    #}
+    if ($conditionalResult) {
+        $value = $originalModelData;
+    }
+
+    {#
+        A conditional which fails as a whole keeps the annotations of its parts which succeeded (the condition, a
+        branch), like a failed allOf/anyOf/oneOf does, see ComposedItem.phptpl. The evaluations of a part which
+        failed are already discarded.
+    #}
+    {% if compositionValidator.getSlotKey() %}
+        $this->_compositionAnnotated[$slotKey] = $compositionEvaluatedIndices;
+    {% endif %}
+
+    return $conditionalResult;
 })($value)

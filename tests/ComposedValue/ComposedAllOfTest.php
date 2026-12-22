@@ -4,35 +4,37 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use Closure;
+use Error;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 use ReflectionMethod;
 use stdClass;
 
-/**
- * Class ComposedAllOfTest
- *
- * @package PHPModelGenerator\Tests\ComposedValue
- */
+#[ApplicableDrafts]
 class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
 {
-    /**
-     * @dataProvider validEmptyAllOfDataProvider
-     */
+    #[DataProvider('validEmptyAllOfDataProvider')]
     public function testEmptyAllOfIsValid(mixed $propertyValue): void
     {
         $className = $this->generateClassFromFile('EmptyAllOf.json');
 
         $object = new $className(['property' => $propertyValue]);
         $this->assertNull($object->getProperty());
-        $this->assertSame(['property' => $propertyValue], $object->getRawModelDataInput());
+        $this->assertSame(['property' => $propertyValue], $object->meta()->rawInput());
     }
 
-    public function validEmptyAllOfDataProvider(): array
+    public static function validEmptyAllOfDataProvider(): array
     {
         return [
             'null' => [null],
@@ -43,9 +45,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider propertyLevelAllOfSchemaFileDataProvider
-     */
+    #[DataProvider('propertyLevelAllOfSchemaFileDataProvider')]
     public function testNotProvidedPropertyLevelAllOfIsValid(string $schema): void
     {
         $className = $this->generateClassFromFile($schema);
@@ -54,7 +54,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getProperty());
     }
 
-    public function propertyLevelAllOfSchemaFileDataProvider(): array
+    public static function propertyLevelAllOfSchemaFileDataProvider(): array
     {
         return [
             'Property level composition' => ['ExtendedPropertyDefinition.json'],
@@ -70,9 +70,16 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
     public function testNotProvidedObjectLevelAllOfNotMatchingAnyOptionThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessageMatches(
-            '/^Invalid value for (.*?) declined by composition constraint.\s*' .
-            'Requires to match all composition elements but matched 0 elements.\s*$/',
+        // Direct-exception mode lists every composition element in schema order, each rendered
+        // as either "Valid" or "Failed" with its underlying reason.
+        $this->expectExceptionMessageMatches(<<<'REGEX'
+            /^Invalid value for '(.*?)' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                \* Missing required value for 'stringProperty'
+              - Composition element #2: Failed
+                \* Missing required value for 'integerProperty'$/
+            REGEX
         );
 
         $className = $this->generateClassFromFile('ObjectLevelCompositionRequired.json');
@@ -81,8 +88,147 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
+     * Regression test for a composition with a mix of passing and failing branches evaluated in
+     * direct-exception mode (setCollectErrors(false)). Branch #1 fails, branch #2 passes, branch
+     * #3 fails. Composition element numbering must reflect the real schema position of each
+     * branch - the position among failing branches only, which is what a naive "append on catch
+     * only" implementation would produce, would mislabel the failing branch #3 as #2 and drop the
+     * passing branch #2 from the message entirely.
      */
+    public function testDirectExceptionModeAllOfNumbersPassingAndFailingBranchesByRealSchemaPosition(): void
+    {
+        $className = $this->generateClassFromFile(
+            'MixedPassingAndFailingAllOfBranches.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        try {
+            new $className(['property' => 'abc']);
+            $this->fail('Expected AllOfException');
+        } catch (AllOfException $exception) {
+            $this->assertSame(
+                <<<ERROR
+                Invalid value for 'property' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Value for 'property' must not be shorter than 10
+                  - Composition element #2: Valid
+                  - Composition element #3: Failed
+                    * Value for 'property' does not match pattern '^[0-9]+$'
+                ERROR,
+                $exception->getMessage(),
+            );
+            $this->assertSame('/properties/property/allOf', $exception->getJsonPointer()->pointer);
+        }
+    }
+
+    /**
+     * A composition keyword whose value is not a list of branch schemas must be rejected at
+     * generation time rather than reaching the branch processing that assumes it is one.
+     *
+     * Both defects otherwise surface only as a raw PHP error from deep inside the pipeline: object
+     * branch keys make every branch-numbering site compute `$index + 1` on a string, and a branch
+     * that is not a schema is indexed into as an array. The keyword is varied across the rows so
+     * the guard is pinned as wired into all three list-shaped composition factories, not just the
+     * one it is implemented for.
+     */
+    #[DataProvider('malformedCompositionKeywordDataProvider')]
+    public function testMalformedCompositionKeywordIsRejectedAtGenerationTime(
+        string $schemaFile,
+        string $expectedMessagePattern,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches($expectedMessagePattern);
+
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    public static function malformedCompositionKeywordDataProvider(): array
+    {
+        return [
+            // A JSON object instead of an array: the branches carry string keys. This row's branch
+            // is object-asserting, so the property is first re-routed through the object path and
+            // the malformed keyword is only reached inside the generated nested class - which is
+            // why the reported identifier is that class rather than 'property'. Worth keeping in
+            // that shape: the re-route runs ObjectShapeResolver over the same malformed keyword
+            // first, so it also pins that the classifier tolerates it instead of raising a
+            // TypeError of its own before the guard below is ever reached.
+            'allOf given as an object' => [
+                'CompositionKeywordAsObject.json',
+                "/^Composition keyword 'allOf' for property '\\w+' in file .*\\.json must be a list of"
+                    . ' branch schemas at line \\d+, column \\d+$/',
+            ],
+            'oneOf given as an object' => [
+                'CompositionKeywordAsObjectOneOf.json',
+                "/^Composition keyword 'oneOf' for property 'property' in file .*\\.json must be a list of"
+                    . ' branch schemas at line \\d+, column \\d+$/',
+            ],
+            // A list, but one entry is a bare string rather than a schema or a boolean. The branch
+            // is reported 1-based, matching the composition element numbering everywhere else.
+            'anyOf branch is not a schema' => [
+                'CompositionBranchIsNotASchema.json',
+                "/^Branch #2 of composition keyword 'anyOf' for property 'property' in file .*\\.json must be"
+                    . ' a schema or a boolean, got string at line \\d+, column \\d+$/',
+            ],
+            // The single-schema keywords take one branch rather than a list, so they carry no
+            // branch index - but a scalar there is the same defect and must not reach the type
+            // inheritance that indexes into it.
+            'not is not a schema' => [
+                'SingleBranchKeywordIsNotASchema.json',
+                "/^Composition keyword 'not' for property 'property' in file .*\\.json must be a schema or a"
+                    . ' boolean, got string at line \\d+, column \\d+$/',
+            ],
+            'conditional then is not a schema' => [
+                'ConditionalBranchIsNotASchema.json',
+                "/^Composition keyword 'then' for property 'property' in file .*\\.json must be a schema or a"
+                    . ' boolean, got string at line \\d+, column \\d+$/',
+            ],
+            // A JSON array instead of a schema object: both decode to a PHP array, but a list is
+            // indexed with integer keys which the keyword processing of a branch can't handle -
+            // it used to fail with a TypeError naming a draft method.
+            'oneOf branch is a list' => [
+                'CompositionBranchIsAList.json',
+                "/^Branch #2 of composition keyword 'oneOf' for property 'property' in file .*\\.json must be"
+                    . ' a schema or a boolean, got array at line \\d+, column \\d+$/',
+            ],
+            'not is a list' => [
+                'SingleBranchKeywordIsAList.json',
+                "/^Composition keyword 'not' for property 'property' in file .*\\.json must be a schema or a"
+                    . ' boolean, got array at line \\d+, column \\d+$/',
+            ],
+            'conditional else is a list' => [
+                'ConditionalBranchIsAList.json',
+                "/^Composition keyword 'else' for property 'property' in file .*\\.json must be a schema or a"
+                    . ' boolean, got array at line \\d+, column \\d+$/',
+            ],
+        ];
+    }
+
+    /**
+     * json_decode() maps an empty JSON array and an empty JSON object to the same empty PHP array, so an empty array
+     * as a branch can't be told apart from the empty schema and is treated as one - which matches any value and is
+     * reported like every other branch of that kind.
+     */
+    public function testEmptyArrayBranchIsAcceptedAsTheEmptySchema(): void
+    {
+        $logger = new RecordingLogger();
+
+        $this->generateClassFromFile(
+            'CompositionBranchIsAnEmptyArray.json',
+            (new GeneratorConfiguration())->setLogger($logger),
+        );
+
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $logger->getEntries(),
+                'warning',
+                "Composition branch #{index} for '{property}' carries no validation keyword and matches any value",
+                ['index' => 2, 'property' => 'property'],
+            ),
+        );
+    }
+
+    #[DataProvider('implicitNullDataProvider')]
     public function testCompositionTypes(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
@@ -129,6 +275,8 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className([]);
         $this->assertEmpty($object->getIntegerProperty());
         $this->assertEmpty($object->getStringProperty());
+        $this->assertPropertyHasJsonPointer($object, 'stringProperty', '/allOf/0/properties/stringProperty');
+        $this->assertPropertyHasJsonPointer($object, 'integerProperty', '/allOf/1/properties/integerProperty');
     }
 
     public function testAllOfTypePropertyHasTypeAnnotation(): void
@@ -136,18 +284,18 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $className = $this->generateClassFromFile('ReferencedObjectSchema.json');
 
         $object = new $className([]);
-        $regexp = '/ComposedAllOfTest[\w]*_Merged_[\w]*/';
+        // An all-object allOf is routed through the object path, so the composed property is typed
+        // with a regular nested class named after the property rather than a _Merged_ class.
+        $regexp = '/ComposedAllOfTest[\w]*_Property[\w]*/';
 
-        $this->assertRegExp($regexp, $this->getPropertyTypeAnnotation($object, 'property'));
-        $this->assertRegExp($regexp, $this->getReturnTypeAnnotation($object, 'getProperty'));
+        $this->assertMatchesRegularExpression($regexp, $this->getPropertyTypeAnnotation($object, 'property'));
+        $this->assertMatchesRegularExpression($regexp, $this->getReturnTypeAnnotation($object, 'getProperty'));
 
-        // base class, merged property class and two classes for validating the composition components
+        // base class, composed property class and two classes for validating the composition components
         $this->assertCount(4, $this->getGeneratedFiles());
     }
 
-    /**
-     * @dataProvider validComposedPropertyDataProvider
-     */
+    #[DataProvider('validComposedPropertyDataProvider')]
     public function testComposedPropertyDefinitionWithValidValues(?int $propertyValue): void
     {
         $className = $this->generateClassFromFile('ComposedPropertyDefinition.json');
@@ -164,7 +312,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertTrue($returnType->allowsNull());
     }
 
-    public function validComposedPropertyDataProvider(): array
+    public static function validComposedPropertyDataProvider(): array
     {
         return [
             'null' => [null],
@@ -173,34 +321,36 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidComposedPropertyDataProvider
-     */
+    #[DataProvider('invalidComposedPropertyDataProvider')]
     public function testComposedPropertyDefinitionWithInvalidValuesThrowsAnException(
         int $propertyValue,
         string $exceptionMessage,
     ): void {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage($exceptionMessage);
+        $className = $this->generateClassFromFile(
+            'ComposedPropertyDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
 
-        $className = $this->generateClassFromFile('ComposedPropertyDefinition.json');
-
-        new $className(['property' => $propertyValue]);
+        try {
+            new $className(['property' => $propertyValue]);
+            $this->fail('Expected AllOfException');
+        } catch (AllOfException $exception) {
+            $this->assertStringContainsString($exceptionMessage, $exception->getMessage());
+            $this->assertSame('/properties/property/allOf', $exception->getJsonPointer()->pointer);
+        }
     }
 
-    public function invalidComposedPropertyDataProvider(): array
+    public static function invalidComposedPropertyDataProvider(): array
     {
         return [
-            'one match - int 4' => [4, 'Invalid value for property declined by composition constraint'],
-            'one match - int 11' => [11, 'Invalid value for property declined by composition constraint'],
-            'int -1' => [-1, 'Invalid value for property declined by composition constraint'],
-            'int 20' => [20, 'Invalid value for property declined by composition constraint'],
+            'one match - int 4' => [4, "Invalid value for 'property' declined by composition constraint"],
+            'one match - int 11' => [11, "Invalid value for 'property' declined by composition constraint"],
+            'int -1' => [-1, "Invalid value for 'property' declined by composition constraint"],
+            'int 20' => [20, "Invalid value for 'property' declined by composition constraint"],
         ];
     }
 
-    /**
-     * @dataProvider validExtendedPropertyDataProvider
-     */
+    #[DataProvider('validExtendedPropertyDataProvider')]
     public function testExtendedPropertyDefinitionWithValidValues(int|float|null $propertyValue): void
     {
         $className = $this->generateClassFromFile('ExtendedPropertyDefinition.json');
@@ -218,7 +368,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertTrue($returnType->allowsNull());
     }
 
-    public function validExtendedPropertyDataProvider(): array
+    public static function validExtendedPropertyDataProvider(): array
     {
         return [
             'null' => [null],
@@ -228,9 +378,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidExtendedPropertyDataProvider
-     */
+    #[DataProvider('invalidExtendedPropertyDataProvider')]
     public function testExtendedPropertyDefinitionWithInvalidValuesThrowsAnException(
         mixed $propertyValue,
         string $exceptionMessage,
@@ -243,23 +391,23 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidExtendedPropertyDataProvider(): array
+    public static function invalidExtendedPropertyDataProvider(): array
     {
         return [
-            'one match - int 12' => [12, 'Invalid value for property declined by composition constraint'],
-            'one match - float 12.' => [12., 'Invalid value for property declined by composition constraint'],
-            'one match - int 15' => [15, 'Invalid value for property declined by composition constraint'],
-            'int 13' => [13, 'Invalid value for property declined by composition constraint'],
-            'float 9.9' => [9.9, 'Value for property must not be smaller than 10'],
-            'int 8' => [8, 'Value for property must not be smaller than 10'],
-            'bool' => [true, 'Invalid type for property'],
-            'array' => [[], 'Invalid type for property'],
-            'object' => [new stdClass(), 'Invalid type for property'],
-            'string' => ['', 'Invalid type for property'],
+            'one match - int 12' => [12, "Invalid value for 'property' declined by composition constraint"],
+            'one match - float 12.' => [12., "Invalid value for 'property' declined by composition constraint"],
+            'one match - int 15' => [15, "Invalid value for 'property' declined by composition constraint"],
+            'int 13' => [13, "Invalid value for 'property' declined by composition constraint"],
+            'float 9.9' => [9.9, "Value for 'property' must not be smaller than 10"],
+            'int 8' => [8, "Value for 'property' must not be smaller than 10"],
+            'bool' => [true, "Invalid type for 'property'"],
+            'array' => [[], "Invalid type for 'property'"],
+            'object' => [new stdClass(), "Invalid type for 'property'"],
+            'string' => ['', "Invalid type for 'property'"],
         ];
     }
 
-    public function composedPropertyWithReferencedSchemaDataProvider(): array
+    public static function composedPropertyWithReferencedSchemaDataProvider(): array
     {
         return [
             'null' => [null],
@@ -278,76 +426,88 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $object->getProperty()->getAge());
     }
 
-    public function referencedPersonDataProvider(): array
+    public static function referencedPersonDataProvider(): array
     {
         return [
             'ReferencedObjectSchema.json' => ['ReferencedObjectSchema.json'],
         ];
     }
 
-    /**
-     * @dataProvider invalidObjectPropertyWithReferencedPersonSchemaDataProvider
-     */
+    #[DataProvider('invalidObjectPropertyWithReferencedPersonSchemaDataProvider')]
     public function testNotMatchingObjectPropertyWithReferencedPersonSchemaThrowsAnException(
         mixed $propertyValue,
+        string $expectedMessageFragment,
     ): void {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        // The all-object allOf is routed through the object path, so a non-object value fails the
+        // object type/instance check (a clearer "requires object" message) while an object failing
+        // the composition is reported as a nested-object composition error.
+        $this->expectExceptionMessage($expectedMessageFragment);
 
         $className = $this->generateClassFromFile('ReferencedObjectSchema.json');
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidObjectPropertyWithReferencedPersonSchemaDataProvider(): array
+    public static function invalidObjectPropertyWithReferencedPersonSchemaDataProvider(): array
     {
         return [
-            'int' => [0],
-            'float' => [0.92],
-            'bool' => [true],
-            'object' => [new stdClass()],
-            'string' => ['Hannes'],
-            'one match - first option' => [['name' => 'Hannes', 'age' => 42]],
-            'one match - second option' => [['race' => 'Horse']],
-            'one match - Missing property' => [['name' => 'Hannes', 'race' => 'Horse']],
-            'one match - Additional properties' => [['name' => 'Hannes', 'age' => 42, 'alive' => true]],
-            'Matching object with invalid type' => [['name' => 'Hannes', 'age' => '42', 'race' => 'Horse']],
-            'Matching object with invalid data' => [['name' => 'H', 'age' => 42, 'race' => 'Horse']],
+            'int' => [0, "Invalid type for 'property': requires 'object', got 'integer'"],
+            'float' => [0.92, "Invalid type for 'property': requires 'object', got 'double'"],
+            'bool' => [true, "Invalid type for 'property': requires 'object', got 'boolean'"],
+            'object' => [new stdClass(), "Invalid class for 'property': requires"],
+            'string' => ['Hannes', "Invalid type for 'property': requires 'object', got 'string'"],
+            'one match - first option' => [['name' => 'Hannes', 'age' => 42], 'declined by composition constraint'],
+            'one match - second option' => [['race' => 'Horse'], 'declined by composition constraint'],
+            'one match - Missing property' => [
+                ['name' => 'Hannes', 'race' => 'Horse'],
+                'declined by composition constraint',
+            ],
+            'one match - Additional properties' => [
+                ['name' => 'Hannes', 'age' => 42, 'alive' => true],
+                'declined by composition constraint',
+            ],
+            'Matching object with invalid type' => [
+                ['name' => 'Hannes', 'age' => '42', 'race' => 'Horse'],
+                'declined by composition constraint',
+            ],
+            'Matching object with invalid data' => [
+                ['name' => 'H', 'age' => 42, 'race' => 'Horse'],
+                'declined by composition constraint',
+            ],
         ];
     }
 
-    /**
-     * @dataProvider invalidObjectPropertyWithReferencedPetSchemaDataProvider
-     */
-    public function testNotMatchingObjectPropertyWithReferencedPetSchemaThrowsAnException(mixed $propertyValue): void
-    {
+    #[DataProvider('invalidObjectPropertyWithReferencedPetSchemaDataProvider')]
+    public function testNotMatchingObjectPropertyWithReferencedPetSchemaThrowsAnException(
+        mixed $propertyValue,
+        string $expectedMessageFragment,
+    ): void {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        $this->expectExceptionMessage($expectedMessageFragment);
 
         $className = $this->generateClassFromFile('ReferencedObjectSchema.json');
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidObjectPropertyWithReferencedPetSchemaDataProvider(): array
+    public static function invalidObjectPropertyWithReferencedPetSchemaDataProvider(): array
     {
         return [
-            'int' => [0],
-            'float' => [0.92],
-            'bool' => [true],
-            'object' => [new stdClass()],
-            'string' => ['Horse'],
-            'empty array' => [[]],
-            'Too many properties' => [['race' => 'Horse', 'alive' => true]],
-            'Matching object with invalid type' => [['race' => 123]],
-            'Matching object with invalid data' => [['race' => 'H']],
+            'int' => [0, "Invalid type for 'property': requires 'object', got 'integer'"],
+            'float' => [0.92, "Invalid type for 'property': requires 'object', got 'double'"],
+            'bool' => [true, "Invalid type for 'property': requires 'object', got 'boolean'"],
+            'object' => [new stdClass(), "Invalid class for 'property': requires"],
+            'string' => ['Horse', "Invalid type for 'property': requires 'object', got 'string'"],
+            'empty array' => [[], 'declined by composition constraint'],
+            'Too many properties' => [['race' => 'Horse', 'alive' => true], 'declined by composition constraint'],
+            'Matching object with invalid type' => [['race' => 123], 'declined by composition constraint'],
+            'Matching object with invalid data' => [['race' => 'H'], 'declined by composition constraint'],
         ];
     }
 
-    /**
-     * @dataProvider validComposedObjectDataProvider
-     * @dataProvider validComposedObjectWithRequiredPropertiesDataProvider
-     */
+    #[DataProvider('validComposedObjectDataProvider')]
+    #[DataProvider('validComposedObjectWithRequiredPropertiesDataProvider')]
     public function testMatchingPropertyForComposedAllOfObjectIsValid(
         array $input,
         ?string $stringPropertyValue,
@@ -363,7 +523,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertCount(3, $this->getGeneratedFiles());
     }
 
-    public function validComposedObjectDataProvider(): array
+    public static function validComposedObjectDataProvider(): array
     {
         return [
             'no properties' => [[], null, null],
@@ -372,9 +532,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidComposedObjectDataProvider
-     */
+    #[DataProvider('invalidComposedObjectDataProvider')]
     public function testNotMatchingPropertyForComposedAllOfObjectThrowsAnException(array $input): void
     {
         $this->expectException(ValidationException::class);
@@ -384,7 +542,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         new $className($input);
     }
 
-    public function invalidComposedObjectDataProvider(): array
+    public static function invalidComposedObjectDataProvider(): array
     {
         return [
             'both invalid types' => [['integerProperty' => '10', 'stringProperty' => 10]],
@@ -392,21 +550,21 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
             'both invalid types bool' => [['integerProperty' => true, 'stringProperty' => false]],
             'both invalid types object' => [['integerProperty' => new stdClass(), 'stringProperty' => new stdClass()]],
             'both invalid types array' => [['integerProperty' => [], 'stringProperty' => []]],
-            'one invalid negative int' => [['integerProperty' => -10, 'stringProperty' => -10], null, -10],
-            'one invalid zero int' => [['integerProperty' => 0, 'stringProperty' => 0], null, 0],
-            'one invalid positive int' => [['integerProperty' => 10, 'stringProperty' => 10], null, 10],
-            'one invalid empty string' => [['integerProperty' => '', 'stringProperty' => ''], '', null],
-            'one invalid numeric string' => [['integerProperty' => '100', 'stringProperty' => '100'], '100', null],
-            'one invalid filled string' => [['integerProperty' => 'Hello', 'stringProperty' => 'Hello'], 'Hello', null],
-            'one invalid additional property' => [['integerProperty' => 'A', 'stringProperty' => 'A', 'test' => 1234], 'A', null],
+            'one invalid negative int' => [['integerProperty' => -10, 'stringProperty' => -10]],
+            'one invalid zero int' => [['integerProperty' => 0, 'stringProperty' => 0]],
+            'one invalid positive int' => [['integerProperty' => 10, 'stringProperty' => 10]],
+            'one invalid empty string' => [['integerProperty' => '', 'stringProperty' => '']],
+            'one invalid numeric string' => [['integerProperty' => '100', 'stringProperty' => '100']],
+            'one invalid filled string' => [['integerProperty' => 'Hello', 'stringProperty' => 'Hello']],
+            'one invalid additional property' => [['integerProperty' => 'A', 'stringProperty' => 'A', 'test' => 1234]],
         ];
     }
 
 
     /**
-     * @dataProvider validComposedObjectWithRequiredPropertiesDataProvider
-     *               Must throw an exception as only one option matches
+     * Must throw an exception as only one option matches
      */
+    #[DataProvider('validComposedObjectWithRequiredPropertiesInputDataProvider')]
     public function testMatchingPropertyForComposedAllOfObjectWithRequiredPropertiesThrowsAnException(
         array $input,
     ): void {
@@ -417,9 +575,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         new $className($input);
     }
 
-    /**
-     * @dataProvider invalidComposedObjectDataProvider
-     */
+    #[DataProvider('invalidComposedObjectDataProvider')]
     public function testNotMatchingPropertyForComposedAllOfObjectWithRequiredPropertiesThrowsAnException(
         array $input,
     ): void {
@@ -430,7 +586,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         new $className($input);
     }
 
-    public function validComposedObjectWithRequiredPropertiesDataProvider(): array
+    public static function validComposedObjectWithRequiredPropertiesDataProvider(): array
     {
         return [
             'only int property' => [['integerProperty' => 4], null, 4],
@@ -440,9 +596,17 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider nestedObjectDataProvider
-     */
+    public static function validComposedObjectWithRequiredPropertiesInputDataProvider(): array
+    {
+        return [
+            'only int property' => [['integerProperty' => 4]],
+            'only string property' => [['stringProperty' => 'B']],
+            'only int property with additional property' => [['integerProperty' => 4, 'test' => 1234]],
+            'only string property with additional property' => [['stringProperty' => 'B', 'test' => 1234]],
+        ];
+    }
+
+    #[DataProvider('nestedObjectDataProvider')]
     public function testObjectLevelCompositionArrayWithNestedObject(string $schema): void
     {
         $className = $this->generateClassFromFile($schema);
@@ -456,7 +620,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(112, $object->getCars()[0]->getPs());
     }
 
-    public function nestedObjectDataProvider(): array
+    public static function nestedObjectDataProvider(): array
     {
         return [
             ['ObjectLevelCompositionNestedObject.json'],
@@ -464,17 +628,7 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    public function testNoNestedSchemaThrowsAnException(): void
-    {
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage('No nested schema for composed property');
-
-        $this->generateClassFromFile('NoNestedSchema.json');
-    }
-
-    /**
-     * @dataProvider validationInSetterDataProvider
-     */
+    #[DataProvider('validationInSetterDataProvider')]
     public function testValidationInSetterMethods(
         GeneratorConfiguration $generatorConfiguration,
         string $exceptionMessageIntegerPropertyInvalid,
@@ -525,40 +679,67 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Hello again', $object->getStringProperty());
     }
 
-    public function validationInSetterDataProvider(): array
+    public static function validationInSetterDataProvider(): array
     {
         return [
             'Exception Collection' => [
                 (new GeneratorConfiguration())->setCollectErrors(true),
                 <<<ERROR
-declined by composition constraint.
-  Requires to match all composition elements but matched 1 elements.
-  - Composition element #1: Valid
-  - Composition element #2: Failed
-    * Value for integerProperty must not be smaller than 1
-ERROR
-                ,
+                declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Valid
+                  - Composition element #2: Failed
+                    * Value for 'integerProperty' must not be smaller than 1
+                ERROR,
                 <<<ERROR
-declined by composition constraint.
-  Requires to match all composition elements but matched 1 elements.
-  - Composition element #1: Failed
-    * Value for stringProperty must not be shorter than 2
-  - Composition element #2: Valid
-ERROR
+                declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Value for 'stringProperty' must not be shorter than 2
+                  - Composition element #2: Valid
+                ERROR,
             ],
             'Direct Exception' => [
                 (new GeneratorConfiguration())->setCollectErrors(false),
                 <<<ERROR
-declined by composition constraint.
-  Requires to match all composition elements but matched 1 elements.
-ERROR
-                ,
+                declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                ERROR,
                 <<<ERROR
-declined by composition constraint.
-  Requires to match all composition elements but matched 1 elements.
-ERROR
+                declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                ERROR,
             ],
         ];
+    }
+
+    /**
+     * An object-level `allOf` schema that also carries non-composition schema-level validators
+     * (here: `minProperties`) must generate correctly and enforce all constraints.
+     *
+     * During SchemaProcessor::transferComposedPropertiesToSchema the base property's validator
+     * list contains both a TypeCheckValidator (from TypeCheckModifier) and a MinProperties
+     * validator — neither of which is an AbstractComposedPropertyValidator — so both are skipped
+     * before the allOf composition validator is processed.
+     */
+    public function testObjectLevelAllOfWithAdditionalBaseValidatorTransfersProperties(): void
+    {
+        $className = $this->generateClassFromFile('ObjectLevelCompositionWithMinProperties.json');
+
+        // Properties from both allOf branches are accessible.
+        $object = new $className(['name' => 'Alice', 'age' => 30]);
+        $this->assertSame('Alice', $object->getName());
+        $this->assertSame(30, $object->getAge());
+    }
+
+    public function testObjectLevelAllOfWithMinPropertiesRejectsEmptyObject(): void
+    {
+        $this->expectException(ValidationException::class);
+        $this->expectExceptionMessageMatches('/must not contain less than 1 properties/');
+
+        $className = $this->generateClassFromFile('ObjectLevelCompositionWithMinProperties.json');
+
+        new $className([]);
     }
 
     public function testIdenticalMergedSchemaIsRedirected(): void
@@ -568,7 +749,7 @@ ERROR
             (new GeneratorConfiguration())->setImmutable(false),
         );
 
-        // main class, merged class, two separate for referenced objects
+        // main class, composed CEO/CFO class (shared via signature dedup), two referenced objects
         $this->assertCount(4, $this->getGeneratedFiles());
 
         $object = new $className([
@@ -579,8 +760,11 @@ ERROR
 
         $this->assertSame($object->getCEO()::class, $object->getCFO()::class);
 
-        $this->assertRegExp(
-            '/ComposedAllOfTest_\w+_Merged_CEO\w+\|null$/',
+        // The identical all-object allOf composition of both CEO and CFO is routed through the
+        // object path and deduplicated by signature to a single nested class named after the
+        // property, so both properties share the same regular (non-_Merged_) class type.
+        $this->assertMatchesRegularExpression(
+            '/ComposedAllOfTest_\w+_CEO\w+\|null$/',
             $this->getPropertyTypeAnnotation($className, 'ceo'),
         );
         $this->assertSame(
@@ -588,13 +772,421 @@ ERROR
             $this->getPropertyTypeAnnotation($className, 'cfo'),
         );
 
-        $this->assertRegExp(
-            '/ComposedAllOfTest_\w+_Merged_CEO\w+\|null$/',
+        $this->assertMatchesRegularExpression(
+            '/ComposedAllOfTest_\w+_CEO\w+\|null$/',
             $this->getParameterTypeAnnotation($className, 'setCeo'),
         );
         $this->assertSame(
             $this->getParameterTypeAnnotation($className, 'setCeo'),
             $this->getParameterTypeAnnotation($className, 'setCfo'),
         );
+    }
+
+    /**
+     * A property-level allOf whose branch type constraints have an empty intersection is
+     * unsatisfiable — no value can pass all branch type checks simultaneously. `null` is a type
+     * like any other (string and null): skipping a `{"type": "null"}` branch as untyped was
+     * rejected, it generated a `?string` property which rejected every provided value.
+     */
+    #[DataProvider('conflictingAllOfTypesDataProvider')]
+    public function testPropertyLevelAllOfWithConflictingTypesThrowsSchemaException(string $schemaFile): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'property' is defined with conflicting types in allOf composition branches"
+                . ' \\(file \\S+\\): allOf requires all constraints to hold simultaneously, making this schema'
+                . ' unsatisfiable at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    public static function conflictingAllOfTypesDataProvider(): array
+    {
+        return [
+            'integer and string' => ['PropertyLevelAllOfConflictingTypes.json'],
+            'string and null' => ['PropertyLevelAllOfStringAndNull.json'],
+        ];
+    }
+
+    /**
+     * An allOf branch of `{"type": ["object", "null"]}` is satisfied by every object, so the
+     * schema is satisfiable and the generated class has to accept an object. The branch carries
+     * no nested schema (the object sub-property of a multi-type declaration holds it), and the
+     * transfer of composed properties into the class treats every typed branch without a nested
+     * schema as a contradiction instead, rejecting the schema with a "No nested schema" error.
+     *
+     * Known gap: the test turns green by itself as soon as the schema is accepted.
+     */
+    #[DataProvider('allOfBranchAcceptingObjectOrNullDataProvider')]
+    public function testAllOfBranchAcceptingObjectOrNullIsAccepted(string $schemaFile, array $input): void
+    {
+        try {
+            $className = $this->generateClassFromFile($schemaFile);
+        } catch (SchemaException) {
+            $this->markTestIncomplete(
+                'Known gap: an allOf branch which accepts an object or null is rejected as having no nested schema.',
+            );
+        }
+
+        $this->assertNotNull(new $className($input));
+    }
+
+    public static function allOfBranchAcceptingObjectOrNullDataProvider(): array
+    {
+        return [
+            'schema root' => ['RootLevelAllOfBranchAcceptingObjectOrNull.json', ['name' => 'Hannes']],
+            'object property' => [
+                'PropertyLevelAllOfBranchAcceptingObjectOrNull.json',
+                ['property' => ['name' => 'Hannes']],
+            ],
+        ];
+    }
+
+    /**
+     * Pins the current rejection of the satisfiable branch above, with the complete message. A
+     * known-gap test which ends incomplete cannot cover the code which produces the rejection,
+     * as the coverage of an incomplete test is discarded; this test runs the rejection to its end.
+     * It has to be deleted when the schema is accepted: it then fails, while the known-gap test
+     * turns green and states the expected behaviour.
+     */
+    #[DataProvider('allOfBranchAcceptingObjectOrNullDataProvider')]
+    public function testAllOfBranchAcceptingObjectOrNullIsCurrentlyRejectedAsHavingNoNestedSchema(
+        string $schemaFile,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^No nested schema for composed property \S+ in file \S+\.json found at line \d+, column \d+$/",
+        );
+
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    /**
+     * The same satisfiable branch behind a `$ref` is not accepted either: Draft 07 rejects it as
+     * having no nested schema like the inline branch, and the later drafts crash generation with a
+     * PHP error (a class path is read from a missing nested schema) instead of a schema error.
+     *
+     * Known gap: the test turns green by itself as soon as the schema is accepted.
+     */
+    public function testAllOfReferenceToObjectOrNullIsAccepted(): void
+    {
+        try {
+            $className = $this->generateClassFromFile('RootLevelAllOfReferenceToObjectOrNull.json');
+        } catch (SchemaException | Error $exception) {
+            // Only the known crash ends the test incomplete; any other PHP error is a new defect.
+            if ($exception instanceof Error && !str_contains($exception->getMessage(), 'getClassPath() on null')) {
+                throw $exception;
+            }
+
+            $this->markTestIncomplete(
+                'Known gap: an allOf reference to an object or null definition is rejected or crashes the generation.',
+            );
+        }
+
+        $this->assertNotNull(new $className(['name' => 'Hannes']));
+    }
+
+    /**
+     * A type list with an object and a composition whose branch references a definition consisting of a composition:
+     * the composition is built for the object variant of the type list (its branches inherit the object type) and for
+     * the property (without the inherited type). Both merge the branches of the definition into a class named like
+     * the definition, two different schemas got the same class name and the generation failed ("already exists").
+     *
+     * The class names are kept: the suffix the test case appends to every class name would hide the collision.
+     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_07)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListWithACompositionReferencingACompositionDefinitionIsGenerated(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->assertTypeListWithACompositionReferencingACompositionDefinition(
+            $configuration,
+            static fn(string $propertyName): string => $propertyName,
+        );
+    }
+
+    /**
+     * From Draft 2019-09 on the branch is a reference next to the inherited type list: the class of the object variant
+     * references the definition and validates its composition, the message of the definition names the class.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListWithACompositionReferencingACompositionDefinitionIsValidatedByTheClass(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->assertTypeListWithACompositionReferencingACompositionDefinition(
+            $configuration,
+            static fn(string $propertyName): string => '%class%',
+        );
+    }
+
+    /**
+     * @param Closure(string): string $nameOfTheDefinition The name the message of the definition gives the value of
+     *                                                     the property
+     */
+    private function assertTypeListWithACompositionReferencingACompositionDefinition(
+        GeneratorConfiguration $configuration,
+        Closure $nameOfTheDefinition,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TypeListWithACompositionReferencingACompositionDefinition.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $object = new $className([
+            'allOfAnyOf' => ['a' => 1],
+            'anyOfAnyOf' => ['z' => 1],
+            'allOfAllOf' => ['a' => 1, 'b' => 2],
+        ]);
+        $this->assertIsObject($object->getAllOfAnyOf());
+        $this->assertIsObject($object->getAnyOfAnyOf());
+        $this->assertIsObject($object->getAllOfAllOf());
+
+        $object = new $className(['allOfAnyOf' => null, 'anyOfAnyOf' => null, 'allOfAllOf' => null]);
+        $this->assertNull($object->getAllOfAnyOf());
+        $this->assertNull($object->getAnyOfAnyOf());
+        $this->assertNull($object->getAllOfAllOf());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['allOfAnyOf' => ['c' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<MSG
+            Invalid value for 'allOfAnyOf' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid value for '{$nameOfTheDefinition('allOfAnyOf')}' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['anyOfAnyOf' => ['c' => 1]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<MSG
+            Invalid value for 'anyOfAnyOf' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for '{$nameOfTheDefinition('anyOfAnyOf')}' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+              - Composition element #2: Failed
+                * Missing required value for 'z'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['allOfAllOf' => ['a' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<MSG
+            Invalid value for 'allOfAllOf' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid value for '{$nameOfTheDefinition('allOfAllOf')}' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Valid
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+            MSG,
+        );
+    }
+
+    /**
+     * A property-level allOf where one branch has no type keyword and another declares
+     * integer: the untyped branch imposes no type restriction, so the effective type
+     * comes solely from the typed branch — ?int.
+     */
+    public function testPropertyLevelAllOfWithUntypedBranchPreservesTypedBranchType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PropertyLevelAllOfUntypedBranch.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getReturnTypeNames($className, 'getProperty'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getParameterTypeNames($className, 'setProperty'),
+        );
+    }
+
+    /**
+     * JSON Schema: integer is a subtype of number (int ⊂ float). A property-level
+     * allOf with one branch typed integer and another typed number must resolve the
+     * intersection to int rather than throwing a contradictory-types SchemaException.
+     */
+    public function testPropertyLevelAllOfIntegerSubtypeOfNumberResolvesToInt(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PropertyLevelAllOfIntegerNumber.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getReturnTypeNames($className, 'getProperty'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['int', 'null'],
+            $this->getParameterTypeNames($className, 'setProperty'),
+        );
+
+        $object = new $className(['property' => 42]);
+        $this->assertSame(42, $object->getProperty());
+    }
+
+    /**
+     * A mutable object-level allOf whose branch declares no `properties` (here it carries only
+     * `minProperties`) still runs through the composition template, which caches each branch's
+     * outcome in `_propertyValidationState`. The composition post processor used to declare that
+     * field only when at least one branch declared a property, so a branch like this one left the
+     * field undeclared and the template's write created it dynamically — a deprecation as of PHP
+     * 8.4. The field must be declared for every mutable composition regardless of branch shape.
+     *
+     * Draft-pinned: the behaviour is a property of the composition post processor and does not
+     * vary by draft, so one run is sufficient.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testMutableCompositionBranchWithoutDeclaredPropertiesDeclaresValidationStateField(): void
+    {
+        $className = $this->generateClassFromFile(
+            'MutableCompositionBranchWithoutDeclaredProperties.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        // The cache field is declared, so the template's write targets a real property.
+        $this->assertTrue((new ReflectionClass($className))->hasProperty('_propertyValidationState'));
+
+        // Constructing a valid instance exercises the write path; capture any deprecation the
+        // write would raise if the field were only created dynamically.
+        $deprecations = [];
+        set_error_handler(
+            static function (int $severity, string $message) use (&$deprecations): bool {
+                $deprecations[] = $message;
+
+                return true;
+            },
+            E_DEPRECATED,
+        );
+
+        try {
+            $object = new $className(['name' => 'Alice']);
+        } finally {
+            restore_error_handler();
+        }
+
+        $this->assertSame([], $deprecations);
+        $this->assertSame(['name' => 'Alice'], $object->meta()->rawInput());
+    }
+
+    /**
+     * A declared property that no composition branch declares must still revalidate a branch
+     * whose outcome depends on keys the branch does not name — here `maxProperties: 1`. Setting
+     * `other` raises the key count to 2, which the branch rejects, so the setter must throw and
+     * roll the model back rather than commit a state its own constructor would refuse.
+     *
+     * The composition post processor previously mapped a validator only to the properties its
+     * branches declared; this branch declares none, so `setOther` received no revalidation call
+     * and silently accepted the second key. A key-sensitive branch now maps to every declared
+     * property.
+     *
+     * Draft-pinned: the setter-side revalidation mapping does not vary by draft.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testSetterRevalidatesBranchThatReactsToUndeclaredKeys(): void
+    {
+        $className = $this->generateClassFromFile(
+            'BranchMaxPropertiesReactsToUndeclaredKeys.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
+        );
+
+        // One key: the branch's maxProperties: 1 is satisfied.
+        $object = new $className(['kind' => 'a']);
+
+        try {
+            // `other` is a valid string, but adding it makes two keys — the branch rejects it.
+            $object->setOther('second');
+            $this->fail('Expected the branch maxProperties claim to reject the second key');
+        } catch (AllOfException $exception) {
+            $this->assertMessageMatchesTemplate(
+                <<<MSG
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Provided object for '%class%' must not contain more than 1 properties
+                MSG,
+                $exception->getMessage(),
+            );
+        }
+
+        // Rollback discipline: the rejected setter left the model at its pre-call state.
+        $this->assertNull($object->getOther());
+        $this->assertSame(['kind' => 'a'], $object->meta()->rawInput());
+
+        // The constructor refuses the same two-key state, proving the setter now agrees with it.
+        $this->expectException(AllOfException::class);
+        new $className(['kind' => 'a', 'other' => 'second']);
+    }
+
+    /**
+     * The branch validates its properties, so a violated `contains`, `uniqueItems` or `unevaluatedItems: false` is
+     * reported by the branch only and not once more by the copy of the property on the schema.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testViolatedArrayConstraintsOfABranchAreReportedOnce(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayConstraintsOfABranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(true)->setImmutable(false),
+        );
+
+        $object = new $className(['containing' => [1, 'x'], 'closed' => ['x'], 'unique' => [1, 2]]);
+        $this->assertSame([1, 'x'], $object->getContaining());
+        $this->assertSame(['x'], $object->getClosed());
+        $this->assertSame([1, 2], $object->getUnique());
+
+        $exception = $this->catchException(
+            static fn(): mixed => new $className(['containing' => [1], 'closed' => ['x', 1], 'unique' => [1, 1]]),
+        );
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * No item in array 'containing' matches the 'contains' constraint
+                * Provided JSON for 'closed' contains not allowed unevaluated items [#1]
+                * Items of array 'unique' are not unique
+            MSG,
+            $exception?->getMessage(),
+        );
+
+        // the setter validates the branch as well
+        $exception = $this->catchException(static fn(): mixed => $object->setContaining([2]));
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * No item in array 'containing' matches the 'contains' constraint
+            MSG,
+            $exception?->getMessage(),
+        );
+        $this->assertSame([1, 'x'], $object->getContaining());
     }
 }

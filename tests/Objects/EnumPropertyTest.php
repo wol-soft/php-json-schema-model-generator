@@ -5,25 +5,22 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\FileSystemException;
-use PHPModelGenerator\Exception\ValidationException;
+use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
-/**
- * Class EnumPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
+#[ApplicableDrafts]
 class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
     protected const ENUM_STRING = ['red', 'green'];
 
     /**
-     * @dataProvider validEnumEntriesDataProvider
-     *
      * @param string $propertyValue
      *
      * @throws FileSystemException
@@ -39,14 +36,13 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider validEnumEntriesDataProvider
-     *
      * @param string $propertyValue
      *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('validEnumEntriesDataProvider')]
     public function testEnumItemIsValid(?string $propertyValue): void
     {
         $className = $this->generateEnumClass('string', static::ENUM_STRING);
@@ -55,7 +51,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($propertyValue, $object->getProperty());
     }
 
-    public function validEnumEntriesDataProvider(): array
+    public static function validEnumEntriesDataProvider(): array
     {
         return [
             'red' => ['red'],
@@ -72,7 +68,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     public function testNullWithoutImplicitNullThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by enum constraint');
+        $this->expectExceptionMessage('Value for \'property\' must be one of ["red","green"], got null');
 
         $className = $this->generateClassFromFile('TypedEnumProperty.json', null, false, false);
 
@@ -80,25 +76,34 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidEnumEntriesDataProvider
-     *
      * @param $propertyValue
      *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidEnumEntriesDataProvider')]
     public function testInvalidItemThrowsAnException(string $propertyValue): void
     {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by enum constraint');
-
         $className = $this->generateEnumClass('string', static::ENUM_STRING);
 
-        new $className(['property' => $propertyValue]);
+        try {
+            new $className(['property' => $propertyValue]);
+            $this->fail('Expected EnumException');
+        } catch (EnumException $exception) {
+            $this->assertSame(
+                sprintf(
+                    "Value for 'property' must be one of %s, got %s",
+                    json_encode([...static::ENUM_STRING, null]),
+                    json_encode($propertyValue),
+                ),
+                $exception->getMessage(),
+            );
+            $this->assertSame('/properties/property/enum', $exception->getJsonPointer()->pointer);
+        }
     }
 
-    public function invalidEnumEntriesDataProvider(): array
+    public static function invalidEnumEntriesDataProvider(): array
     {
         return [
             'yellow' => ['yellow'],
@@ -108,18 +113,17 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidItemTypeDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidItemTypeDataProvider')]
     public function testInvalidItemTypeThrowsAnException(mixed $propertyValue): void
     {
         $this->expectException(ValidationException::class);
         $this->expectExceptionMessage(
-            'Invalid type for property. Requires string, got ' .
-                (is_object($propertyValue) ? $propertyValue::class : gettype($propertyValue)),
+            "Invalid type for 'property': requires 'string', got '" .
+                (is_object($propertyValue) ? $propertyValue::class : gettype($propertyValue)) . "'",
         );
 
         $className = $this->generateEnumClass('string', static::ENUM_STRING);
@@ -127,7 +131,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidItemTypeDataProvider(): array
+    public static function invalidItemTypeDataProvider(): array
     {
         return [
             'int' => [0],
@@ -146,7 +150,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     public function testNotProvidedValueForRequiredEnumThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage("Missing required value for property");
+        $this->expectExceptionMessage("Missing required value for 'property'");
 
         $className = $this->generateEnumClass('string', static::ENUM_STRING, true);
 
@@ -161,7 +165,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     public function testNullProvidedForRequiredEnumThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage("Invalid type for property. Requires string, got NULL");
+        $this->expectExceptionMessage("Invalid type for 'property': requires 'string', got 'NULL'");
 
         $className = $this->generateEnumClass('string', static::ENUM_STRING, true);
 
@@ -169,12 +173,11 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testNotProvidedEnumItemIsValidInOptionalUntypedEnum(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
@@ -190,22 +193,27 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('string|int|null', $this->getPropertyTypeAnnotation($object, 'property'));
 
         $this->assertSame('string|int|null', $this->getReturnTypeAnnotation($object, 'getProperty'));
-        $this->assertNull($this->getReturnType($object, 'getProperty'));
+        $this->assertEqualsCanonicalizing(
+            ['string', 'int', 'null'],
+            $this->getReturnTypeNames($object, 'getProperty'),
+        );
 
         $this->assertSame(
             $implicitNull ? 'string|int|null' : 'string|int',
             $this->getParameterTypeAnnotation($object, 'setProperty'),
         );
-        $this->assertNull($this->getParameterType($object, 'setProperty'));
+        $this->assertEqualsCanonicalizing(
+            $implicitNull ? ['string', 'int', 'null'] : ['string', 'int'],
+            $this->getParameterTypeNames($object, 'setProperty'),
+        );
     }
 
     /**
-     * @dataProvider validEnumEntriesUntypedEnumDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('validEnumEntriesUntypedEnumDataProvider')]
     public function testEnumItemIsValidInUntypedEnum(string|int|null $propertyValue): void
     {
         $className = $this->generateClassFromFile('UntypedEnumProperty.json');
@@ -214,7 +222,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($propertyValue, $object->getProperty());
     }
 
-    public function validEnumEntriesUntypedEnumDataProvider(): array
+    public static function validEnumEntriesUntypedEnumDataProvider(): array
     {
         return [
             "string 'red'" => ['red'],
@@ -250,7 +258,7 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     public function testNullInUntypedEnumWithoutImplicitNullThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by enum constraint');
+        $this->expectExceptionMessage('Value for \'property\' must be one of ["red",0,10], got null');
 
         $className = $this->generateClassFromFile('UntypedEnumProperty.json', null, false, false);
 
@@ -258,23 +266,27 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidEnumEntriesUntypedEnumDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidEnumEntriesUntypedEnumDataProvider')]
     public function testInvalidItemInUntypedEnumThrowsAnException(mixed $propertyValue): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by enum constraint');
+        $this->expectExceptionMessage(
+            sprintf(
+                "Value for 'property' must be one of [\"red\",0,10,null], got %s",
+                json_encode($propertyValue),
+            ),
+        );
 
         $className = $this->generateClassFromFile('UntypedEnumProperty.json');
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidEnumEntriesUntypedEnumDataProvider(): array
+    public static function invalidEnumEntriesUntypedEnumDataProvider(): array
     {
         return [
             "string 'yellow'" => ['yellow'],
@@ -287,16 +299,15 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testNotProvidedEnumItemInRequiredUntypedEnumThrowsAnException(bool $implicitNull): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Missing required value for property');
+        $this->expectExceptionMessage("Missing required value for 'property'");
 
         $className = $this->generateClassFromFile('RequiredUntypedEnumProperty.json', null, false, $implicitNull);
 
@@ -304,12 +315,11 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testProvidedEnumItemForRequiredUntypedEnumIsValid(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
@@ -325,19 +335,24 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('string|int', $this->getPropertyTypeAnnotation($object, 'property'));
 
         $this->assertSame('string|int', $this->getReturnTypeAnnotation($object, 'getProperty'));
-        $this->assertNull($this->getReturnType($object, 'getProperty'));
+        $this->assertEqualsCanonicalizing(
+            ['string', 'int'],
+            $this->getReturnTypeNames($object, 'getProperty'),
+        );
 
         $this->assertSame('string|int', $this->getParameterTypeAnnotation($object, 'setProperty'));
-        $this->assertNull($this->getParameterType($object, 'setProperty'));
+        $this->assertEqualsCanonicalizing(
+            ['string', 'int'],
+            $this->getParameterTypeNames($object, 'setProperty'),
+        );
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testTypesAreInheritedFromEnumValuesForUntypedProperties(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
@@ -368,26 +383,43 @@ class EnumPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testNullProvidedEnumItemInRequiredUntypedEnumThrowsAnException(bool $implicitNull): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by enum constraint');
+        $this->expectExceptionMessage('Value for \'property\' must be one of ["red",10], got null');
 
         $className = $this->generateClassFromFile('RequiredUntypedEnumProperty.json', null, false, $implicitNull);
 
         new $className(['property' => null]);
     }
 
+    /**
+     * Every object value of an enum is kept: the values are deduplicated by their JSON value. Deduplicating them with
+     * array_unique() was rejected: it compares the values as strings, every array becomes "Array", so only the first
+     * object value was kept and the class rejected the others.
+     */
+    public function testEnumWithSeveralObjectValuesAcceptsEachValue(): void
+    {
+        $className = $this->generateClassFromFile(
+            'SeveralObjectValues.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertSame(['a' => 1], (new $className(['property' => ['a' => 1]]))->getProperty());
+        $this->assertSame(['b' => 2], (new $className(['property' => ['b' => 2]]))->getProperty());
+    }
+
     public function testEmptyEnumThrowsSchemaException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/Empty enum property property in file .*\.json/');
+        $this->expectExceptionMessageMatches(
+            "/^Empty enum property 'property' in file .+\\.json at line \\d+, column \\d+$/",
+        );
         $this->generateEnumClass('string', []);
     }
 

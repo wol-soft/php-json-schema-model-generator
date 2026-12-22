@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Object\InvalidInstanceOfException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use stdClass;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Class ObjectPropertyTest
  *
  * @package PHPModelGenerator\Tests\Objects
  */
+#[ApplicableDrafts]
 class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
@@ -32,12 +36,11 @@ class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider validInputProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('validInputProvider')]
     public function testProvidedObjectPropertyIsValid(?array $input, string $typeCheck): void
     {
         $className = $this->generateClassFromFile('ObjectProperty.json');
@@ -46,7 +49,7 @@ class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertTrue(('is_' . $typeCheck)($object->getProperty()));
     }
 
-    public function validInputProvider(): array
+    public static function validInputProvider(): array
     {
         return [
             'Empty object' => [[], 'object'],
@@ -56,23 +59,24 @@ class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidPropertyTypeDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidPropertyTypeDataProvider')]
     public function testInvalidPropertyTypeThrowsAnException(mixed $propertyValue): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid type for property. Requires object, got ' . gettype($propertyValue));
+        $this->expectExceptionMessage(
+            "Invalid type for 'property': requires 'object', got '" . gettype($propertyValue) . "'",
+        );
 
         $className = $this->generateClassFromFile('ObjectProperty.json');
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidPropertyTypeDataProvider(): array
+    public static function invalidPropertyTypeDataProvider(): array
     {
         return [
             'bool' => [true],
@@ -89,24 +93,27 @@ class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
      */
     public function testInvalidPropertyObjectClassThrowsAnException(): void
     {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessageMatches(
-            '/Invalid class for property. Requires ObjectPropertyTest_.*, got stdClass/',
-        );
-
         $className = $this->generateClassFromFile('ObjectProperty.json');
 
-        new $className(['property' => new stdClass()]);
+        try {
+            new $className(['property' => new stdClass()]);
+            $this->fail('Expected InvalidInstanceOfException');
+        } catch (InvalidInstanceOfException $exception) {
+            $this->assertMatchesRegularExpression(
+                "/Invalid class for 'property': requires 'ObjectPropertyTest_.*', got 'stdClass'/",
+                $exception->getMessage(),
+            );
+            $this->assertSame('/properties/property/type', $exception->getJsonPointer()->pointer);
+        }
     }
 
     /**
-     * @dataProvider validInputProviderObjectLevelValidation
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
-    public function testObjectLevelValidationApplyForNestedObjectsWithValidInput(?array $input, string $typeCheck):void
+    #[DataProvider('validInputProviderObjectLevelValidation')]
+    public function testObjectLevelValidationApplyForNestedObjectsWithValidInput(?array $input, string $typeCheck): void
     {
         $className = $this->generateClassFromFile('ObjectLevelValidation.json');
 
@@ -117,28 +124,33 @@ class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         if ($object->getProperty() !== null) {
             $this->assertSame($input['name'], ($object->getProperty()->getName()));
             $this->assertSame($input['age'] ?? null, ($object->getProperty()->getAge()));
-            $this->assertSame($input, ($object->getProperty()->getRawModelDataInput()));
+            $this->assertSame($input, ($object->getProperty()->meta()->rawInput()));
         }
     }
 
-    public function validInputProviderObjectLevelValidation(): array
+    public static function validInputProviderObjectLevelValidation(): array
     {
         return [
             'Null' => [null, 'null'],
             'Required property, one custom property' => [['name' => 'Hannes', 'country' => 'Germany'], 'object'],
-            'Required property, two custom property' => [['name' => 'Hannes', 'country' => 'Germany', 'alive' => true], 'object'],
+            'Required property, two custom property' => [
+                ['name' => 'Hannes', 'country' => 'Germany', 'alive' => true],
+                'object',
+            ],
             'Required property, one defined property' => [['name' => 'Hannes', 'age' => 42], 'object'],
-            'Required property, one defined property, one custom property' => [['name' => 'Hannes', 'age' => 42, 'alive' => true], 'object'],
+            'Required property, one defined property, one custom property' => [
+                ['name' => 'Hannes', 'age' => 42, 'alive' => true],
+                'object',
+            ],
         ];
     }
 
     /**
-     * @dataProvider invalidInputProviderObjectLevelValidation
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidInputProviderObjectLevelValidation')]
     public function testObjectLevelValidationApplyForNestedObjectsWithInvalidInput(
         array $input,
         string $exceptionClass,
@@ -152,23 +164,23 @@ class ObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => $input]);
     }
 
-    public function invalidInputProviderObjectLevelValidation(): array
+    public static function invalidInputProviderObjectLevelValidation(): array
     {
         return [
             'Missing required property' => [
                 ['age' => 42, 'alive' => true],
                 ValidationException::class,
-                'Missing required value for name'
+                "Missing required value for 'name'"
             ],
             'Too few arguments' => [
                 ['name' => 'Hannes'],
                 ValidationException::class,
-                'Provided object for ObjectPropertyTest_(.*) must not contain less than 2 properties'
+                "Provided object for 'ObjectPropertyTest_(.*)' must not contain less than 2 properties"
             ],
             'Too many arguments' => [
                 ['name' => 'Hannes', 'age' => 42, 'alive' => true, 'children' => 3],
                 ValidationException::class,
-                'Provided object for ObjectPropertyTest_(.*) must not contain more than 3 properties'
+                "Provided object for 'ObjectPropertyTest_(.*)' must not contain more than 3 properties"
             ],
         ];
     }

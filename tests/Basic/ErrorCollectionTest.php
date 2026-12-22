@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
@@ -11,6 +11,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use stdClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Class ErrorCollectionTest
@@ -19,9 +20,7 @@ use stdClass;
  */
 class ErrorCollectionTest extends AbstractPHPModelGeneratorTestCase
 {
-    /**
-     * @dataProvider validValuesForSinglePropertyDataProvider
-     */
+    #[DataProvider('validValuesForSinglePropertyDataProvider')]
     public function testValidValuesForMultipleChecksForSingleProperty(string $value): void
     {
         $className = $this->generateClassFromFile('MultipleChecksForSingleProperty.json', new GeneratorConfiguration());
@@ -30,7 +29,7 @@ class ErrorCollectionTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($value, $object->getProperty());
     }
 
-    public function validValuesForSinglePropertyDataProvider(): array
+    public static function validValuesForSinglePropertyDataProvider(): array
     {
         return [
             'numeric string' => ['10'],
@@ -39,15 +38,17 @@ class ErrorCollectionTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidValuesForSinglePropertyDataProvider
-     */
+    #[DataProvider('invalidValuesForSinglePropertyDataProvider')]
     public function testInvalidValuesForMultipleChecksForSinglePropertyThrowsAnException(
         mixed $value,
         array $messages,
+        array $expectedPointers,
     ): void {
         try {
-            $className = $this->generateClassFromFile('MultipleChecksForSingleProperty.json', new GeneratorConfiguration());
+            $className = $this->generateClassFromFile(
+                'MultipleChecksForSingleProperty.json',
+                new GeneratorConfiguration(),
+            );
 
             new $className(['property' => $value]);
         } catch (ErrorRegistryException $e) {
@@ -60,6 +61,7 @@ class ErrorCollectionTest extends AbstractPHPModelGeneratorTestCase
                 $this->assertStringContainsString($message, $error->getMessage());
                 $this->assertSame('property', $error->getPropertyName());
                 $this->assertSame($value, $error->getProvidedValue());
+                $this->assertSame($expectedPointers[$expectedExceptionClass], $error->getJsonPointer()->pointer);
             }
 
             return;
@@ -68,36 +70,65 @@ class ErrorCollectionTest extends AbstractPHPModelGeneratorTestCase
         $this->fail('Exception not thrown');
     }
 
-    public function invalidValuesForSinglePropertyDataProvider(): array
+    public static function invalidValuesForSinglePropertyDataProvider(): array
     {
         return [
+            // PatternException → /pattern suffix; minLength → /minLength suffix; type check → /type suffix
             'pattern invalid' => [
                 '  ',
-                [PatternException::class => 'Value for property doesn\'t match pattern ^[^\s]+$']
+                [PatternException::class => 'Value for \'property\' does not match pattern \'^[^\\s]+$\''],
+                [PatternException::class => '/properties/property/pattern'],
             ],
             'length invalid' => [
                 'a',
-                [MinLengthException::class => 'Value for property must not be shorter than 2']
+                [MinLengthException::class => "Value for 'property' must not be shorter than 2"],
+                [MinLengthException::class => '/properties/property/minLength'],
             ],
             'pattern and length invalid' => [
                 ' ',
                 [
-                    PatternException::class => 'Value for property doesn\'t match pattern ^[^\s]+$',
-                    MinLengthException::class => 'Value for property must not be shorter than 2'
-                ]
+                    PatternException::class => 'Value for \'property\' does not match pattern \'^[^\\s]+$\'',
+                    MinLengthException::class => "Value for 'property' must not be shorter than 2",
+                ],
+                [
+                    PatternException::class => '/properties/property/pattern',
+                    MinLengthException::class => '/properties/property/minLength',
+                ],
             ],
-            'null' => [null, [InvalidTypeException::class => 'Invalid type for property']],
-            'int' => [1, [InvalidTypeException::class => 'Invalid type for property']],
-            'float' => [0.92, [InvalidTypeException::class => 'Invalid type for property']],
-            'bool' => [true, [InvalidTypeException::class => 'Invalid type for property']],
-            'array' => [[], [InvalidTypeException::class => 'Invalid type for property']],
-            'object' => [new stdClass(), [InvalidTypeException::class => 'Invalid type for property']],
+            'null' => [
+                null,
+                [InvalidTypeException::class => "Invalid type for 'property'"],
+                [InvalidTypeException::class => '/properties/property/type'],
+            ],
+            'int' => [
+                1,
+                [InvalidTypeException::class => "Invalid type for 'property'"],
+                [InvalidTypeException::class => '/properties/property/type'],
+            ],
+            'float' => [
+                0.92,
+                [InvalidTypeException::class => "Invalid type for 'property'"],
+                [InvalidTypeException::class => '/properties/property/type'],
+            ],
+            'bool' => [
+                true,
+                [InvalidTypeException::class => "Invalid type for 'property'"],
+                [InvalidTypeException::class => '/properties/property/type'],
+            ],
+            'array' => [
+                [],
+                [InvalidTypeException::class => "Invalid type for 'property'"],
+                [InvalidTypeException::class => '/properties/property/type'],
+            ],
+            'object' => [
+                new stdClass(),
+                [InvalidTypeException::class => "Invalid type for 'property'"],
+                [InvalidTypeException::class => '/properties/property/type'],
+            ],
         ];
     }
 
-    /**
-     * @dataProvider invalidValuesForCompositionDataProvider
-     */
+    #[DataProvider('invalidValuesForCompositionDataProvider')]
     public function testInvalidValuesForMultipleValuesInCompositionThrowsAnException(
         int|string $value,
         string $message,
@@ -110,52 +141,52 @@ class ErrorCollectionTest extends AbstractPHPModelGeneratorTestCase
         new $className(['integerProperty' => $value]);
     }
 
-    public function invalidValuesForCompositionDataProvider(): array
+    public static function invalidValuesForCompositionDataProvider(): array
     {
         return [
             'matching both composition elements' => [
                 6,
                 <<<ERROR
-Invalid value for (.*?) declined by composition constraint\.
-  Requires to match one composition element but matched 2 elements\.
-  - Composition element #1: Valid
-  - Composition element #2: Valid
-ERROR
+                Invalid value for (.*?) declined by composition constraint
+                  Requires to match one composition element but matched 2 elements
+                  - Composition element #1: Valid
+                  - Composition element #2: Valid
+                ERROR,
             ],
             'too low number both' => [
                 0,
                 <<<ERROR
-Invalid value for (.*?) declined by composition constraint\.
-  Requires to match one composition element but matched 0 elements\.
-  - Composition element #1: Failed
-    \* Value for integerProperty must not be smaller than 2
-  - Composition element #2: Failed
-    \* Value for integerProperty must not be smaller than 3
-ERROR
+                Invalid value for (.*?) declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    \* Value for 'integerProperty' must not be smaller than 2
+                  - Composition element #2: Failed
+                    \* Value for 'integerProperty' must not be smaller than 3
+                ERROR,
             ],
             'nothing matches' => [
                 1,
                 <<<ERROR
-Invalid value for (.*?) declined by composition constraint\.
-  Requires to match one composition element but matched 0 elements\.
-  - Composition element #1: Failed
-    \* Value for integerProperty must not be smaller than 2
-    \* Value for integerProperty must be a multiple of 2
-  - Composition element #2: Failed
-    \* Value for integerProperty must not be smaller than 3
-    \* Value for integerProperty must be a multiple of 3
-ERROR
+                Invalid value for (.*?) declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    \* Value for 'integerProperty' must not be smaller than 2
+                    \* Value for 'integerProperty' must be a multiple of 2
+                  - Composition element #2: Failed
+                    \* Value for 'integerProperty' must not be smaller than 3
+                    \* Value for 'integerProperty' must be a multiple of 3
+                ERROR,
             ],
             'invalid type' => [
                 "4",
                 <<<ERROR
-Invalid value for (.*?) declined by composition constraint\.
-  Requires to match one composition element but matched 0 elements\.
-  - Composition element #1: Failed
-    \* Invalid type for integerProperty. Requires int, got string
-  - Composition element #2: Failed
-    \* Invalid type for integerProperty. Requires int, got string
-ERROR
+                Invalid value for (.*?) declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    \* Invalid type for 'integerProperty': requires 'int', got 'string'
+                  - Composition element #2: Failed
+                    \* Invalid type for 'integerProperty': requires 'int', got 'string'
+                ERROR,
             ],
         ];
     }

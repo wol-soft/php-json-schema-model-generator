@@ -8,3 +8,5 @@
     combinedSchemas/not
     combinedSchemas/if
     combinedSchemas/mergedProperty
+    combinedSchemas/crossTypedComposition
+    combinedSchemas/impliedObjects

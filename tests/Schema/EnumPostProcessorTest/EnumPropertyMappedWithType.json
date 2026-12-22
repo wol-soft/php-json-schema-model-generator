@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "string",
+      "enum": [
+        "a",
+        1
+      ],
+      "enum-map": {
+        "One": 1,
+        "Alpha": "a"
+      }
+    }
+  }
+}

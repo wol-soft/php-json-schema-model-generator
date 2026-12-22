@@ -1,0 +1,64 @@
+{
+  "type": "object",
+  "properties": {
+    "p_root": {
+      "type": "number",
+      "default": 5
+    },
+    "p_int": {
+      "type": "integer"
+    },
+    "p_float": {
+      "type": "number"
+    },
+    "retry_count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null
+    }
+  },
+  "patternProperties": {
+    "^p_i": {
+      "default": 5.0
+    },
+    "^p_": {
+      "default": 5
+    },
+    "^retry_": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": 3
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["A"]
+        }
+      },
+      "required": ["kind"]
+    },
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["B"]
+        },
+        "p_branch": {
+          "type": "number",
+          "default": 5
+        },
+        "p_items": {
+          "type": "integer"
+        }
+      },
+      "required": ["kind"]
+    }
+  ]
+}

@@ -1,0 +1,81 @@
+{
+  "type": "object",
+  "definitions": {
+    "anyOfNode": {
+      "type": "array",
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "prefixItems": [
+                true
+              ]
+            }
+          ]
+        }
+      ],
+      "anyOf": [
+        {
+          "contains": {
+            "$ref": "#/definitions/anyOfNode"
+          }
+        },
+        {
+          "maxItems": 2
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "thenNode": {
+      "type": "array",
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "prefixItems": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "prefixItems": [
+                true
+              ]
+            }
+          ]
+        }
+      ],
+      "if": {
+        "minItems": 3
+      },
+      "then": {
+        "contains": {
+          "$ref": "#/definitions/thenNode"
+        }
+      },
+      "unevaluatedItems": false
+    }
+  },
+  "properties": {
+    "anyOfTree": {
+      "$ref": "#/definitions/anyOfNode"
+    },
+    "thenTree": {
+      "$ref": "#/definitions/thenNode"
+    }
+  }
+}

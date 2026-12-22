@@ -1,22 +1,20 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Property;
 
+use PHPModelGenerator\Attributes\Internal;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
+use PHPModelGenerator\Utils\ResolvableInterface;
 
-/**
- * Class Property
- *
- * @package PHPModelGenerator\Model\Property
- */
 class Property extends AbstractProperty
 {
     /** @var PropertyType|null */
@@ -24,11 +22,18 @@ class Property extends AbstractProperty
     /** @var bool */
     protected $isPropertyRequired = true;
     /** @var bool */
+    protected $isPropertyArrayItem = false;
+    /** @var bool */
     protected $isPropertyReadOnly = false;
     /** @var bool */
+    protected $isPropertyWriteOnly = false;
+    /** @var bool */
     protected $isPropertyInternal = false;
-    /** @var mixed */
-    protected $defaultValue;
+    /** @var string|null */
+    protected $comment = null;
+    /** @var array */
+    protected $examples = [];
+    protected ?DefaultValue $defaultValue = null;
 
     /** @var Validator[] */
     protected $validators = [];
@@ -40,12 +45,10 @@ class Property extends AbstractProperty
     public $typeHintDecorators = [];
 
     private array $renderedTypeHints = [];
-    /** Track the amount of unresolved validators */
-    private int $pendingValidators = 0;
+    /** Track the amount of unresolved dependencies, see resolveAfter() */
+    private int $pendingDependencies = 0;
 
     /**
-     * Property constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(
@@ -64,15 +67,18 @@ class Property extends AbstractProperty
      */
     public function getType(bool $outputType = false): ?PropertyType
     {
-        // If the output type differs from an input type also accept the output type
-        // (in this case the transforming filter is skipped)
-        // TODO: PHP 8 use union types to accept multiple input types
-        if (!$outputType
+        // If the output type differs from the input type (transforming filter case), return a union
+        // so the setter can express that it accepts either the raw input or the already-transformed value.
+        if (
+            !$outputType
             && $this->type
             && $this->outputType
-            && $this->outputType->getName() !== $this->type->getName()
+            && $this->outputType->getNames() !== $this->type->getNames()
         ) {
-            return null;
+            return new PropertyType(
+                array_merge($this->type->getNames(), $this->outputType->getNames()),
+                $this->type->isNullable() ?? $this->outputType->isNullable(),
+            );
         }
 
         return $outputType && $this->outputType !== null ? $this->outputType : $this->type;
@@ -120,7 +126,7 @@ class Property extends AbstractProperty
         $input = join(
             '|',
             array_filter(array_map(function (?PropertyType $input) use ($outputType, $skipDec): string {
-                $typeHint = $input ? $input->getName() : '';
+                $typeHint = $input ? $input->getNames()[0] : '';
 
                 $filteredDecorators = array_filter(
                     $this->typeHintDecorators,
@@ -146,6 +152,7 @@ class Property extends AbstractProperty
     public function addTypeHintDecorator(TypeHintDecoratorInterface $typeHintDecorator): PropertyInterface
     {
         $this->typeHintDecorators[] = $typeHintDecorator;
+        $this->renderedTypeHints = [];
 
         return $this;
     }
@@ -158,24 +165,66 @@ class Property extends AbstractProperty
         return $this->description;
     }
 
+    public function getComment(): ?string
+    {
+        return $this->comment;
+    }
+
+    public function setComment(string $comment): PropertyInterface
+    {
+        $this->comment = $comment;
+
+        return $this;
+    }
+
+    public function getExamples(): array
+    {
+        return $this->examples;
+    }
+
+    public function setExamples(array $examples): PropertyInterface
+    {
+        $this->examples = $examples;
+
+        return $this;
+    }
+
+    /**
+     * The property isn't resolved before the given dependency: a validator, or the property of a definition it takes
+     * over.
+     */
+    public function resolveAfter(ResolvableInterface $dependency): void
+    {
+        if ($dependency->isResolved()) {
+            return;
+        }
+
+        $this->isResolved = false;
+        $this->pendingDependencies++;
+
+        $dependency->onResolve(function (): void {
+            if (--$this->pendingDependencies === 0) {
+                $this->resolve();
+            }
+        });
+    }
+
     /**
      * @inheritdoc
      */
-    public function addValidator(PropertyValidatorInterface $validator, int $priority = 99): PropertyInterface
-    {
-        if (!$validator->isResolved()) {
-            $this->isResolved = false;
+    public function addValidator(
+        PropertyValidatorInterface $validator,
+        int $priority = 99,
+        ?string $sourceKey = null,
+    ): PropertyInterface {
+        $this->resolveAfter($validator);
 
-            $this->pendingValidators++;
-
-            $validator->onResolve(function (): void {
-                if (--$this->pendingValidators === 0) {
-                    $this->resolve();
-                }
-            });
+        $wrapper = new Validator($validator, $priority);
+        if ($sourceKey !== null) {
+            $wrapper->setSourceKey($sourceKey);
         }
 
-        $this->validators[] = new Validator($validator, $priority);
+        $this->validators[] = $wrapper;
 
         return $this;
     }
@@ -228,6 +277,16 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
+    public function filterDecorators(callable $filter): PropertyInterface
+    {
+        $this->decorators = array_values(array_filter($this->decorators, $filter));
+
+        return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function resolveDecorator(string $input, bool $nestedProperty): string
     {
         foreach ($this->decorators as $decorator) {
@@ -258,6 +317,24 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
+    public function setArrayItem(bool $isArrayItem): PropertyInterface
+    {
+        $this->isPropertyArrayItem = $isArrayItem;
+
+        return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function isArrayItem(): bool
+    {
+        return $this->isPropertyArrayItem;
+    }
+
+    /**
+     * @inheritdoc
+     */
     public function setReadOnly(bool $isPropertyReadOnly): PropertyInterface
     {
         $this->isPropertyReadOnly = $isPropertyReadOnly;
@@ -268,9 +345,9 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setWriteOnly(bool $isPropertyWriteOnly): PropertyInterface
     {
-        $this->defaultValue = $defaultValue !== null && !$raw ? var_export($defaultValue, true) : $defaultValue;
+        $this->isPropertyWriteOnly = $isPropertyWriteOnly;
 
         return $this;
     }
@@ -278,7 +355,17 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
+    {
+        $this->defaultValue = $defaultValue;
+
+        return $this;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->defaultValue;
     }
@@ -288,7 +375,7 @@ class Property extends AbstractProperty
      */
     public function isRequired(): bool
     {
-        return $this->isPropertyRequired || str_starts_with($this->name, 'item of array ');
+        return $this->isPropertyRequired || $this->isPropertyArrayItem;
     }
 
     /**
@@ -297,6 +384,14 @@ class Property extends AbstractProperty
     public function isReadOnly(): bool
     {
         return $this->isPropertyReadOnly;
+    }
+
+    /**
+     * @inheritdoc
+     */
+    public function isWriteOnly(): bool
+    {
+        return $this->isPropertyWriteOnly;
     }
 
     /**
@@ -321,7 +416,14 @@ class Property extends AbstractProperty
      */
     public function setInternal(bool $isPropertyInternal): PropertyInterface
     {
-        $this->isPropertyInternal = $isPropertyInternal;
+        // Internal is a one-way flag: once set to true the #[Internal] attribute has been
+        // added to the property's attribute list and cannot be removed. Subsequent calls
+        // with false (or repeated calls with true) are therefore silently ignored.
+        if ($isPropertyInternal && !$this->isPropertyInternal) {
+            $this->isPropertyInternal = true;
+            $this->addAttribute(new PhpAttribute(Internal::class));
+        }
+
         return $this;
     }
 

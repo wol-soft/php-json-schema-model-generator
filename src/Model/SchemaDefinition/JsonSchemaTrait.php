@@ -1,14 +1,9 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\SchemaDefinition;
 
-/**
- * Trait JsonSchemaTrait
- *
- * @package PHPModelGenerator\Model\SchemaDefinition
- */
 trait JsonSchemaTrait
 {
     /** @var JsonSchema */

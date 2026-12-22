@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
@@ -9,11 +9,6 @@ use PHPModelGenerator\Filter\TransformingFilterInterface;
 
 class EnumFilter implements TransformingFilterInterface
 {
-    public function getAcceptedTypes(): array
-    {
-        return ['string', 'integer', 'null'];
-    }
-
     public function getToken(): string
     {
         return 'php_model_generator_enum';

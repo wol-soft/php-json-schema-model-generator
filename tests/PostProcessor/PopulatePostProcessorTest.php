@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\PostProcessor;
 
 use Exception;
+use Override;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
@@ -21,9 +22,13 @@ use PHPModelGenerator\SchemaProcessor\Hook\SetterBeforeValidationHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PopulatePostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
 
+#[ApplicableDrafts]
 class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
 {
+    #[Override]
     public function setUp(): void
     {
         parent::setUp();
@@ -43,16 +48,21 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertTrue(is_callable([$object, 'populate']));
 
+        // populate() returns the model itself and is typed like the setters, so a fluent call on a subclass of the
+        // model keeps the subclass type
+        $this->assertSame('static', $this->getReturnType($object, 'populate')->getName());
+        $this->assertSame('static', $this->getReturnTypeAnnotation($object, 'populate'));
+
         // test an empty populate call doesn't change the internal behaviour
-        $object->populate([]);
-        $this->assertSame(['name' => 'Albert'], $object->getRawModelDataInput());
+        $this->assertSame($object, $object->populate([]));
+        $this->assertSame(['name' => 'Albert'], $object->meta()->rawInput());
         $this->assertEqualsCanonicalizing(['name' => 'Albert', 'age' => null], $object->toArray());
 
         // test adding an additional property to the model
         $object->populate(['birthdate' => '10.10.1990']);
         $this->assertEqualsCanonicalizing(
             ['name' => 'Albert', 'birthdate' => '10.10.1990'],
-            $object->getRawModelDataInput(),
+            $object->meta()->rawInput(),
         );
         $this->assertEqualsCanonicalizing(
             ['name' => 'Albert', 'age' => null, 'birthdate' => '10.10.1990'],
@@ -63,7 +73,7 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $object->populate(['age' => 30]);
         $this->assertEqualsCanonicalizing(
             ['name' => 'Albert', 'birthdate' => '10.10.1990', 'age' => 30],
-            $object->getRawModelDataInput(),
+            $object->meta()->rawInput(),
         );
         $this->assertEqualsCanonicalizing(
             ['name' => 'Albert', 'age' => 30, 'birthdate' => '10.10.1990'],
@@ -74,7 +84,7 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $object->populate(['age' => 26, 'name' => 'Harry']);
         $this->assertEqualsCanonicalizing(
             ['name' => 'Harry', 'birthdate' => '10.10.1990', 'age' => 26],
-            $object->getRawModelDataInput(),
+            $object->meta()->rawInput(),
         );
         $this->assertEqualsCanonicalizing(
             ['name' => 'Harry', 'age' => 26, 'birthdate' => '10.10.1990'],
@@ -82,9 +92,7 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @dataProvider implicitNullDataProvider
-     */
+    #[DataProvider('implicitNullDataProvider')]
     public function testImplicitNullCheckOnPopulateMethodForOptionalProperty(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile('BasicSchema.json', null, false, $implicitNull);
@@ -99,16 +107,14 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
 
         if (!$implicitNull) {
             $this->expectException(InvalidTypeException::class);
-            $this->expectExceptionMessage('Invalid type for age. Requires int, got NULL');
+            $this->expectExceptionMessage("Invalid type for 'age': requires 'int', got 'NULL'");
         }
 
         $object->populate(['age' => null]);
         $this->assertNull($object->getAge());
     }
 
-    /**
-     * @dataProvider implicitNullDataProvider
-     */
+    #[DataProvider('implicitNullDataProvider')]
     public function testImplicitNullCheckOnPopulateMethodForOptionalRequiredProperty(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile('BasicSchema.json', null, false, $implicitNull);
@@ -122,14 +128,12 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Hannes', $object->getName());
 
         $this->expectException(InvalidTypeException::class);
-        $this->expectExceptionMessage('Invalid type for name. Requires string, got NULL');
+        $this->expectExceptionMessage("Invalid type for 'name': requires 'string', got 'NULL'");
 
         $object->populate(['name' => null]);
     }
 
-    /**
-     * @dataProvider invalidPopulateDataProvider
-     */
+    #[DataProvider('invalidPopulateDataProvider')]
     public function testInvalidPopulateThrowsAnException(
         array $data,
         bool $collectErrors,
@@ -150,57 +154,63 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
             $this->fail('No exception thrown');
         } catch (Exception $exception) {
             // test if the internal state hasn't been changed
-            $this->assertEqualsCanonicalizing(['name' => 'Albert', 'age' => 30], $object->getRawModelDataInput());
+            $this->assertEqualsCanonicalizing(['name' => 'Albert', 'age' => 30], $object->meta()->rawInput());
             $this->assertEqualsCanonicalizing(['name' => 'Albert', 'age' => 30], $object->toArray());
 
             throw $exception;
         }
     }
 
-    public function invalidPopulateDataProvider(): array
+    public static function invalidPopulateDataProvider(): array
     {
         return [
             'No error collection - multiple violations' => [
                 ['name' => 'Anne-Marie', 'age' => false],
                 false,
                 PatternException::class,
-                "Value for name doesn't match pattern ^[a-zA-Z]*$"
+                "Value for 'name' does not match pattern '^[a-zA-Z]*$'"
             ],
             'No error collection - first value ok second invalid' => [
                 ['name' => 'Hannes', 'age' => false],
                 false,
                 InvalidTypeException::class,
-                "Invalid type for age. Requires int, got boolean"
+                "Invalid type for 'age': requires 'int', got 'boolean'"
             ],
             'Error collection - first value ok second invalid' => [
                 ['name' => 'Hannes', 'age' => false],
                 true,
                 ErrorRegistryException::class,
-                "Invalid type for age. Requires int, got boolean"
+                "Invalid type for 'age': requires 'int', got 'boolean'"
             ],
             'Error collection - multiple violations' => [
                 ['name' => 'Anne-Marie', 'age' => false],
                 true,
                 ErrorRegistryException::class,
-                "Value for name doesn't match pattern ^[a-zA-Z]*$
-Value for name must not be longer than 8
-Invalid type for age. Requires int, got boolean"
+                <<<ERROR
+                Value for 'name' does not match pattern '^[a-zA-Z]*$'
+                Value for 'name' must not be longer than 8
+                Invalid type for 'age': requires 'int', got 'boolean'
+                ERROR,
             ],
             'Invalid additional property' => [
                 ['numeric' => 9],
                 false,
                 InvalidAdditionalPropertiesException::class,
-                "contains invalid additional properties.
-  - invalid additional property 'numeric'
-    * Invalid type for additional property. Requires string, got integer"
+                <<<ERROR
+                contains invalid additional properties
+                  - invalid additional property 'numeric'
+                    * Invalid type for 'additional property': requires 'string', got 'integer'
+                ERROR,
             ],
             'Invalid additional property name' => [
                 ['invalid name' => 'Hi'],
                 false,
                 InvalidPropertyNamesException::class,
-                "contains properties with invalid names.
-  - invalid property 'invalid name'
-    * Value for property name doesn't match pattern ^[a-zA-Z]*$"
+                <<<ERROR
+                contains properties with invalid names
+                  - invalid property 'invalid name'
+                    * Value for 'property name' does not match pattern '^[a-zA-Z]*$'
+                ERROR,
             ],
             'Too many properties' => [
                 ['additional' => 'Hi', 'another' => 'Ho'],
@@ -244,15 +254,12 @@ Invalid type for age. Requires int, got boolean"
         $object->populate(['age' => 40]);
     }
 
-    /**
-     * @dataProvider setterAfterValidationHookDataProvider
-     */
+    #[DataProvider('setterAfterValidationHookDataProvider')]
     public function testSetterAfterValidationHookInsidePopulateIsResolved(
         ?string $expectedException,
         ?string $expectedExceptionMessage,
         array $populateValues,
-    ): void
-    {
+    ): void {
         $this->modifyModelGenerator = static function (ModelGenerator $modelGenerator): void {
             $modelGenerator->addPostProcessor(new PopulatePostProcessor());
             $modelGenerator->addPostProcessor(new class () extends PostProcessor {
@@ -284,7 +291,7 @@ Invalid type for age. Requires int, got boolean"
         $object->populate($populateValues);
     }
 
-    public function setterAfterValidationHookDataProvider(): array
+    public static function setterAfterValidationHookDataProvider(): array
     {
         return [
             'update not hooked value valid' => [
@@ -294,7 +301,7 @@ Invalid type for age. Requires int, got boolean"
             ],
             'update not hooked value invalid' => [
                 InvalidTypeException::class,
-                'Invalid type for name. Requires string, got boolean',
+                "Invalid type for 'name': requires 'string', got 'boolean'",
                 ['name' => false],
             ],
             'update hooked value not changed' => [
@@ -309,15 +316,13 @@ Invalid type for age. Requires int, got boolean"
             ],
             'update hooked value invalid' => [
                 InvalidTypeException::class,
-                'Invalid type for age. Requires int, got boolean',
+                "Invalid type for 'age': requires 'int', got 'boolean'",
                 ['age' => false],
             ],
         ];
     }
 
-    /**
-     * @dataProvider compositionValidationInPopulateDataProvider
-     */
+    #[DataProvider('compositionValidationInPopulateDataProvider')]
     public function testPopulateComposition(
         GeneratorConfiguration $generatorConfiguration,
         string $exceptionMessageBothValid,
@@ -328,12 +333,14 @@ Invalid type for age. Requires int, got boolean"
             $generatorConfiguration->setImmutable(false),
         );
 
+        // stringProperty=99 (int) passes construction: branch1 fails (not string), branch2 succeeds.
+        // Raw value 99 is preserved in stringProperty since no null-truncation occurs.
         $object = new $className(['integerProperty' => 2, 'stringProperty' => 99]);
 
-        // test a valid change
+        // test a valid change: integerProperty updated, stringProperty retains raw value 99
         $object->populate(['integerProperty' => 4]);
         $this->assertSame(4, $object->getIntegerProperty());
-        $this->assertNull($object->getStringProperty());
+        $this->assertSame(99, $object->getStringProperty());
 
         // test an invalid change (both properties valid)
         try {
@@ -353,12 +360,12 @@ Invalid type for age. Requires int, got boolean"
 
         // make sure the internal state of the object hasn't changed after invalid accesses
         $this->assertSame(4, $object->getIntegerProperty());
-        $this->assertNull($object->getStringProperty());
+        $this->assertSame(99, $object->getStringProperty());
 
         // test valid changes again to make sure the internal validation state is correct after invalid accesses
         $object->populate(['integerProperty' => 6]);
         $this->assertSame(6, $object->getIntegerProperty());
-        $this->assertNull($object->getStringProperty());
+        $this->assertSame(99, $object->getStringProperty());
 
         $object->populate(['stringProperty' => null]);
         $this->assertSame(6, $object->getIntegerProperty());
@@ -378,38 +385,36 @@ Invalid type for age. Requires int, got boolean"
         $this->assertSame('Hello', $object->getStringProperty());
     }
 
-    public function compositionValidationInPopulateDataProvider(): array
+    public static function compositionValidationInPopulateDataProvider(): array
     {
         return [
             'Exception Collection' => [
                 (new GeneratorConfiguration())->setCollectErrors(true),
                 <<<ERROR
-declined by composition constraint.
-  Requires to match one composition element but matched 2 elements.
-  - Composition element #1: Valid
-  - Composition element #2: Valid
-ERROR
-                ,
+                declined by composition constraint
+                  Requires to match one composition element but matched 2 elements
+                  - Composition element #1: Valid
+                  - Composition element #2: Valid
+                ERROR,
                 <<<ERROR
-declined by composition constraint.
-  Requires to match one composition element but matched 0 elements.
-  - Composition element #1: Failed
-    * Invalid type for stringProperty. Requires string, got integer
-  - Composition element #2: Failed
-    * Invalid type for integerProperty. Requires int, got NULL
-ERROR
+                declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid type for 'stringProperty': requires 'string', got 'integer'
+                  - Composition element #2: Failed
+                    * Invalid type for 'integerProperty': requires 'int', got 'NULL'
+                ERROR,
             ],
             'Direct Exception' => [
                 (new GeneratorConfiguration())->setCollectErrors(false),
                 <<<ERROR
-declined by composition constraint.
-  Requires to match one composition element but matched 2 elements.
-ERROR
-                ,
+                declined by composition constraint
+                  Requires to match one composition element but matched 2 elements
+                ERROR,
                 <<<ERROR
-declined by composition constraint.
-  Requires to match one composition element but matched 0 elements.
-ERROR
+                declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                ERROR,
             ],
         ];
     }

@@ -1,25 +1,26 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
-use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
 /**
- * Class PropertyTransferDecorator
- *
- * Can be used to transfer the decorators of one property to another
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
+ * Transfers the decorators of one property to another
  */
 class PropertyTransferDecorator implements PropertyDecoratorInterface
 {
+    public function __construct(private readonly PropertyInterface $property)
+    {}
+
     /**
-     * PropertyTransferDecorator constructor.
+     * The property whose decorators are transferred, e.g. the variant of a multi-type property
      */
-    public function __construct(private PropertyInterface $property) {}
+    public function getProperty(): PropertyInterface
+    {
+        return $this->property;
+    }
 
     /**
      * @inheritdoc

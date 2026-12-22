@@ -11,18 +11,13 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RegexIterator;
 
-/**
- * Class RecursiveDirectoryProvider
- *
- * @package PHPModelGenerator\SchemaProvider
- */
 class RecursiveDirectoryProvider implements SchemaProviderInterface
 {
+    use RefResolverTrait;
+
     private string $sourceDirectory;
 
     /**
-     * RecursiveDirectoryProvider constructor.
-     *
      * @throws FileSystemException
      */
     public function __construct(string $sourceDirectory)
@@ -31,7 +26,7 @@ class RecursiveDirectoryProvider implements SchemaProviderInterface
             throw new FileSystemException("Source directory '$sourceDirectory' doesn't exist");
         }
 
-        $this->sourceDirectory = rtrim($sourceDirectory, "\\/");
+        $this->sourceDirectory = realpath(rtrim($sourceDirectory, "\\/")) ?: rtrim($sourceDirectory, "\\/");
     }
 
     /**
@@ -53,11 +48,21 @@ class RecursiveDirectoryProvider implements SchemaProviderInterface
         foreach ($schemaFiles as $file) {
             $jsonSchema = file_get_contents($file);
 
-            if (!$jsonSchema || !($decodedJsonSchema = json_decode($jsonSchema, true))) {
+            if (!$jsonSchema) {
                 throw new SchemaException("Invalid JSON-Schema file $file");
             }
 
-            yield new JsonSchema($file, $decodedJsonSchema);
+            $decodedJsonSchema = json_decode($jsonSchema, true);
+
+            if (json_last_error() !== JSON_ERROR_NONE) {
+                throw SchemaException::invalidJson($file, $jsonSchema);
+            }
+
+            if (!is_array($decodedJsonSchema)) {
+                continue;
+            }
+
+            yield new JsonSchema($file, $decodedJsonSchema, rawSource: $jsonSchema);
         }
     }
 

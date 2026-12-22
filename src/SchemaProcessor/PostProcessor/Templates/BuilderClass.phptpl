@@ -1,0 +1,124 @@
+<?php
+
+declare(strict_types=1);
+
+{% if namespace %}
+    namespace {{ namespace }};
+{% endif %}
+
+{% foreach use as import %}
+    use {{ import }};
+{% endforeach %}
+use PHPModelGenerator\Accessor\Meta;
+
+/**
+ * Builder class for {{ class }}
+ */
+class {{ class }}Builder implements BuilderInterface
+{
+    /** @var array */
+    protected $_rawModelDataInput = [];
+
+    /** @var Meta|null */
+    private $_metaAccessor = null;
+
+    {% if generatorConfiguration.collectErrors() %}
+        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} */
+        protected $_errorRegistry;
+    {% endif %}
+
+    public function __construct(array $rawModelDataInput = [])
+    {
+        $this->_rawModelDataInput = $rawModelDataInput;
+
+        {% if generatorConfiguration.collectErrors() %}
+            $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        {% endif %}
+    }
+
+    public function meta(): Meta
+    {
+        return $this->_metaAccessor ??= new Meta($this->_rawModelDataInput);
+    }
+
+    /**
+     * Set up a new instance of {{ class }} with fully validated properties
+     */
+    public function validate(): {{ class }}
+    {
+        $this->_array_walk_recursive_real(
+            $this->_rawModelDataInput,
+            function (&$property): void {
+                if ($property instanceof BuilderInterface) {
+                    $property = $property->meta()->rawInput();
+                }
+            },
+        );
+
+        return new {{ class }}($this->_rawModelDataInput);
+    }
+
+    // PHPs builtin array_walk_recursive doesn't handle newly inserted arrays which we need to visit
+    private function _array_walk_recursive_real(array &$array, callable $callback): void
+    {
+        foreach ($array as &$value) {
+            $callback($value);
+
+            if (is_array($value)) {
+                $this->_array_walk_recursive_real($value, $callback);
+            }
+        }
+    }
+
+    {% foreach properties as property %}
+        {% if not property.isInternal() %}
+            /**
+             * Get the value of {{ viewHelper.escapeDocBlockText(property.getName()) }}.
+{% if property.getDescription() %}
+                 *
+                 * {{ viewHelper.escapeDocBlockText(property.getDescription()) }}
+{% endif %}
+             *
+             *{% if viewHelper.getTypeHintAnnotation(property) %} @return {{ viewHelper.getTypeHintAnnotation(property, false, true) }}{% endif %}
+             */
+            public function get{{ viewHelper.ucfirst(property.getAttribute()) }}(): {{ viewHelper.getType(property, false, true) }}
+            {
+                return $this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}] ?? null;
+            }
+
+            /**
+             * Set the value of {{ viewHelper.escapeDocBlockText(property.getName()) }}.
+             *
+             * @param {{ viewHelper.getTypeHintAnnotation(property) }} ${{ property.getAttribute(true) }}{% if property.getDescription() %} {{ viewHelper.escapeDocBlockText(property.getDescription()) }}{% endif %}
+             *
+             * @return static
+             */
+            public function set{{ viewHelper.ucfirst(property.getAttribute()) }}(
+                {{ viewHelper.getType(property) }} ${{ property.getAttribute(true) }}
+            ): static {
+                if (
+                    array_key_exists({{ viewHelper.exportScalar(property.getName()) }}, $this->_rawModelDataInput)
+                    && $this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}] === ${{ property.getAttribute(true) }}
+                ) {
+                    return $this;
+                }
+
+                $value = $modelData[{{ viewHelper.exportScalar(property.getName()) }}] = ${{ property.getAttribute(true) }};
+
+                {% foreach property.getOrderedValidators() as validator %}
+                    {{ viewHelper.renderValidator(validator, schema, 2) }}
+                {% endforeach %}
+
+                {% if property.getOrderedValidators() and generatorConfiguration.collectErrors() %}
+                    if ($this->_errorRegistry->getErrors()) {
+                        throw $this->_errorRegistry;
+                    }
+                {% endif %}
+
+                $this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}] = $value;
+
+                return $this;
+            }
+        {% endif %}
+    {% endforeach %}
+}

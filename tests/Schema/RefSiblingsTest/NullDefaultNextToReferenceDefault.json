@@ -1,0 +1,29 @@
+{
+  "definitions": {
+    "base": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": ["string", "null"],
+          "default": "World"
+        },
+        "title": {
+          "type": ["string", "null"],
+          "default": null
+        }
+      }
+    }
+  },
+  "$ref": "#/definitions/base",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": ["string", "null"],
+      "default": null
+    },
+    "title": {
+      "type": ["string", "null"],
+      "default": "Hello"
+    }
+  }
+}

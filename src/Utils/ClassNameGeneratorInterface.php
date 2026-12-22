@@ -1,16 +1,11 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 
-/**
- * Interface ClassNameGeneratorInterface
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\ClassName
- */
 interface ClassNameGeneratorInterface
 {
     /**

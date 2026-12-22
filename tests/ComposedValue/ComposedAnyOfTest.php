@@ -9,13 +9,13 @@ use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
+use ReflectionMethod;
 use stdClass;
 
-/**
- * Class ComposedAnyOfTest
- *
- * @package PHPModelGenerator\Tests\ComposedValue
- */
+#[ApplicableDrafts]
 class ComposedAnyOfTest extends AbstractPHPModelGeneratorTestCase
 {
     public function testNullProvidedForEmptyOptionalAnyOfIsValid(): void
@@ -24,21 +24,21 @@ class ComposedAnyOfTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className(['property' => null]);
         $this->assertNull($object->getProperty());
-        $this->assertSame(['property' => null], $object->getRawModelDataInput());
+        $this->assertSame(['property' => null], $object->meta()->rawInput());
     }
 
     /**
-     * @dataProvider validEmptyAnyOfDataProvider
-     *
      * @param $propertyValue
      */
+    #[DataProvider('validEmptyAnyOfDataProvider')]
     public function testValueProvidedForEmptyOptionalAnyOfIsInvalid(string|int|array $propertyValue): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage(<<<ERROR
-Invalid value for property declined by composition constraint.
-  Requires to match at least one composition element.
-ERROR,
+        $this->expectExceptionMessage(
+            <<<ERROR
+            Invalid value for 'property' declined by composition constraint
+              Requires to match at least one composition element
+            ERROR,
         );
 
         $className = $this->generateClassFromFile('EmptyAnyOf.json');
@@ -46,7 +46,7 @@ ERROR,
         new $className(['property' => $propertyValue]);
     }
 
-    public function validEmptyAnyOfDataProvider(): array
+    public static function validEmptyAnyOfDataProvider(): array
     {
         return [
             'empty array' => [[]],
@@ -56,9 +56,7 @@ ERROR,
         ];
     }
 
-    /**
-     * @dataProvider implicitNullDataProvider
-     */
+    #[DataProvider('implicitNullDataProvider')]
     public function testCompositionTypes(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
@@ -68,33 +66,60 @@ ERROR,
             $implicitNull,
         );
 
-        $this->assertSame('int|null', $this->getPropertyTypeAnnotation($className, 'age'));
-        $this->assertSame('string|null', $this->getPropertyTypeAnnotation($className, 'name'));
+        // Both properties are exclusive to one branch and the other branch allows additional
+        // properties → types are widened to mixed so raw input values can be stored without TypeError.
+        $this->assertSame('mixed', $this->getPropertyTypeAnnotation($className, 'age'));
+        $this->assertSame('mixed', $this->getPropertyTypeAnnotation($className, 'name'));
 
-        $this->assertSame('int|null', $this->getParameterTypeAnnotation($className, 'setAge'));
-        $setAgeParamType = $this->getParameterType($className, 'setAge');
-        $this->assertSame('int', $setAgeParamType->getName());
-        $this->assertTrue($setAgeParamType->allowsNull());
+        $this->assertSame('mixed', $this->getParameterTypeAnnotation($className, 'setAge'));
+        $this->assertSame('mixed', $this->getParameterType($className, 'setAge')->getName());
 
-        $this->assertSame('string|null', $this->getParameterTypeAnnotation($className, 'setName'));
-        $setNameParamType = $this->getParameterType($className, 'setName');
-        $this->assertSame('string', $setNameParamType->getName());
-        $this->assertTrue($setNameParamType->allowsNull());
+        $this->assertSame('mixed', $this->getParameterTypeAnnotation($className, 'setName'));
+        $this->assertSame('mixed', $this->getParameterType($className, 'setName')->getName());
 
-        $this->assertSame('int|null', $this->getReturnTypeAnnotation($className, 'getAge'));
-        $getAgeReturnType = $this->getReturnType($className, 'getAge');
-        $this->assertSame('int', $getAgeReturnType->getName());
-        $this->assertTrue($getAgeReturnType->allowsNull());
+        $this->assertSame('mixed', $this->getReturnTypeAnnotation($className, 'getAge'));
+        $this->assertSame('mixed', $this->getReturnType($className, 'getAge')->getName());
 
-        $this->assertSame('string|null', $this->getReturnTypeAnnotation($className, 'getName'));
-        $getNameReturnType = $this->getReturnType($className, 'getName');
-        $this->assertSame('string', $getNameReturnType->getName());
-        $this->assertTrue($getNameReturnType->allowsNull());
+        $this->assertSame('mixed', $this->getReturnTypeAnnotation($className, 'getName'));
+        $this->assertSame('mixed', $this->getReturnType($className, 'getName')->getName());
     }
 
-    /**
-     * @dataProvider propertyLevelAnyOfSchemaFileDataProvider
-     */
+    public function testAdditionalPropertiesFalsePreservesTypedHints(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectLevelCompositionAdditionalPropertiesFalse.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        // With additionalProperties:false on every other branch, the two properties are mutually
+        // exclusive in any valid input: if branch 1 matches, integerProperty cannot exist (it would
+        // be rejected as additional); if branch 2 matches, stringProperty cannot exist.
+        // Therefore the generator keeps the typed hints — no widening to mixed is needed.
+        $this->assertSame('string|null', $this->getPropertyTypeAnnotation($className, 'stringProperty'));
+        $this->assertSame('int|null', $this->getPropertyTypeAnnotation($className, 'integerProperty'));
+
+        $setStringParamType = $this->getParameterType($className, 'setStringProperty');
+        $this->assertNotNull($setStringParamType);
+        $this->assertSame('string', $setStringParamType->getName());
+        $this->assertTrue($setStringParamType->allowsNull());
+
+        $setIntParamType = $this->getParameterType($className, 'setIntegerProperty');
+        $this->assertNotNull($setIntParamType);
+        $this->assertSame('int', $setIntParamType->getName());
+        $this->assertTrue($setIntParamType->allowsNull());
+
+        // branch 1 matches: stringProperty is stored, integerProperty is absent (null)
+        $object = new $className(['stringProperty' => 'hello']);
+        $this->assertSame('hello', $object->getStringProperty());
+        $this->assertNull($object->getIntegerProperty());
+
+        // branch 2 matches: integerProperty is stored, stringProperty is absent (null)
+        $object = new $className(['integerProperty' => 42]);
+        $this->assertNull($object->getStringProperty());
+        $this->assertSame(42, $object->getIntegerProperty());
+    }
+
+    #[DataProvider('propertyLevelAnyOfSchemaFileDataProvider')]
     public function testNotProvidedPropertyLevelAnyOfIsValid(string $schema): void
     {
         $className = $this->generateClassFromFile($schema);
@@ -103,7 +128,7 @@ ERROR,
         $this->assertNull($object->getProperty());
     }
 
-    public function propertyLevelAnyOfSchemaFileDataProvider(): array
+    public static function propertyLevelAnyOfSchemaFileDataProvider(): array
     {
         return [
             'Scalar types' => ['AnyOfType.json'],
@@ -121,9 +146,16 @@ ERROR,
     public function testNotProvidedObjectLevelAnyOfNotMatchingAnyOptionThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessageMatches(
-            '/^Invalid value for (.*?) declined by composition constraint.\s*' .
-            'Requires to match at least one composition element.\s*$/',
+        // Direct-exception mode lists every composition element in schema order, each rendered
+        // as either "Valid" or "Failed" with its underlying reason.
+        $this->expectExceptionMessageMatches(<<<'REGEX'
+            /^Invalid value for '(.*?)' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                \* Missing required value for 'stringProperty'
+              - Composition element #2: Failed
+                \* Missing required value for 'integerProperty'$/
+            REGEX
         );
 
         $className = $this->generateClassFromFile('ObjectLevelCompositionRequired.json');
@@ -141,12 +173,49 @@ ERROR,
         $object = new $className([]);
         $this->assertEmpty($object->getIntegerProperty());
         $this->assertEmpty($object->getStringProperty());
+        $this->assertPropertyHasJsonPointer($object, 'stringProperty', '/anyOf/0/properties/stringProperty');
+        $this->assertPropertyHasJsonPointer($object, 'integerProperty', '/anyOf/1/properties/integerProperty');
     }
 
     /**
-     * @dataProvider validPropertyTypeDataProvider
-     * @dataProvider nullDataProvider
+     * The composition of a mutable model records the result of each branch, even if no branch declares a property.
+     * The state must be a declared property: writing to an undeclared one creates a dynamic property, which is
+     * deprecated.
      */
+    public function testMutableObjectLevelAnyOfWithoutDeclaredPropertiesDeclaresItsValidationState(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectBranchesWithoutProperties.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $object = new $className(['property' => 1]);
+        $this->assertSame(['property' => 1], $object->meta()->rawInput());
+    }
+
+    /**
+     * The internal validation state of a mutable branch class is no property of the branch: a composition whose
+     * branches declare no property has no modified values to collect and needs no helper method for it.
+     */
+    public function testCompositionOfBranchesWithoutDeclaredPropertiesHasNoModifiedValuesHelper(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NestedCompositionWithoutProperties.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $object = new $className(['property' => 1]);
+        $this->assertSame(['property' => 1], $object->meta()->rawInput());
+
+        $helperMethods = array_filter(
+            (new ReflectionClass($className))->getMethods(),
+            static fn(ReflectionMethod $method): bool => str_starts_with($method->getName(), '_getModifiedValues_'),
+        );
+        $this->assertSame([], $helperMethods);
+    }
+
+    #[DataProvider('validPropertyTypeDataProvider')]
+    #[DataProvider('nullDataProvider')]
     public function testValidProvidedAnyOfTypePropertyIsValid(mixed $propertyValue): void
     {
         $className = $this->generateClassFromFile('AnyOfType.json');
@@ -155,9 +224,7 @@ ERROR,
         $this->assertSame($propertyValue, $object->getProperty());
     }
 
-    /**
-     * @dataProvider annotationDataProvider
-     */
+    #[DataProvider('annotationDataProvider')]
     public function testAnyOfTypePropertyHasTypeAnnotation(
         string $schema,
         string $annotationPattern,
@@ -165,13 +232,19 @@ ERROR,
     ): void {
         $className = $this->generateClassFromFile($schema);
 
-        $this->assertRegExp($annotationPattern, $this->getPropertyTypeAnnotation($className, 'property'));
-        $this->assertRegExp($annotationPattern, $this->getReturnTypeAnnotation($className, 'getProperty'));
+        $this->assertMatchesRegularExpression(
+            $annotationPattern,
+            $this->getPropertyTypeAnnotation($className, 'property'),
+        );
+        $this->assertMatchesRegularExpression(
+            $annotationPattern,
+            $this->getReturnTypeAnnotation($className, 'getProperty'),
+        );
 
         $this->assertCount($generatedClasses, $this->getGeneratedFiles());
     }
 
-    public function annotationDataProvider(): array
+    public static function annotationDataProvider(): array
     {
         return [
             'Multiple scalar types (no merged property)' => [
@@ -186,7 +259,7 @@ ERROR,
             ],
             'Object with scalar type (no merged property - redirect to generated object)' => [
                 'ReferencedObjectSchema.json',
-                '/^string\|ComposedAnyOfTest[\w]*Property[\w]*\|null$/',
+                '/^string\|ComposedAnyOfTest[\w]*Person[\w]*\|null$/',
                 2,
             ],
             'Multiple objects (merged property created)' => [
@@ -202,20 +275,18 @@ ERROR,
         ];
     }
 
-    /**
-     * @dataProvider invalidPropertyTypeDataProvider
-     */
+    #[DataProvider('invalidPropertyTypeDataProvider')]
     public function testInvalidProvidedAnyOfTypePropertyThrowsAnException(mixed $propertyValue): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        $this->expectExceptionMessage("Invalid value for 'property' declined by composition constraint");
 
         $className = $this->generateClassFromFile('AnyOfType.json');
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function validPropertyTypeDataProvider(): array
+    public static function validPropertyTypeDataProvider(): array
     {
         return [
             'empty string' => [''],
@@ -228,7 +299,7 @@ ERROR,
         ];
     }
 
-    public function invalidPropertyTypeDataProvider(): array
+    public static function invalidPropertyTypeDataProvider(): array
     {
         return [
             'float' => [0.92],
@@ -237,10 +308,7 @@ ERROR,
         ];
     }
 
-
-    /**
-     * @dataProvider validPropertyTypeDataProvider
-     */
+    #[DataProvider('validPropertyTypeDataProvider')]
     public function testValidProvidedRequiredAnyOfTypePropertyIsValid(mixed $propertyValue): void
     {
         $className = $this->generateClassFromFile('AnyOfTypeRequired.json');
@@ -249,28 +317,24 @@ ERROR,
         $this->assertSame($propertyValue, $object->getProperty());
     }
 
-    /**
-     * @dataProvider invalidPropertyTypeDataProvider
-     * @dataProvider nullDataProvider
-     */
+    #[DataProvider('invalidPropertyTypeDataProvider')]
+    #[DataProvider('nullDataProvider')]
     public function testInvalidProvidedRequiredAnyOfTypePropertyThrowsAnException(mixed $propertyValue): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        $this->expectExceptionMessage("Invalid value for 'property' declined by composition constraint");
 
         $className = $this->generateClassFromFile('AnyOfTypeRequired.json');
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function nullDataProvider(): array
+    public static function nullDataProvider(): array
     {
         return ['null' => [null]];
     }
 
-    /**
-     * @dataProvider validExtendedPropertyDataProvider
-     */
+    #[DataProvider('validExtendedPropertyDataProvider')]
     public function testExtendedPropertyDefinitionWithValidValues(int | float | null $propertyValue): void
     {
         $className = $this->generateClassFromFile('ExtendedPropertyDefinition.json');
@@ -280,7 +344,7 @@ ERROR,
         $this->assertSame(is_int($propertyValue) ? (float) $propertyValue : $propertyValue, $object->getProperty());
     }
 
-    public function validExtendedPropertyDataProvider(): array
+    public static function validExtendedPropertyDataProvider(): array
     {
         return [
             'one match - int 12' => [12],
@@ -293,37 +357,44 @@ ERROR,
         ];
     }
 
-    /**
-     * @dataProvider invalidExtendedPropertyDataProvider
-     */
+    #[DataProvider('invalidExtendedPropertyDataProvider')]
     public function testExtendedPropertyDefinitionWithInvalidValuesThrowsAnException(
         mixed $propertyValue,
         string $exceptionMessage,
+        string $expectedPointer,
     ): void {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage($exceptionMessage);
+        $className = $this->generateClassFromFile(
+            'ExtendedPropertyDefinition.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
 
-        $className = $this->generateClassFromFile('ExtendedPropertyDefinition.json');
-
-        new $className(['property' => $propertyValue]);
+        try {
+            new $className(['property' => $propertyValue]);
+            $this->fail('Expected exception for invalid value');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString($exceptionMessage, $exception->getMessage());
+            $this->assertSame($expectedPointer, $exception->getJsonPointer()->pointer);
+        }
     }
 
-    public function invalidExtendedPropertyDataProvider(): array
+    public static function invalidExtendedPropertyDataProvider(): array
     {
         return [
-            'int 13' => [13, 'Invalid value for property declined by composition constraint'],
-            'float 9.9' => [9.9, 'Value for property must not be smaller than 10'],
-            'int 8' => [8, 'Value for property must not be smaller than 10'],
-            'bool' => [true, 'Invalid type for property'],
-            'array' => [[], 'Invalid type for property'],
-            'object' => [new stdClass(), 'Invalid type for property'],
-            'string' => ['', 'Invalid type for property'],
+            'int 13' => [
+                13,
+                "Invalid value for 'property' declined by composition constraint",
+                '/properties/property/anyOf',
+            ],
+            'float 9.9' => [9.9, "Value for 'property' must not be smaller than 10", '/properties/property/minimum'],
+            'int 8' => [8, "Value for 'property' must not be smaller than 10", '/properties/property/minimum'],
+            'bool' => [true, "Invalid type for 'property'", '/properties/property/type'],
+            'array' => [[], "Invalid type for 'property'", '/properties/property/type'],
+            'object' => [new stdClass(), "Invalid type for 'property'", '/properties/property/type'],
+            'string' => ['', "Invalid type for 'property'", '/properties/property/type'],
         ];
     }
 
-    /**
-     * @dataProvider composedPropertyWithReferencedSchemaDataProvider
-     */
+    #[DataProvider('composedPropertyWithReferencedSchemaDataProvider')]
     public function testMatchingComposedPropertyWithReferencedSchemaIsValid(
         string $schema,
         ?string $propertyValue,
@@ -334,9 +405,9 @@ ERROR,
         $this->assertSame($propertyValue, $object->getProperty());
     }
 
-    public function composedPropertyWithReferencedSchemaDataProvider(): array
+    public static function composedPropertyWithReferencedSchemaDataProvider(): array
     {
-        return $this->combineDataProvider(
+        return self::combineDataProvider(
             [
                 'ReferencedObjectSchema.json' => ['ReferencedObjectSchema.json'],
                 'ReferencedObjectSchema3.json' => ['ReferencedObjectSchema3.json'],
@@ -348,9 +419,7 @@ ERROR,
         );
     }
 
-    /**
-     * @dataProvider referencedPersonDataProvider
-     */
+    #[DataProvider('referencedPersonDataProvider')]
     public function testMatchingObjectPropertyWithReferencedPersonSchemaIsValid(string $schema): void
     {
         $className = $this->generateClassFromFile($schema);
@@ -362,7 +431,7 @@ ERROR,
         $this->assertSame(42, $object->getProperty()->getAge());
     }
 
-    public function referencedPersonDataProvider(): array
+    public static function referencedPersonDataProvider(): array
     {
         return [
             'ReferencedObjectSchema.json' => ['ReferencedObjectSchema.json'],
@@ -371,7 +440,7 @@ ERROR,
         ];
     }
 
-    public function referencedPetDataProvider(): array
+    public static function referencedPetDataProvider(): array
     {
         return [
             'ReferencedObjectSchema2.json' => ['ReferencedObjectSchema2.json'],
@@ -379,9 +448,7 @@ ERROR,
         ];
     }
 
-    /**
-     * @dataProvider referencedPetDataProvider
-     */
+    #[DataProvider('referencedPetDataProvider')]
     public function testMatchingObjectPropertyWithReferencedPetSchemaIsValid(string $schema): void
     {
         $className = $this->generateClassFromFile($schema);
@@ -392,25 +459,23 @@ ERROR,
         $this->assertSame('Horse', $object->getProperty()->getRace());
     }
 
-    /**
-     * @dataProvider invalidObjectPropertyWithReferencedPersonSchemaDataProvider
-     */
+    #[DataProvider('invalidObjectPropertyWithReferencedPersonSchemaDataProvider')]
     public function testNotMatchingObjectPropertyWithReferencedPersonSchemaThrowsAnException(
         string $schema,
         mixed $propertyValue,
     ): void {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        $this->expectExceptionMessage("Invalid value for 'property' declined by composition constraint");
 
         $className = $this->generateClassFromFile($schema);
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidObjectPropertyWithReferencedPersonSchemaDataProvider(): array
+    public static function invalidObjectPropertyWithReferencedPersonSchemaDataProvider(): array
     {
-        return $this->combineDataProvider(
-            $this->referencedPersonDataProvider(),
+        return self::combineDataProvider(
+            self::referencedPersonDataProvider(),
             [
                 'int' => [0],
                 'float' => [0.92],
@@ -427,25 +492,23 @@ ERROR,
         );
     }
 
-    /**
-     * @dataProvider invalidObjectPropertyWithReferencedPetSchemaDataProvider
-     */
+    #[DataProvider('invalidObjectPropertyWithReferencedPetSchemaDataProvider')]
     public function testNotMatchingObjectPropertyWithReferencedPetSchemaThrowsAnException(
         string $schema,
         mixed $propertyValue,
     ): void {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        $this->expectExceptionMessage("Invalid value for 'property' declined by composition constraint");
 
         $className = $this->generateClassFromFile($schema);
 
         new $className(['property' => $propertyValue]);
     }
 
-    public function invalidObjectPropertyWithReferencedPetSchemaDataProvider(): array
+    public static function invalidObjectPropertyWithReferencedPetSchemaDataProvider(): array
     {
-        return $this->combineDataProvider(
-            $this->referencedPetDataProvider(),
+        return self::combineDataProvider(
+            self::referencedPetDataProvider(),
             [
                 'int' => [0],
                 'float' => [0.92],
@@ -461,15 +524,13 @@ ERROR,
         );
     }
 
-    /**
-     * @dataProvider validComposedObjectDataProvider
-     * @dataProvider validComposedObjectDataProviderRequired
-     * @dataProvider validComposedObjectWithRequiredPropertiesDataProvider
-     */
+    #[DataProvider('validComposedObjectDataProvider')]
+    #[DataProvider('validComposedObjectDataProviderRequired')]
+    #[DataProvider('validComposedObjectWithRequiredPropertiesDataProvider')]
     public function testMatchingPropertyForComposedAnyOfObjectIsValid(
         array $input,
-        ?string $stringPropertyValue,
-        ?int $intPropertyValue,
+        mixed $stringPropertyValue,
+        mixed $intPropertyValue,
     ): void {
         $className = $this->generateClassFromFile('ObjectLevelComposition.json');
 
@@ -478,7 +539,7 @@ ERROR,
         $this->assertSame($intPropertyValue, $object->getIntegerProperty());
     }
 
-    public function validComposedObjectDataProvider(): array
+    public static function validComposedObjectDataProvider(): array
     {
         return [
             'no properties' => [[], null, null],
@@ -487,22 +548,22 @@ ERROR,
         ];
     }
 
-    public function validComposedObjectDataProviderRequired(): array
+    public static function validComposedObjectDataProviderRequired(): array
     {
+        // Raw input values are preserved in both properties regardless of which branch matched.
+        // The non-matching branch's property retains the raw input value (no null-truncation).
         return [
-            'negative int' => [['integerProperty' => -10, 'stringProperty' => -10], null, -10],
-            'zero int' => [['integerProperty' => 0, 'stringProperty' => 0], null, 0],
-            'positive int' => [['integerProperty' => 10, 'stringProperty' => 10], null, 10],
-            'empty string' => [['integerProperty' => '', 'stringProperty' => ''], '', null],
-            'numeric string' => [['integerProperty' => '100', 'stringProperty' => '100'], '100', null],
-            'filled string' => [['integerProperty' => 'Hello', 'stringProperty' => 'Hello'], 'Hello', null],
-            'additional property' => [['integerProperty' => 'A', 'stringProperty' => 'A', 'test' => 1234], 'A', null],
+            'negative int' => [['integerProperty' => -10, 'stringProperty' => -10], -10, -10],
+            'zero int' => [['integerProperty' => 0, 'stringProperty' => 0], 0, 0],
+            'positive int' => [['integerProperty' => 10, 'stringProperty' => 10], 10, 10],
+            'empty string' => [['integerProperty' => '', 'stringProperty' => ''], '', ''],
+            'numeric string' => [['integerProperty' => '100', 'stringProperty' => '100'], '100', '100'],
+            'filled string' => [['integerProperty' => 'Hello', 'stringProperty' => 'Hello'], 'Hello', 'Hello'],
+            'additional property' => [['integerProperty' => 'A', 'stringProperty' => 'A', 'test' => 1234], 'A', 'A'],
         ];
     }
 
-    /**
-     * @dataProvider invalidComposedObjectDataProvider
-     */
+    #[DataProvider('invalidComposedObjectDataProvider')]
     public function testNotMatchingPropertyForComposedAnyOfObjectThrowsAnException(array $input): void
     {
         $this->expectException(ValidationException::class);
@@ -512,7 +573,7 @@ ERROR,
         new $className($input);
     }
 
-    public function invalidComposedObjectDataProvider(): array
+    public static function invalidComposedObjectDataProvider(): array
     {
         return [
             'both invalid types' => [['integerProperty' => '10', 'stringProperty' => 10]],
@@ -523,15 +584,12 @@ ERROR,
         ];
     }
 
-
-    /**
-     * @dataProvider validComposedObjectDataProviderRequired
-     * @dataProvider validComposedObjectWithRequiredPropertiesDataProvider
-     */
+    #[DataProvider('validComposedObjectDataProviderRequired')]
+    #[DataProvider('validComposedObjectWithRequiredPropertiesDataProvider')]
     public function testMatchingPropertyForComposedAnyOfObjectWithRequiredPropertiesIsValid(
         array $input,
-        ?string $stringPropertyValue,
-        ?int $intPropertyValue,
+        mixed $stringPropertyValue,
+        mixed $intPropertyValue,
     ): void {
         $className = $this->generateClassFromFile('ObjectLevelCompositionRequired.json');
 
@@ -540,11 +598,10 @@ ERROR,
         $this->assertSame($intPropertyValue, $object->getIntegerProperty());
     }
 
-    /**
-     * @dataProvider invalidComposedObjectDataProvider
-     */
-    public function testNotMatchingPropertyForComposedAnyOfObjectWithRequiredPropertiesThrowsAnException(array $input): void
-    {
+    #[DataProvider('invalidComposedObjectDataProvider')]
+    public function testNotMatchingPropertyForComposedAnyOfObjectWithRequiredPropertiesThrowsAnException(
+        array $input,
+    ): void {
         $this->expectException(ValidationException::class);
 
         $className = $this->generateClassFromFile('ObjectLevelCompositionRequired.json');
@@ -552,7 +609,7 @@ ERROR,
         new $className($input);
     }
 
-    public function validComposedObjectWithRequiredPropertiesDataProvider(): array
+    public static function validComposedObjectWithRequiredPropertiesDataProvider(): array
     {
         return [
             'only int property' => [['integerProperty' => 4], null, 4],
@@ -562,9 +619,7 @@ ERROR,
         ];
     }
 
-    /**
-     * @dataProvider validationInSetterDataProvider
-     */
+    #[DataProvider('validationInSetterDataProvider')]
     public function testValidationInSetterMethods(
         GeneratorConfiguration $generatorConfiguration,
         string $exceptionMessageBothInvalid,
@@ -616,27 +671,123 @@ ERROR,
         $this->assertNull($object->getStringProperty());
     }
 
-    public function validationInSetterDataProvider(): array
+    public static function validationInSetterDataProvider(): array
     {
         return [
             'Exception Collection' => [
                 (new GeneratorConfiguration())->setCollectErrors(true),
                 <<<ERROR
-declined by composition constraint.
-  Requires to match at least one composition element.
-  - Composition element #1: Failed
-    * Invalid type for stringProperty. Requires string, got NULL
-  - Composition element #2: Failed
-    * Invalid type for integerProperty. Requires int, got NULL
-ERROR
+                declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid type for 'stringProperty': requires 'string', got 'NULL'
+                  - Composition element #2: Failed
+                    * Invalid type for 'integerProperty': requires 'int', got 'NULL'
+                ERROR,
             ],
             'Direct Exception' => [
                 (new GeneratorConfiguration())->setCollectErrors(false),
                 <<<ERROR
-declined by composition constraint.
-  Requires to match at least one composition element.
-ERROR
+                declined by composition constraint
+                  Requires to match at least one composition element
+                ERROR,
             ],
         ];
+    }
+
+    /**
+     * A property-level anyOf where one branch has no type keyword accepts every value,
+     * making the anyOf always satisfiable. The property has no effective type restriction
+     * and must carry no type hint (mixed).
+     */
+    public function testPropertyLevelAnyOfWithUntypedBranchProducesMixedType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PropertyLevelAnyOfUntypedBranch.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertSame('mixed', $this->getReturnType($className, 'getProperty')->getName());
+        $this->assertSame('mixed', $this->getParameterType($className, 'setProperty')->getName());
+    }
+
+    /**
+     * The class merged from the objects of a composition provides the properties of every object, also of an object
+     * with `uniqueItems`.
+     */
+    public function testMergedClassProvidesThePropertiesOfAnObjectWithUniqueItems(): void
+    {
+        $className = $this->generateClassFromFile('ObjectWithUniqueItems.json');
+
+        $owner = (new $className(['owner' => ['name' => 'Ann', 'tags' => ['a', 'b'], 'id' => 5]]))->getOwner();
+        $this->assertSame('Ann', $owner->getName());
+        $this->assertSame(['a', 'b'], $owner->getTags());
+        $this->assertSame(5, $owner->getId());
+    }
+
+    /**
+     * The only object of a composition holds a further composition with objects. The model of the branch was created
+     * a second time from the models it already held: the inner composition received a model instead of the provided
+     * data, so a valid value caused a TypeError or was rejected.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testCompositionInsideTheOnlyObjectBranch(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile('CompositionInsideTheOnlyObjectBranch.json', $configuration);
+
+        $propertyNames = ['anyOfScalar', 'anyOfObjects', 'oneOfObjects', 'conditional', 'single', 'default'];
+        foreach ($propertyNames as $propertyName) {
+            $object = new $className([$propertyName => ['inner' => ['a' => 1]]]);
+            $this->assertSame(1, $object->{'get' . ucfirst($propertyName)}()->getInner()->getA(), $propertyName);
+        }
+
+        // the second object of the inner composition matches
+        foreach (['anyOfObjects', 'oneOfObjects', 'conditional', 'single'] as $propertyName) {
+            $object = new $className([$propertyName => ['inner' => ['b' => 2]]]);
+            $this->assertSame(2, $object->{'get' . ucfirst($propertyName)}()->getInner()->getB(), $propertyName);
+        }
+
+        // a value which is no object, in the inner and in the outer composition
+        $this->assertSame('x', (new $className(['anyOfScalar' => ['inner' => 'x']]))->getAnyOfScalar()->getInner());
+        $this->assertSame('x', (new $className(['anyOfScalar' => 'x']))->getAnyOfScalar());
+
+        $items = (new $className(['items' => ['inner' => [['a' => 1], ['b' => 2]]]]))->getItems()->getInner();
+        $this->assertSame(1, $items[0]->getA());
+        $this->assertSame(2, $items[1]->getB());
+
+        $recursive = (new $className(['recursive' => ['child' => ['child' => ['child' => 'x', 'a' => 3], 'a' => 2]]]))
+            ->getRecursive();
+        $this->assertSame(2, $recursive->getChild()->getA());
+        $this->assertSame(3, $recursive->getChild()->getChild()->getA());
+        $this->assertSame('x', $recursive->getChild()->getChild()->getChild());
+
+        // the raw input of the branch is the provided data, without the default and the models of the branch
+        $default = (new $className(['default' => ['inner' => ['a' => 1]]]))->getDefault();
+        $this->assertSame(5, $default->getInner()->getFallback());
+        $this->assertSame(['inner' => ['a' => 1]], $default->meta()->rawInput());
+
+        // The branch which describes the object itself is preferred. If it fails, the value is the model of the other
+        // branch, the failed branch can't reject the value.
+        $this->assertSame(2, (new $className(['besideNested' => ['a' => 1, 'b' => 2]]))->getBesideNested()->getB());
+        $this->assertSame(1, (new $className(['besideNested' => ['a' => 1, 'b' => 'x']]))->getBesideNested()->getA());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['anyOfScalar' => ['inner' => ['a' => 'x']]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<'MSG'
+            Invalid value for 'anyOfScalar' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'inner' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Invalid type for 'a': requires 'int', got 'string'
+                  - Composition element #2: Failed
+                    * Invalid type for 'inner': requires 'string', got 'object'
+              - Composition element #2: Failed
+                * Invalid type for 'anyOfScalar': requires 'string', got 'object'
+            MSG,
+        );
     }
 }

@@ -1,0 +1,55 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "string",
+      "%1$s": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "requiredProperty": {
+      "type": "string",
+      "%1$s": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "conditionalProperty": {
+      "type": "string",
+      "if": {
+        "minLength": 5
+      },
+      "then": {
+        "type": "null"
+      },
+      "else": {
+        "type": "string"
+      }
+    },
+    "requiredConditionalProperty": {
+      "type": "string",
+      "if": {
+        "minLength": 5
+      },
+      "then": {
+        "type": "null"
+      },
+      "else": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "requiredProperty",
+    "requiredConditionalProperty"
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "definitions": {
+    "unblocked": {
+      "not": {
+        "required": [
+          "blocked"
+        ]
+      }
+    }
+  },
+  "$ref": "#/definitions/unblocked"
+}

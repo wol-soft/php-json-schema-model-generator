@@ -1,23 +1,25 @@
-is_array($value) && (function (&$items) {
+is_array($value) && (function (&$items){{ capturedVariables }} {
     if (empty($items)) {
-        return true;
+        return {% if allowNoMatch %}false{% else %}true{% endif %};
     }
 
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
 
-    foreach ($items as &$value) {
+    {% if trackBranchMatches or slotKeyLiteral %}
+        $matchedIndices = [];
+    {% endif %}
+
+    foreach ($items as $index => &$value) {
         try {
             {% if generatorConfiguration.collectErrors() %}
                 $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
             {% endif %}
 
-            {{ viewHelper.resolvePropertyDecorator(property) }}
+            {{ viewHelper.resolvePropertyDecorator(property, false, 3) }}
 
-            {% foreach property.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema) }}
-            {% endforeach %}
+            {{ viewHelper.renderExtractedValidators(property, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
                 if ($this->_errorRegistry->getErrors()) {
@@ -27,9 +29,18 @@ is_array($value) && (function (&$items) {
                 $this->_errorRegistry = $originalErrorRegistry;
             {% endif %}
 
-            // one matched item is enough to pass the contains check
-            return false;
-        } catch (\Exception $e) {
+            {% if trackBranchMatches or slotKeyLiteral %}
+                $matchedIndices[$index] = true;
+            {% endif %}
+
+            {% if countMatches %}
+                $containsMatches++;
+            {% endif %}
+            {% if not countMatches and not trackBranchMatches and not slotKeyLiteral %}
+                // one matched item is enough; no need to keep iterating
+                return false;
+            {% endif %}
+        } catch ({{ viewHelper.validationResultExceptions() }}) {
             continue;
         }
     }
@@ -38,5 +49,25 @@ is_array($value) && (function (&$items) {
         $this->_errorRegistry = $originalErrorRegistry;
     {% endif %}
 
-    return true;
+    {% if trackBranchMatches %}
+        // The branch may hold further contains (the one of a definition next to the one next to its reference), which
+        // hand over their matches as well: the matches of this one decide whether it is valid.
+        // A definition may be referenced by a composition whose evaluated items nobody reads as well, it has no list.
+        $branchContainsMatches = ($branchContainsMatches ?? []) + $matchedIndices;
+    {% endif %}
+
+    {% if slotKeyLiteral %}
+        // The unevaluatedItems of the same schema object sees the matched indices as evaluated.
+        $this->_compositionAnnotated[{{ slotKeyLiteral }}] = $matchedIndices;
+    {% endif %}
+
+    {% if countMatches %}
+        return {% if allowNoMatch %}false{% else %}$containsMatches === 0{% endif %};
+    {% else %}
+        {% if trackBranchMatches or slotKeyLiteral %}
+            return empty($matchedIndices);
+        {% else %}
+            return true;
+        {% endif %}
+    {% endif %}
 })($value)

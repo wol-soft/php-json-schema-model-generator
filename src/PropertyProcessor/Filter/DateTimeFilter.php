@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\PropertyProcessor\Filter;
 
@@ -8,22 +8,10 @@ use PHPModelGenerator\Filter\DateTime;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 
 /**
- * Class DateTimeFilter
- *
- * Trims a string
- *
- * @package PHPModelGenerator\PropertyProcessor\Filter
+ * Transforms a date string into a DateTime object
  */
 class DateTimeFilter implements TransformingFilterInterface
 {
-    /**
-     * @inheritDoc
-     */
-    public function getAcceptedTypes(): array
-    {
-        return ['string', 'null'];
-    }
-
     /**
      * @inheritDoc
      */

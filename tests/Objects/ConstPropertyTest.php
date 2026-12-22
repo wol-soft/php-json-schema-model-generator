@@ -18,13 +18,13 @@ use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionMethod;
 use stdClass;
 
-/**
- * Class ConstPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
+#[ApplicableDrafts]
 class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
@@ -42,9 +42,8 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $object->getIntegerProperty());
     }
 
-    /**
-     * @dataProvider nestedConstStructureDataProvider
-     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('nestedConstStructureDataProvider')]
     public function testNotProvidedOptionalNestedConstPropertyIsValid(string $file): void
     {
         $className = $this->generateClassFromFile($file);
@@ -54,7 +53,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getProperty());
     }
 
-    public function nestedConstStructureDataProvider(): array
+    public static function nestedConstStructureDataProvider(): array
     {
         return [
             'array tuple' => ['ArrayTupleConstProperty.json'],
@@ -63,9 +62,8 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider validArrayConstValues
-     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validArrayConstValues')]
     public function testProvidedArrayConstPropertyIsValid(string $file, ?array $value): void
     {
         $className = $this->generateClassFromFile($file);
@@ -75,9 +73,9 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($value, $object->getProperty());
     }
 
-    public function validArrayConstValues(): array
+    public static function validArrayConstValues(): array
     {
-        return $this->combineDataProvider(
+        return self::combineDataProvider(
             [
                 'array tuple' => ['ArrayTupleConstProperty.json'],
                 'array item'  => ['ArrayItemConstProperty.json'],
@@ -90,9 +88,8 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @dataProvider invalidArrayConstDataProvider
-     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('invalidArrayConstDataProvider')]
     public function testNotMatchingArrayConstPropertyThrowsAnException(
         string $file,
         string $exception,
@@ -105,9 +102,9 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => $value]);
     }
 
-    public function invalidArrayConstDataProvider(): array
+    public static function invalidArrayConstDataProvider(): array
     {
-        return $this->combineDataProvider(
+        return self::combineDataProvider(
             [
                 'array tuple' => ['ArrayTupleConstProperty.json', InvalidTupleException::class],
                 'array item'  => ['ArrayItemConstProperty.json', InvalidItemException::class],
@@ -120,9 +117,8 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @dataProvider nestedConstStructureDataProvider
-     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('nestedConstStructureDataProvider')]
     public function testNullForNestedConstPropertyWithImplicitNullDisabledThrowsAnException(string $file): void
     {
         $this->expectException(ValidationException::class);
@@ -132,9 +128,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => null]);
     }
 
-    /**
-     * @dataProvider validOneOfDataProvider
-     */
+    #[DataProvider('validOneOfDataProvider')]
     public function testProvidedOneOfConstPropertyIsValid(mixed $propertyValue): void
     {
         $className = $this->generateClassFromFile('OneOfConstProperty.json');
@@ -144,7 +138,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($propertyValue, $object->getProperty());
     }
 
-    public function validOneOfDataProvider(): array
+    public static function validOneOfDataProvider(): array
     {
         return [
             'first branch'  => ['red'],
@@ -156,7 +150,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     public function testNotMatchingOneOfPropertyThrowsAnException(): void
     {
         $this->expectException(OneOfException::class);
-        $this->expectExceptionMessage('Invalid value for property declined by composition constraint');
+        $this->expectExceptionMessage("Invalid value for 'property' declined by composition constraint");
 
         $className = $this->generateClassFromFile('OneOfConstProperty.json');
 
@@ -164,23 +158,35 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidPropertyDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidPropertyDataProvider')]
     public function testNotMatchingProvidedDataThrowsAnException(mixed $propertyValue): void
     {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid value for stringProperty declined by const constraint');
-
         $className = $this->generateClassFromFile('ConstProperty.json', null, false, false);
 
-        new $className(['stringProperty' => $propertyValue]);
+        try {
+            new $className(['stringProperty' => $propertyValue]);
+            $this->fail('Expected ValidationException');
+        } catch (ValidationException $exception) {
+            $this->assertSame(
+                sprintf(
+                    "Value for 'stringProperty' must be %s, got %s",
+                    json_encode('MyConstValue'),
+                    json_encode($propertyValue),
+                ),
+                $exception->getMessage(),
+            );
+            $this->assertSame(
+                '/properties/stringProperty/const',
+                $exception->getJsonPointer()->pointer,
+            );
+        }
     }
 
-    public function invalidPropertyDataProvider(): array
+    public static function invalidPropertyDataProvider(): array
     {
         return [
             'int' => [0],
@@ -224,12 +230,11 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider requiredAndOptionalPropertiesDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('requiredAndOptionalPropertiesDataProvider')]
     public function testProvidedConstPropertiesIsValidWithDifferentImplicitNull(
         bool $implicitNull,
         string $reqPropertyValue,
@@ -237,7 +242,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     ): void {
         $className = $this->generateClassFromFile(
             'RequiredAndOptionalConstProperties.json',
-            new GeneratorConfiguration(),
+            (new GeneratorConfiguration())->setImmutable(false),
             false,
             $implicitNull,
         );
@@ -255,8 +260,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('string', $returnType->getName());
         $this->assertFalse($returnType->allowsNull());
 
-        $this->assertSame('string', $this->getParameterTypeAnnotation($className, 'setRequiredProperty'),
-        );
+        $this->assertSame('string', $this->getParameterTypeAnnotation($className, 'setRequiredProperty'),);
         $setAgeParamType = $this->getParameterType($className, 'setRequiredProperty');
         $this->assertSame('string', $setAgeParamType->getName());
         $this->assertFalse($returnType->allowsNull());
@@ -278,10 +282,10 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($implicitNull, $setAgeParamType->allowsNull());
     }
 
-    public function requiredAndOptionalPropertiesDataProvider(): array
+    public static function requiredAndOptionalPropertiesDataProvider(): array
     {
-        return $this->combineDataProvider(
-            $this->implicitNullDataProvider(),
+        return self::combineDataProvider(
+            self::implicitNullDataProvider(),
             [
                 ['red', 'green'],
             ],
@@ -296,7 +300,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     public function testNotProvidedRequiredPropertyThrowsAnException(): void
     {
         $this->expectException(RequiredValueException::class);
-        $this->expectExceptionMessage('Missing required value for requiredProperty');
+        $this->expectExceptionMessage("Missing required value for 'requiredProperty'");
 
         $className = $this->generateClassFromFile('RequiredAndOptionalConstProperties.json');
 
@@ -304,19 +308,17 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidRequiredAndOptionalConstPropertiesDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidRequiredAndOptionalConstPropertiesDataProvider')]
     public function testNotMatchingRequiredAndOptionalProvidedDataThrowsAnException(
         bool $implicitNull,
         string $reqPropertyValue,
         ?string $optPropertyValue,
         string $exceptionMessage
-    ): void
-    {
+    ): void {
         $className = $this->generateClassFromFile(
             'RequiredAndOptionalConstProperties.json',
             new GeneratorConfiguration(),
@@ -330,23 +332,37 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['requiredProperty' => $reqPropertyValue, 'optionalProperty' => $optPropertyValue]);
     }
 
-    public function invalidRequiredAndOptionalConstPropertiesDataProvider(): array
+    public static function invalidRequiredAndOptionalConstPropertiesDataProvider(): array
     {
-        return $this->combineDataProvider(
-            $this->implicitNullDataProvider(),
+        return self::combineDataProvider(
+            self::implicitNullDataProvider(),
             [
-                ['blue', 'green', 'Invalid value for requiredProperty declined by const constraint'],
-                ['blue', null, 'Invalid value for requiredProperty declined by const constraint'],
-                ['red', 'blue', 'Invalid value for optionalProperty declined by const constraint'],
-                ['red', '0', 'Invalid value for optionalProperty declined by const constraint'],
-                ['red', '', 'Invalid value for optionalProperty declined by const constraint'],
+                ['blue', 'green', 'Value for \'requiredProperty\' must be "red", got "blue"'],
+                ['blue', null, 'Value for \'requiredProperty\' must be "red", got "blue"'],
+                ['red', 'blue', 'Value for \'optionalProperty\' must be "green", got "blue"'],
+                ['red', '0', 'Value for \'optionalProperty\' must be "green", got "0"'],
+                ['red', '', 'Value for \'optionalProperty\' must be "green", got ""'],
             ],
         );
     }
 
+    public function testConstPropertyHasNoSetterWhenImmutable(): void
+    {
+        $className = $this->generateClassFromFile('RequiredAndOptionalConstProperties.json');
+
+        $object = new $className(['requiredProperty' => 'red']);
+
+        $this->assertTrue(is_callable([$object, 'getRequiredProperty']));
+        $this->assertFalse(is_callable([$object, 'setRequiredProperty']));
+        $this->assertTrue(is_callable([$object, 'getOptionalProperty']));
+        $this->assertFalse(is_callable([$object, 'setOptionalProperty']));
+    }
+
     /**
-     * @dataProvider implicitNullDataProvider
+     * A null const types the property `null`. An optional one is nullable as well, which a `?null` type hint can't
+     * express (PHP rejects it when the class is loaded), so its type hint stays `null`.
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testProvidedNullValueConstPropertyIsValid(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile('NullValueConstProperty.json', implicitNull: $implicitNull);
@@ -354,21 +370,50 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['nullProperty' => null]);
 
         $this->assertNull($object->getNullProperty());
+        $this->assertNull($object->getOptionalNullProperty());
+        $this->assertSame(
+            'null',
+            (string) (new ReflectionMethod($className, 'getOptionalNullProperty'))->getReturnType(),
+        );
+
+        $object = new $className(['nullProperty' => null, 'optionalNullProperty' => null]);
+
+        $this->assertNull($object->getOptionalNullProperty());
     }
 
     /**
-     * @dataProvider validConstAdditionalPropertiesDataProvider
+     * With implicit null an optional property accepts null besides its declared type, so a null const of a string
+     * property is acceptable, and the property is typed `null`.
      */
+    public function testOptionalStringPropertyWithNullConstAcceptsNullWithImplicitNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'OptionalStringNullConstProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+            implicitNull: true,
+        );
+
+        $this->assertNull((new $className([]))->getNullProperty());
+        $this->assertNull((new $className(['nullProperty' => null]))->getNullProperty());
+        $this->assertSame('null', (string) (new ReflectionMethod($className, 'getNullProperty'))->getReturnType());
+        $this->assertSame(
+            'null',
+            (string) (new ReflectionMethod($className, 'setNullProperty'))->getParameters()[0]->getType(),
+        );
+        $this->assertNull((new $className([]))->setNullProperty(null)->getNullProperty());
+    }
+
+    #[DataProvider('validConstAdditionalPropertiesDataProvider')]
     public function testValidConstAdditionalProperties(array $value): void
     {
         $className = $this->generateClassFromFile('AdditionalPropertiesConst.json');
 
         $object = new $className($value);
 
-        $this->assertSame($value, $object->getRawModelDataInput());
+        $this->assertSame($value, $object->meta()->rawInput());
     }
 
-    public function validConstAdditionalPropertiesDataProvider(): array
+    public static function validConstAdditionalPropertiesDataProvider(): array
     {
         return [
             'no properties'       => [[]],
@@ -377,20 +422,18 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidConstAdditionalPropertiesDataProvider
-     */
+    #[DataProvider('invalidConstAdditionalPropertiesDataProvider')]
     public function testInvalidConstAdditionalPropertiesThrowsAnException(array $value): void
     {
         $this->expectException(InvalidAdditionalPropertiesException::class);
-        $this->expectExceptionMessageMatches('/Invalid value for additional property declined by const constraint/');
+        $this->expectExceptionMessageMatches('/Value for \'additional property\' must be "red", got /');
 
         $className = $this->generateClassFromFile('AdditionalPropertiesConst.json');
 
         new $className($value);
     }
 
-    public function invalidConstAdditionalPropertiesDataProvider(): array
+    public static function invalidConstAdditionalPropertiesDataProvider(): array
     {
         return [
             'null'                           => [['property1' => null]],
@@ -399,19 +442,17 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider validConstPatternPropertiesDataProvider
-     */
+    #[DataProvider('validConstPatternPropertiesDataProvider')]
     public function testValidConstPatternProperties(array $value): void
     {
         $className = $this->generateClassFromFile('PatternPropertiesConst.json');
 
         $object = new $className($value);
 
-        $this->assertSame($value, $object->getRawModelDataInput());
+        $this->assertSame($value, $object->meta()->rawInput());
     }
 
-    public function validConstPatternPropertiesDataProvider(): array
+    public static function validConstPatternPropertiesDataProvider(): array
     {
         return [
             'no properties'         => [[]],
@@ -421,13 +462,11 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidConstAdditionalPropertiesDataProvider
-     */
+    #[DataProvider('invalidConstAdditionalPropertiesDataProvider')]
     public function testInvalidConstPatternPropertiesThrowsAnException(array $value): void
     {
         $this->expectException(InvalidPatternPropertiesException::class);
-        $this->expectExceptionMessageMatches('/Invalid value for pattern property declined by const constraint/');
+        $this->expectExceptionMessageMatches('/Value for \'pattern property\' must be "red", got /');
 
         $className = $this->generateClassFromFile('PatternPropertiesConst.json');
 
@@ -435,9 +474,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
 
-    /**
-     * @dataProvider validConstArrayContainsDataProvider
-     */
+    #[DataProvider('validConstArrayContainsDataProvider')]
     public function testValidConstArrayContains(array $value): void
     {
         $className = $this->generateClassFromFile('ArrayContainsConst.json');
@@ -447,7 +484,7 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($value, $object->getProperty());
     }
 
-    public function validConstArrayContainsDataProvider(): array
+    public static function validConstArrayContainsDataProvider(): array
     {
         return [
             'one item'                    => [['red']],
@@ -456,20 +493,18 @@ class ConstPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    /**
-     * @dataProvider invalidConstArrayContainsDataProvider
-     */
+    #[DataProvider('invalidConstArrayContainsDataProvider')]
     public function testInvalidConstArrayContainsThrowsAnException(array $value): void
     {
         $this->expectException(ContainsException::class);
-        $this->expectExceptionMessage('No item in array property matches contains constraint');
+        $this->expectExceptionMessage("No item in array 'property' matches the 'contains' constraint");
 
         $className = $this->generateClassFromFile('ArrayContainsConst.json');
 
         new $className(['property' => $value]);
     }
 
-    public function invalidConstArrayContainsDataProvider(): array
+    public static function invalidConstArrayContainsDataProvider(): array
     {
         return [
             'empty array'        => [[]],

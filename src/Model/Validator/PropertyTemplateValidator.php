@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator;
 
@@ -9,33 +9,21 @@ use PHPMicroTemplate\Render;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
+use PHPModelGenerator\Utils\RenderFactory;
+use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class PropertyTemplateValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PropertyTemplateValidator extends AbstractPropertyValidator
 {
-    /** @var array */
-    protected $templateValues;
     /** @var Schema|null */
     protected $scope;
 
-    static private ?Render $renderer = null;
-
-    /**
-     * PropertyTemplateValidator constructor.
-     */
     public function __construct(
         PropertyInterface $property,
         protected string $template,
-        array $templateValues,
+        protected array $templateValues,
         string $exceptionClass,
         array $exceptionParams = [],
     ) {
-        $this->templateValues = $templateValues;
-
         parent::__construct($property, $exceptionClass, $exceptionParams);
     }
 
@@ -47,7 +35,9 @@ class PropertyTemplateValidator extends AbstractPropertyValidator
             $this->templateValues['schema'] = $schema;
         }
 
-        $this->templateValues['isBaseValidator'] = in_array($this, $schema->getBaseValidators());
+        // Identity, not equality: only this very instance is a base validator of the schema. A loose comparison
+        // would compare whole object graphs and could match an equal validator of a property.
+        $this->templateValues['isBaseValidator'] = in_array($this, $schema->getBaseValidators(), true);
     }
 
     /**
@@ -58,11 +48,16 @@ class PropertyTemplateValidator extends AbstractPropertyValidator
     public function getCheck(): string
     {
         try {
-            return $this->getRenderer()->renderTemplate(
+            // trailing whitespace carries no meaning for a PHP expression check, but a template ending on its own
+            // line (the common case) would otherwise leave a blank line behind wherever the check gets embedded
+            return rtrim($this->getRenderer()->renderTemplate(
                 $this->template,
                 // make sure the current bound property is available in the template
-                $this->templateValues + ['property' => $this->property],
-            );
+                $this->templateValues + [
+                    'property' => $this->property,
+                    'propertyNameLiteral' => RenderHelper::exportScalar($this->property->getName()),
+                ],
+            ));
         } catch (PHPMicroTemplateException $exception) {
             throw new RenderException("Can't render property validation template {$this->template}", 0, $exception);
         }
@@ -70,12 +65,8 @@ class PropertyTemplateValidator extends AbstractPropertyValidator
 
     protected function getRenderer(): Render
     {
-        if (!self::$renderer) {
-            self::$renderer = new Render(
-                join(DIRECTORY_SEPARATOR, [__DIR__, '..', '..', 'Templates']) . DIRECTORY_SEPARATOR,
-            );
-        }
-
-        return self::$renderer;
+        return RenderFactory::create(
+            join(DIRECTORY_SEPARATOR, [__DIR__, '..', '..', 'Templates']) . DIRECTORY_SEPARATOR,
+        );
     }
 }

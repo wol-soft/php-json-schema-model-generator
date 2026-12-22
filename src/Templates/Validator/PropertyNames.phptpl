@@ -1,4 +1,4 @@
-(function ($propertyNames) use (&$invalidProperties) {
+(function ($propertyNames) use (&$invalidProperties, $modelData) {
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
@@ -13,7 +13,7 @@
             {% endif %}
 
             {% foreach nameValidationProperty.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema) }}
+                {{ viewHelper.renderValidator(validator, schema, 3) }}
             {% endforeach %}
 
             {% if generatorConfiguration.collectErrors() %}
@@ -21,11 +21,11 @@
                     $invalidProperties[$value] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $e) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid property names
             isset($invalidProperties[$value])
-                ? $invalidProperties[$value][] = $e
-                : $invalidProperties[$value] = [$e];
+                ? $invalidProperties[$value][] = $exception
+                : $invalidProperties[$value] = [$exception];
         }
     }
 

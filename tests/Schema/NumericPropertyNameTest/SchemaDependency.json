@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "1000": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "dependencies": {
+    "name": {
+      "required": [
+        "1000"
+      ],
+      "properties": {
+        "1000": {
+          "minLength": 3
+        }
+      }
+    }
+  }
+}

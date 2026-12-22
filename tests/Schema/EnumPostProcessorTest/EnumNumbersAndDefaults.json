@@ -1,0 +1,107 @@
+{
+  "type": "object",
+  "properties": {
+    "integerWithIntegralFloat": {
+      "type": "integer",
+      "enum": [
+        1.0,
+        2
+      ],
+      "enum-map": {
+        "one": 1.0,
+        "two": 2
+      },
+      "default": 1.0
+    },
+    "numberWithIntegerDefault": {
+      "type": "number",
+      "enum": [
+        1.5,
+        2.0
+      ],
+      "enum-map": {
+        "low": 1.5,
+        "high": 2.0
+      },
+      "default": 2
+    },
+    "stringWithNullDefault": {
+      "type": "string",
+      "enum": [
+        "first",
+        "second"
+      ],
+      "default": null
+    },
+    "equalNumbers": {
+      "enum": [
+        1,
+        1.0,
+        2
+      ],
+      "enum-map": {
+        "one": 1,
+        "oneFloat": 1.0,
+        "two": 2
+      }
+    },
+    "stringWithPatternPropertyDefault": {
+      "type": "string",
+      "enum": [
+        "first",
+        "second"
+      ]
+    },
+    "mixedNumbers": {
+      "enum": [
+        1,
+        2.5
+      ],
+      "enum-map": {
+        "one": 1,
+        "twoAndAHalf": 2.5
+      }
+    },
+    "numberWithIntegerValue": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ],
+      "enum-map": {
+        "one": 1,
+        "twoAndAHalf": 2.5
+      }
+    },
+    "numberWithIntegerValues": {
+      "type": "number",
+      "enum": [
+        1,
+        2
+      ],
+      "enum-map": {
+        "one": 1,
+        "two": 2
+      }
+    },
+    "intOrNumberWithIntegerValues": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1,
+        2
+      ],
+      "enum-map": {
+        "one": 1,
+        "two": 2
+      }
+    }
+  },
+  "patternProperties": {
+    "^stringWithPatternPropertyDefault$": {
+      "default": "second"
+    }
+  }
+}

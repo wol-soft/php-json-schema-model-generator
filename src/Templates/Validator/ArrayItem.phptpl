@@ -9,22 +9,20 @@ is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelD
         {% endif %}
 
         try {
-            {{ viewHelper.resolvePropertyDecorator(nestedProperty) }}
+            {{ viewHelper.resolvePropertyDecorator(nestedProperty, false, 3) }}
 
-            {% foreach nestedProperty.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema) }}
-            {% endforeach %}
+            {{ viewHelper.renderValidators(nestedProperty, schema, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
                 if ($this->_errorRegistry->getErrors()) {
                     $invalidItems{{ suffix }}[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $e) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid items
             isset($invalidItems{{ suffix }}[$index])
-                ? $invalidItems{{ suffix }}[$index][] = $e
-                : $invalidItems{{ suffix }}[$index] = [$e];
+                ? $invalidItems{{ suffix }}[$index][] = $exception
+                : $invalidItems{{ suffix }}[$index] = [$exception];
         }
     }
 

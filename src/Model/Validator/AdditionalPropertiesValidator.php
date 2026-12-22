@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator;
 
@@ -8,20 +8,18 @@ use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\PropertyProcessor\PropertyMetaDataCollection;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
-use PHPModelGenerator\PropertyProcessor\PropertyProcessorFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\RenderHelper;
 
 /**
- * Class AdditionalPropertiesValidator
- *
- * @package PHPModelGenerator\Model\Validator
+ * Validates the keys of an object which are not declared as properties by a schema. Also the base of the validator for
+ * the additional items of a tuple array, which reads the items as the properties of the array.
  */
-class AdditionalPropertiesValidator extends PropertyTemplateValidator
+class AdditionalPropertiesValidator extends PropertyTemplateValidator implements ObjectUpdateDependentValidatorInterface
 {
     protected const PROPERTY_NAME = 'additional property';
 
@@ -30,12 +28,27 @@ class AdditionalPropertiesValidator extends PropertyTemplateValidator
 
     protected const EXCEPTION_CLASS = InvalidAdditionalPropertiesException::class;
 
-    private PropertyInterface $validationProperty;
-    private bool $collectAdditionalProperties = false;
+    /**
+     * The kind of the method validating an additional value (see RenderHelper::renderExtractedValidators()). The
+     * validators of the value run in a scope of their own: the validators of an array value (additional items,
+     * contains, ...) would otherwise assign the variables of this validator which the closure shares with its
+     * surroundings (`$properties`, `$invalidProperties`) and change the value and the invalid entries of the
+     * additional property being validated.
+     */
+    protected const EXTRACTED_VALIDATION_KIND = 'AdditionalProperty';
 
     /**
-     * AdditionalPropertiesValidator constructor.
-     *
+     * Whether the validator belongs to an array property. The check has to skip a value which is no array (a property
+     * which isn't provided, an untyped property), the value of an object is always the model data.
+     */
+    protected const VALIDATES_ARRAY = false;
+
+    private readonly PropertyInterface $validationProperty;
+    private bool $collectAdditionalProperties = false;
+    /** @var string[] */
+    private readonly array $declaredProperties;
+
+    /**
      * @throws SchemaException
      */
     public function __construct(
@@ -44,21 +57,28 @@ class AdditionalPropertiesValidator extends PropertyTemplateValidator
         JsonSchema $propertiesStructure,
         ?string $propertyName = null,
     ) {
-        $propertyFactory = new PropertyFactory(new PropertyProcessorFactory());
+        $propertyFactory = new PropertyFactory();
 
         $this->validationProperty = $propertyFactory->create(
-            new PropertyMetaDataCollection([static::PROPERTY_NAME]),
             $schemaProcessor,
             $schema,
             static::PROPERTY_NAME,
-            $propertiesStructure->withJson($propertiesStructure->getJson()[static::ADDITIONAL_PROPERTIES_KEY]),
+            $propertiesStructure->navigate(static::ADDITIONAL_PROPERTIES_KEY),
+            true,
         );
 
         $this->validationProperty->onResolve(function (): void {
             $this->resolve();
         });
 
-        $patternProperties = array_keys($schema->getJsonSchema()->getJson()['patternProperties'] ?? []);
+        // The patterns describe the keys of an object. The schema is the class declaring an array property, its
+        // patterns have nothing to do with the indices of the array.
+        $patternProperties = static::VALIDATES_ARRAY
+            ? []
+            : array_keys($schema->getJsonSchema()->getJson()['patternProperties'] ?? []);
+        $declaredProperties = array_keys($propertiesStructure->getJson()[static::PROPERTIES_KEY] ?? []);
+        // numeric property names are integer array keys
+        $this->declaredProperties = array_map('strval', $declaredProperties);
 
         parent::__construct(
             new Property($propertyName ?? $schema->getClassName(), null, $propertiesStructure),
@@ -66,10 +86,11 @@ class AdditionalPropertiesValidator extends PropertyTemplateValidator
             [
                 'schema' => $schema,
                 'validationProperty' => $this->validationProperty,
-                'additionalProperties' => RenderHelper::varExportArray(
-                    array_keys($propertiesStructure->getJson()[static::PROPERTIES_KEY] ?? []),
-                ),
-                'patternProperties' => $patternProperties ? RenderHelper::varExportArray($patternProperties) : null,
+                'typeGuard' => static::VALIDATES_ARRAY ? 'is_array($value) && ' : '',
+                'additionalProperties' => RenderHelper::varExportArray($declaredProperties),
+                'patternProperties' => $patternProperties
+                    ? RenderHelper::varExportPcrePatterns($patternProperties)
+                    : null,
                 'generatorConfiguration' => $schemaProcessor->getGeneratorConfiguration(),
                 'viewHelper' => new RenderHelper($schemaProcessor->getGeneratorConfiguration()),
                 // by default don't collect additional property data
@@ -78,6 +99,27 @@ class AdditionalPropertiesValidator extends PropertyTemplateValidator
             static::EXCEPTION_CLASS,
             ['&$invalidProperties'],
         );
+
+        $this->templateValues['validationMethod'] = ReservedMethodName::reserve(
+            $schema,
+            RenderHelper::extractedMethodNameCandidate($this->property, static::EXTRACTED_VALIDATION_KIND),
+        );
+    }
+
+    /**
+     * A declared property is no additional property. Any other key is validated against the additional properties
+     * schema with its value.
+     */
+    public function getObjectUpdateDependency(string $key): ObjectUpdateDependency
+    {
+        return in_array($key, $this->declaredProperties, true)
+            ? ObjectUpdateDependency::None
+            : ObjectUpdateDependency::Value;
+    }
+
+    public function getUndeclaredKeyDependency(): ObjectUpdateDependency
+    {
+        return ObjectUpdateDependency::Value;
     }
 
     /**
@@ -101,13 +143,14 @@ class AdditionalPropertiesValidator extends PropertyTemplateValidator
     }
 
     /**
-     * Initialize all variables which are required to execute a property names validator
+     * The values are validated by a closure which reads them as `$properties` and reports the invalid ones by
+     * `$invalidProperties`
      */
     public function getValidatorSetUp(): string
     {
-        return '
+        return <<<'CODE'
             $properties = $value;
             $invalidProperties = [];
-        ';
+            CODE;
     }
 }

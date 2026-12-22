@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "list": {
+      "type": "array",
+      "contains": %s,
+      "minContains": 3,
+      "maxContains": 2
+    }
+  }
+}

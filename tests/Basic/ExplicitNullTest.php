@@ -6,18 +6,21 @@ namespace PHPModelGenerator\Tests\Basic;
 
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Class ExplicitNullTest
  *
  * @package PHPModelGenerator\Tests\Basic
  */
+#[ApplicableDrafts]
 class ExplicitNullTest extends AbstractPHPModelGeneratorTestCase
 {
     public function testNullForOptionalValueWithoutImplicitNullThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid type for age. Requires int, got NULL');
+        $this->expectExceptionMessage("Invalid type for 'age': requires 'int', got 'NULL'");
 
         $className = $this->generateClassFromFile('ImplicitNull.json', null, false, false);
 
@@ -27,7 +30,7 @@ class ExplicitNullTest extends AbstractPHPModelGeneratorTestCase
     public function testNullForRequiredValueWithoutImplicitNullThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid type for name. Requires string, got NULL');
+        $this->expectExceptionMessage("Invalid type for 'name': requires 'string', got 'NULL'");
 
         $className = $this->generateClassFromFile('ImplicitNull.json', null, false, false);
 
@@ -44,16 +47,14 @@ class ExplicitNullTest extends AbstractPHPModelGeneratorTestCase
     public function testNullForRequiredValueWithImplicitNullThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage('Invalid type for name. Requires string, got NULL');
+        $this->expectExceptionMessage("Invalid type for 'name': requires 'string', got 'NULL'");
 
         $className = $this->generateClassFromFile('ImplicitNull.json');
 
         new $className(['name' => null]);
     }
 
-    /**
-     * @dataProvider implicitNullDataProvider
-     */
+    #[DataProvider('implicitNullDataProvider')]
     public function testNullForOptionalValueWithExplicitNullIsValid(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile('ExplicitNull.json', null, false, $implicitNull);
@@ -63,9 +64,7 @@ class ExplicitNullTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getAge());
     }
 
-    /**
-     * @dataProvider implicitNullDataProvider
-     */
+    #[DataProvider('implicitNullDataProvider')]
     public function testNullForRequiredValueWithExplicitNullIsValid(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile('ExplicitNull.json', null, false, $implicitNull);

@@ -17,19 +17,18 @@ use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\Hook\SetterBeforeValidationHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 
-/**
- * Class BasicSchemaGenerationTest
- *
- * @package PHPModelGenerator\Tests\Basic
- */
+#[ApplicableDrafts]
 class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
-     * @dataProvider implicitNullDataProvider
-     *
      * @param bool $nullable
      */
+    #[DataProvider('implicitNullDataProvider')]
     public function testGetterAndSetterAreGeneratedForMutableObjects(bool $implicitNull): void
     {
         $className = $this->generateClassFromFile(
@@ -117,7 +116,6 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
         $object->setProperty('Hello');
 
         $this->assertSame('Hello', $object->getProperty());
-
     }
 
     public function testReadOnlyPropertyDoesntGenerateSetter(): void
@@ -137,6 +135,92 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertTrue(is_callable([$object, 'getNoReadOnly']));
         $this->assertTrue(is_callable([$object, 'setNoReadOnly']));
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function reservedClassNameProvider(): array
+    {
+        return [
+            'reserved keyword readonly' => ['ReadOnly'],
+            'reserved keyword class' => ['Class'],
+            'reserved keyword match' => ['Match'],
+            'reserved type name int' => ['Int'],
+            'reserved type name mixed' => ['Mixed'],
+            'reserved class name self' => ['Self'],
+            'reserved constant name null' => ['Null'],
+        ];
+    }
+
+    /**
+     * A schema whose derived class name is a PHP reserved word (`readonly` is reserved since PHP
+     * 8.1, as are all keywords and the builtin type names) can never be written as a class
+     * declaration: the rendered file fails to compile. The generator must reject it at generation
+     * time with a SchemaException that names the offending class name and the file, instead of
+     * letting RenderJob::render() surface a ParseError from require().
+     *
+     * The check is case-insensitive, as PHP resolves reserved words independent of case.
+     *
+     * An explicit inline `title` plus `$originalClassNames: true` is required to reproduce this
+     * through the test harness: `generateClassFromFile()`'s default path always writes the schema
+     * to a temp file named after the *test's own* generated class name (see
+     * AbstractPHPModelGeneratorTestCase::generateClass()) regardless of the flag, so only an
+     * explicit `title` (which the class-name generator prioritizes over the filename) reliably
+     * forces the collision.
+     */
+    #[DataProvider('reservedClassNameProvider')]
+    public function testClassNameCollidingWithPhpReservedWordThrowsSchemaException(string $title): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote("Class name '$title' is a reserved PHP word and cannot be used for the generated"
+                . " class of file ", '/')
+                . '\S+: set a different \'title\' on the schema or configure a custom class name generator'
+                . ' at line \d+, column \d+$/',
+        );
+
+        $this->generateClass(
+            sprintf('{"title": "%s", "type": "object", "properties": {"name": {"type": "string"}}}', $title),
+            null,
+            true,
+        );
+    }
+
+    /**
+     * Control for the reserved-word check: `Enum`, `Resource` and `Numeric` look like candidates but
+     * are not reserved as class names, so they must keep generating working classes.
+     *
+     * Restricted to one draft: the generated class carries the fixed name from the title and every
+     * generation loads it into the same PHP process, so a second draft run would redeclare it. The
+     * reserved-word check is independent of the draft.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('nonReservedClassNameProvider')]
+    public function testClassNameResemblingAReservedWordIsAccepted(string $title): void
+    {
+        $this->generateClass(
+            sprintf('{"title": "%s", "type": "object", "properties": {"name": {"type": "string"}}}', $title),
+            null,
+            true,
+        );
+
+        // The harness returns its own file-based name; the generated class carries the title.
+        $generatedClassName = $this->lastGeneratedNamespacePrefix . '\\' . $title;
+        $this->assertTrue(class_exists($generatedClassName), "Class $generatedClassName must have been generated");
+        $this->assertSame('Alice', (new $generatedClassName(['name' => 'Alice']))->getName());
+    }
+
+    /**
+     * @return array<string, array{0: string}>
+     */
+    public static function nonReservedClassNameProvider(): array
+    {
+        return [
+            'enum is contextual only' => ['Enum'],
+            'resource is not reserved' => ['Resource'],
+            'numeric is not reserved' => ['Numeric'],
+        ];
     }
 
     public function testSetterChangeTheInternalState(): void
@@ -218,9 +302,50 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertFalse($object->toJSON([], 0, 0));
     }
 
-    /**
-     * @dataProvider invalidStringPropertyValueProvider
-     */
+    public function testMultidimensionalArraySerialization(): void
+    {
+        $className = $this->generateClassFromFile(
+            'MultidimensionalArray.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+        );
+
+        $structure = [
+            'array' => [
+                [
+                    ['id' => 1],
+                    ['id' => 2],
+                ],
+                [
+                    ['id' => 3],
+                    ['id' => 4],
+                ],
+            ],
+        ];
+
+        $object = new $className($structure);
+        $this->assertSame($structure, $object->toArray());
+        $this->assertSame('{"array":[[{"id":1},{"id":2}],[{"id":3},{"id":4}]]}', $object->toJSON());
+    }
+
+    public function testEmptyObjectSerialization(): void
+    {
+        $className = $this->generateClassFromFile(
+            'EmptyObjectSerialization.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+            false,
+            false,
+        );
+
+        $object = new $className([]);
+        $this->assertSame([], $object->toArray());
+        $this->assertSame('{}', $object->toJSON());
+
+        $object = new $className(['property' => [], 'array' => [[]], 'nested' => ['property' => []]]);
+        $this->assertSame(['property' => [], 'array' => [[]], 'nested' => ['property' => []]], $object->toArray());
+        $this->assertSame('{"property":{},"array":[{}],"nested":{"property":{}}}', $object->toJSON());
+    }
+
+    #[DataProvider('invalidStringPropertyValueProvider')]
     public function testInvalidSetterThrowsAnException(
         GeneratorConfiguration $configuration,
         string $propertyValue,
@@ -234,27 +359,28 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
         $object->setProperty($propertyValue);
     }
 
-    public function invalidStringPropertyValueProvider(): array
+    public static function invalidStringPropertyValueProvider(): array
     {
-        return $this->combineDataProvider(
-            $this->validationMethodDataProvider(), [
+        return self::combineDataProvider(
+            self::validationMethodDataProvider(),
+            [
                 'Too long string' => [
                     'HelloMyOldFriend',
                     [
-                        'Value for property must not be longer than 8'
+                        "Value for 'property' must not be longer than 8"
                     ]
                 ],
                 'Invalid pattern' => [
                     '123456789',
                     [
-                        'property doesn\'t match pattern ^[a-zA-Z]*$'
+                        'Value for \'property\' does not match pattern \'^[a-zA-Z]*$\''
                     ]
                 ],
                 'Too long and invalid pattern' => [
                     'HelloMyOld1234567',
                     [
-                        'property doesn\'t match pattern ^[a-zA-Z]*$',
-                        'Value for property must not be longer than 8',
+                        'Value for \'property\' does not match pattern \'^[a-zA-Z]*$\'',
+                        "Value for 'property' must not be longer than 8",
                     ]
                 ]
             ],
@@ -272,6 +398,13 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
             '1000' => 1000,
             '1000string' => '1000',
             '0' => 0,
+            'SHSArtistId' => 'acronym prefix',
+            'userID' => 'acronym suffix',
+            'HTTP2Server' => 'acronym with digit',
+            'address2Line' => 'digit before uppercase',
+            'XML_http-request' => 'mixed separators',
+            'snake_case_ID' => 'snake case with acronym',
+            'kebab-CASE-name' => 'kebab case with uppercase segment',
         ]);
 
         $this->assertSame('___', $object->getUnderscoreProperty());
@@ -281,6 +414,25 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(1000, $object->get1000());
         $this->assertSame('1000', $object->get1000string());
         $this->assertSame(0, $object->get0());
+
+        // A run of capitals followed by a capitalised word keeps the word boundary: the last capital of
+        // the run starts the next word
+        $this->assertSame('acronym prefix', $object->getShsArtistId());
+        // A trailing acronym is treated as a single word
+        $this->assertSame('acronym suffix', $object->getUserId());
+        // A digit followed by an uppercase letter ends a word, digits never start a new word on their own
+        $this->assertSame('acronym with digit', $object->getHttp2Server());
+        $this->assertSame('digit before uppercase', $object->getAddress2Line());
+        $this->assertSame('mixed separators', $object->getXmlHttpRequest());
+        $this->assertSame('snake case with acronym', $object->getSnakeCaseId());
+        $this->assertSame('kebab case with uppercase segment', $object->getKebabCaseName());
+
+        // The private attributes follow the same word boundaries as the accessors
+        $reflection = new ReflectionClass($object);
+        foreach (['shsArtistId', 'userId', 'http2Server', 'address2Line', 'xmlHttpRequest'] as $attribute) {
+            $this->assertTrue($reflection->hasProperty($attribute), "Attribute '$attribute' not found");
+        }
+        $this->assertFalse($reflection->hasProperty('shsartistId'));
     }
 
     public function testEmptyNormalizedPropertyNameThrowsAnException(): void
@@ -307,16 +459,15 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
     {
         $this->generateDirectory(
             'RecursiveTest',
-            (new GeneratorConfiguration())->setNamespacePrefix('Application')->setOutputEnabled(false),
+            (new GeneratorConfiguration())->setNamespacePrefix('Application'),
         );
 
-        $mainClassFQCN = '\\Application\\MainClass';
-        $mainObject = new $mainClassFQCN(['property' => 'Hello']);
+        $namespacePrefix = $this->lastGeneratedNamespacePrefix;
+        $mainObject = new ("\\{$namespacePrefix}\\MainClass")(['property' => 'Hello']);
 
         $this->assertSame('Hello', $mainObject->getProperty());
 
-        $subClassFQCN = '\\Application\\SubFolder\\SubClass';
-        $subObject = new $subClassFQCN(['property' => 3]);
+        $subObject = new ("\\{$namespacePrefix}\\SubFolder\\SubClass")(['property' => 3]);
 
         $this->assertSame(3, $subObject->getProperty());
     }
@@ -324,9 +475,26 @@ class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase
     public function testInvalidJsonSchemaFileThrowsAnException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessageMatches('/^Invalid JSON-Schema file (.*)\.json$/');
+        $this->expectExceptionMessageMatches('/^Invalid JSON-Schema file (.*)\.json at line 6, column 2$/');
 
         $this->generateClassFromFile('InvalidJSONSchema.json');
+    }
+
+    /**
+     * Malformed JSON discovered via RecursiveDirectoryProvider (the default provider used by
+     * generateClassFromFile) exposes its location through SchemaException's structured accessors,
+     * not just through the message text.
+     */
+    public function testInvalidJsonSchemaFileExposesLocationThroughAccessors(): void
+    {
+        try {
+            $this->generateClassFromFile('InvalidJSONSchema.json');
+            $this->fail('Expected a SchemaException to be thrown');
+        } catch (SchemaException $exception) {
+            $this->assertStringEndsWith('.json', $exception->getSchemaFile());
+            $this->assertSame(6, $exception->getSourceLine());
+            $this->assertSame(2, $exception->getSourceColumn());
+        }
     }
 
     public function testJsonSchemaWithInvalidPropertyTypeThrowsAnException(): void

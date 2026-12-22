@@ -1,0 +1,18 @@
+{
+  "type": "object",
+  "properties": {
+    "filteredProperty": {
+      "filter": "dateTime",
+      "allOf": [
+        {
+          "if": {
+            "filter": "trim"
+          },
+          "then": {
+            "minLength": 1
+          }
+        }
+      ]
+    }
+  }
+}

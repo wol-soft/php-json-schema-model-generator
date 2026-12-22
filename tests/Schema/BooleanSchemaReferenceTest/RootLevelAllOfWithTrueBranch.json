@@ -1,0 +1,19 @@
+{
+  "definitions": {
+    "anything": true
+  },
+  "allOf": [
+    {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    %s
+  ]
+}

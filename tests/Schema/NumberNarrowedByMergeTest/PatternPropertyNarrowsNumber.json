@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "properties": {
+    "ranged": {
+      "type": "number",
+      "minimum": 5,
+      "multipleOf": 2
+    },
+    "enumerated": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "defaulted": {
+      "type": "number",
+      "default": 6
+    }
+  },
+  "patternProperties": {
+    "^(ranged|enumerated|defaulted)$": {
+      "type": "integer"
+    }
+  }
+}

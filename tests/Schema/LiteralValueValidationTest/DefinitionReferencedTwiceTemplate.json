@@ -1,0 +1,22 @@
+{
+  "$defs": {
+    "definition": {
+      "type": "string",
+      "enum": [
+        null
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "%s": {
+      "$ref": "#/$defs/definition"
+    },
+    "%s": {
+      "$ref": "#/$defs/definition"
+    }
+  },
+  "required": [
+    "mandatory"
+  ]
+}

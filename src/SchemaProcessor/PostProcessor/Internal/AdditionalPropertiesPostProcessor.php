@@ -4,24 +4,17 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
-use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
-use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\UpdateAdditionalPropertiesValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ArrayTypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
-use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class AdditionalPropertiesPostProcessor
- *
- * @package PHPModelGenerator\SchemaProcessor\PostProcessor\Internal
- */
 class AdditionalPropertiesPostProcessor extends PostProcessor
 {
     /**
@@ -31,7 +24,15 @@ class AdditionalPropertiesPostProcessor extends PostProcessor
     {
         $json = $schema->getJsonSchema()->getJson();
 
-        if (isset($json['additionalProperties']) && $json['additionalProperties'] !== false) {
+        // The validators decide as well as the keyword: a base-level `$ref` transfers the referenced
+        // schema's AdditionalPropertiesValidator, which is one shared instance the referenced schema has
+        // already switched to collecting. It writes `_additionalProperties` into every class that renders
+        // it, so a class running it has to declare the field although its own JSON never spells the
+        // keyword — created dynamically the field is deprecated since PHP 8.2 and an error in PHP 9.
+        if (
+            (isset($json['additionalProperties']) && $json['additionalProperties'] !== false)
+            || $schema->getAdditionalPropertiesValidators() !== []
+        ) {
             $this->addAdditionalPropertiesCollectionProperty($schema);
         }
     }
@@ -42,11 +43,9 @@ class AdditionalPropertiesPostProcessor extends PostProcessor
     public function addAdditionalPropertiesCollectionProperty(Schema $schema): void
     {
         $validationProperty = null;
-        foreach ($schema->getBaseValidators() as $validator) {
-            if (is_a($validator, AdditionalPropertiesValidator::class)) {
-                $validator->setCollectAdditionalProperties(true);
-                $validationProperty = $validator->getValidationProperty();
-            }
+        foreach ($schema->getAdditionalPropertiesValidators() as $validator) {
+            $validator->setCollectAdditionalProperties(true);
+            $validationProperty = $validator->getValidationProperty();
         }
 
         $additionalPropertiesCollectionProperty = (new Property(
@@ -55,7 +54,7 @@ class AdditionalPropertiesPostProcessor extends PostProcessor
             new JsonSchema(__FILE__, []),
             'Collect all additional properties provided to the schema',
         ))
-            ->setDefaultValue([])
+            ->setDefaultValue(DefaultValue::fromValue([]))
             ->setInternal(true);
 
         if ($validationProperty) {
@@ -66,51 +65,21 @@ class AdditionalPropertiesPostProcessor extends PostProcessor
 
         $schema->addProperty($additionalPropertiesCollectionProperty);
 
+        // Only a schema without an additionalProperties validator needs one to store its additional properties
+        // (nothing validates them). Where a validator exists - declared or transferred - it stores them itself,
+        // and a second storage would list the keys the referenced schema declares as additional properties of this
+        // class as well.
         $json = $schema->getJsonSchema()->getJson();
-        if (!isset($json['additionalProperties']) || $json['additionalProperties'] === true) {
+        if (
+            $schema->getAdditionalPropertiesValidators() === []
+            && (!isset($json['additionalProperties']) || $json['additionalProperties'] === true)
+        ) {
             $this->addUpdateAdditionalProperties($schema);
         }
     }
 
-    /**
-     * Usually the AdditionalPropertiesValidator validates all additional properties against the constraints and updates
-     * the internal storage of the additional properties. If no additional property constraints are defined for the
-     * schema the provided additional properties must be updated separately as no AdditionalPropertiesValidator is added
-     * to the generated class.
-     */
     private function addUpdateAdditionalProperties(Schema $schema): void
     {
-        $schema->addBaseValidator(
-            new class ($schema) extends PropertyTemplateValidator {
-                public function __construct(Schema $schema)
-                {
-                    $patternProperties = array_keys($schema->getJsonSchema()->getJson()['patternProperties'] ?? []);
-
-                    parent::__construct(
-                        new Property($schema->getClassName(), null, $schema->getJsonSchema()),
-                        join(
-                            DIRECTORY_SEPARATOR,
-                            [
-                                '..',
-                                'SchemaProcessor',
-                                'PostProcessor',
-                                'Templates',
-                                'AdditionalProperties',
-                                'UpdateAdditionalProperties.phptpl',
-                            ],
-                        ),
-                        [
-                            'patternProperties' => $patternProperties
-                                ? RenderHelper::varExportArray($patternProperties)
-                                : null,
-                            'additionalProperties' => RenderHelper::varExportArray(
-                                array_keys($schema->getJsonSchema()->getJson()['properties'] ?? []),
-                            ),
-                        ],
-                        InvalidAdditionalPropertiesException::class,
-                    );
-                }
-            },
-        );
+        $schema->addBaseValidator(new UpdateAdditionalPropertiesValidator($schema));
     }
 }

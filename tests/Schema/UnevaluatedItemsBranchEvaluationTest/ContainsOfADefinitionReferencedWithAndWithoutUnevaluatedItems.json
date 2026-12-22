@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "definitions": {
+    "containsAny": {
+      "type": "array",
+      "allOf": [
+        {
+          "contains": true
+        }
+      ]
+    }
+  },
+  "properties": {
+    "tags": {
+      "$ref": "#/definitions/containsAny",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/containsAny",
+          "contains": {
+            "type": "boolean"
+          },
+          "unevaluatedItems": false
+        }
+      ]
+    }
+  }
+}

@@ -3,13 +3,46 @@ name: CI
 on: [push, pull_request]
 
 jobs:
+  coding-standard:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    name: Coding standard (PHPCS)
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring
+          coverage: none
+          tools: cs2pr
+
+      - name: Install dependencies
+        run: composer update --no-interaction
+
+      # The checked files and the rules are configured in phpcs.xml
+      - name: Check coding standard
+        run: ./vendor/bin/phpcs --standard=phpcs.xml --report-full --report-checkstyle=./phpcs-report.xml
+
+      - name: Annotate the pull request with the violations
+        if: ${{ failure() }}
+        run: cs2pr ./phpcs-report.xml
+
   tests:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
     strategy:
       matrix:
-        php: ['8.0', '8.1', '8.3', '8.4', '8.5']
+        php: ['8.4', '8.5', '8.6']
         include:
-          - php: '8.2'
+          - php: '8.5'
             coverage: 'true'
 
     name: PHP ${{ matrix.php }} tests
@@ -21,33 +54,42 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: mbstring, json
+          extensions: mbstring
           coverage: ${{ matrix.coverage && 'xdebug' || 'none' }}
 
       - name: Install dependencies
         run: composer update --no-interaction
 
+      # Run tests WITHOUT coverage on non-coverage matrix jobs.
+      # Full draft coverage is enabled on master and scheduled runs.
       - name: Execute tests
-        if: ${{ ! matrix.coverage }}
-        run: |
-          ./vendor/bin/phpunit --testdox
+        if: ${{ !matrix.coverage }}
+        env:
+          PHPUNIT_FULL_DRAFT_COVERAGE: ${{ (github.ref == 'refs/heads/master' || github.event_name == 'schedule' || github.event_name == 'pull_request') && '1' || '' }}
+        run: ./vendor/bin/phpunit --testdox
 
-      - name: Upload the reports to codeclimate
+      # Run tests WITH Clover coverage for the coverage job.
+      # Full draft coverage is enabled on master, PRs, and scheduled runs.
+      - name: Execute tests with coverage (Clover)
         if: ${{ matrix.coverage }}
         env:
           XDEBUG_MODE: coverage
-          CC_TEST_REPORTER_ID: 5e32818628fac9eb11d34e2b35289f88169610cc4a98c6f170c74923342284f1
-        uses: paambaati/codeclimate-action@v9
+          PHPUNIT_FULL_DRAFT_COVERAGE: ${{ (github.ref == 'refs/heads/master' || github.event_name == 'schedule' || github.event_name == 'pull_request') && '1' || '' }}
+        run: ./vendor/bin/phpunit --coverage-clover=build/logs/clover.xml --testdox
+
+      - name: Upload coverage to Qlty
+        if: ${{ matrix.coverage }}
+        uses: qltysh/qlty-action/coverage@v2
         with:
-          coverageCommand: |
-            ./vendor/bin/phpunit --coverage-clover=build/logs/clover.xml --testdox
+          oidc: true
+          files: build/logs/clover.xml
 
       - name: Upload the reports to coveralls.io
         if: ${{ matrix.coverage }}
-        env:
-          COVERALLS_REPO_TOKEN: ${{ github.token }}
         uses: coverallsapp/github-action@v2
         with:
-          github-token: ${{ env.COVERALLS_REPO_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          file: build/logs/clover.xml
+          format: clover
           flag-name: Unit
           allow-empty: false

@@ -1,46 +1,67 @@
 /**
- * Removes an additional property from the object. Returns true if the property has been removed,
- * false if the requested additional property doesn't exist
- *
- * @param string $property The property key of the additional property
- *
- * @return bool
- *
- * {% if minPropertyValidator %}@throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}{% endif %}
+ *{% if minPropertyValidator or compositionValidatorKeys or dependencyValidators or schema.getPostCompositionValidators() %} @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}{% endif %}
  */
-public function removeAdditionalProperty(string $property): bool
+private function _removeAdditionalProperty(string $key): bool
 {
+    $inAdditionalProperties = array_key_exists($key, $this->_additionalProperties);
+
+    $inPatternProperties = false;
     if (isset($this->_patternProperties)) {
-        foreach ($this->_patternProperties as $patternHash => $_) {
-            if (isset($this->_patternProperties[$patternHash][$property])) {
-                unset($this->_patternProperties[$patternHash][$property]);
-                unset($this->_rawModelDataInput[$property]);
+        foreach ($this->_patternProperties as $patternEntries) {
+            if (isset($patternEntries[$key])) {
+                $inPatternProperties = true;
+                break;
             }
         }
     }
 
-    if (!array_key_exists($property, $this->_additionalProperties)) {
+    if (!$inAdditionalProperties && !$inPatternProperties) {
         return false;
     }
 
-    {% if minPropertyValidator %}
-        {% if generatorConfiguration.collectErrors() %}
+    {% if generatorConfiguration.collectErrors() %}
+        {% if minPropertyValidator or compositionValidatorKeys or dependencyValidators or schema.getPostCompositionValidators() %}
             $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
         {% endif %}
+    {% endif %}
 
+    {% if compositionValidatorKeys and schema.hasMethod('_prepareBranchFilteredValues') %}
+        // the compositions stage the filtered values of their active branches for this update
+        $this->_stagedBranchFilteredValues = [];
+    {% endif %}
+
+    {% if minPropertyValidator %}
         if ({{ minPropertyValidator.getCheck() }}) {
             {{ viewHelper.validationError(minPropertyValidator) }}
         }
 
+        {#
+            Collected errors of the count are thrown together with the errors of the validation of the remaining data
+            (like the constructor collects them), which throws the registry itself.
+        #}
         {% if generatorConfiguration.collectErrors() %}
-            if (count($this->_errorRegistry->getErrors())) {
-                throw $this->_errorRegistry;
-            }
+            {% if not compositionValidatorKeys and not dependencyValidators and not schema.getPostCompositionValidators() %}
+                if (count($this->_errorRegistry->getErrors())) {
+                    throw $this->_errorRegistry;
+                }
+            {% endif %}
         {% endif %}
     {% endif %}
 
-    unset($this->_rawModelDataInput[$property]);
-    unset($this->_additionalProperties[$property]);
+    {#
+        The compositions, the dependencies of the declared properties and the post-composition validators are validated
+        against the remaining model data after the property is removed - restore the model state if they reject the
+        removal.
+    #}
+    {% if compositionValidatorKeys or dependencyValidators or schema.getPostCompositionValidators() %}
+        {{ viewHelper.indent(modelStateRollback.wrap(schema, renderUpdate()), 1) }}
+    {% else %}
+        {{ viewHelper.indent(renderUpdate(), 1) }}
+    {% endif %}
+
+    {% if compositionValidatorKeys and schema.hasMethod('_prepareBranchFilteredValues') %}
+        $this->_applyBranchFilteredValues($preparedBranchFilteredValues);
+    {% endif %}
 
     return true;
 }

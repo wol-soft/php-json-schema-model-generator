@@ -1,0 +1,16 @@
+// The branches validate the value of the composition under the name of another property,
+// which is no part of the location of their errors
+foreach ({{ branchExceptions }} as $branchException) {
+    $branchErrors = $branchException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
+        ? $branchException->getErrors()
+        : [$branchException];
+
+    foreach ($branchErrors as $branchError) {
+        if (
+            $branchError instanceof \PHPModelGenerator\Exception\ValidationException
+            && $branchError->getPropertyName() === {{ branchName }}
+        ) {
+            $branchError->withPlaceholderPropertyName();
+        }
+    }
+}

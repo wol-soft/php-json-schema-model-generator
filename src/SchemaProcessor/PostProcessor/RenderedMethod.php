@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
@@ -11,22 +11,16 @@ use PHPMicroTemplate\Render;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\MethodInterface;
 use PHPModelGenerator\Model\Schema;
+use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class RenderedMethod
- *
- * @package PHPModelGenerator\SchemaProcessor\PostProcessor
- */
 class RenderedMethod implements MethodInterface
 {
-    static private ?Render $renderer = null;
-
     public function __construct(
-        private Schema $schema,
-        private GeneratorConfiguration $generatorConfiguration,
-        private string $template,
-        private array $templateValues = [],
+        private readonly Schema $schema,
+        private readonly GeneratorConfiguration $generatorConfiguration,
+        private readonly string $template,
+        private readonly array $templateValues = [],
     ) {}
 
     /**
@@ -42,7 +36,6 @@ class RenderedMethod implements MethodInterface
             $this->template,
             array_merge(
                 [
-                    'true' => true,
                     'schema' => $this->schema,
                     'viewHelper' => new RenderHelper($this->generatorConfiguration),
                     'generatorConfiguration' => $this->generatorConfiguration,
@@ -52,12 +45,25 @@ class RenderedMethod implements MethodInterface
         );
     }
 
+    /**
+     * Render a part of a method on its own with the same default template values as a method, e.g. to embed it into
+     * the model state rollback (ModelStateRollback::wrap()), which needs the code as a string.
+     *
+     * @throws FileSystemException
+     * @throws SyntaxErrorException
+     * @throws UndefinedSymbolException
+     */
+    public static function renderPart(
+        Schema $schema,
+        GeneratorConfiguration $generatorConfiguration,
+        string $template,
+        array $templateValues = [],
+    ): string {
+        return (new self($schema, $generatorConfiguration, $template, $templateValues))->getCode();
+    }
+
     protected function getRenderer(): Render
     {
-        if (!self::$renderer) {
-            self::$renderer = new Render(__DIR__ . DIRECTORY_SEPARATOR . 'Templates' . DIRECTORY_SEPARATOR);
-        }
-
-        return self::$renderer;
+        return RenderFactory::create(__DIR__ . DIRECTORY_SEPARATOR . 'Templates' . DIRECTORY_SEPARATOR);
     }
 }

@@ -6,20 +6,17 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\SchemaProcessor\Hook\ConstructorBeforeValidationHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
+use PHPModelGenerator\Utils\PcrePattern;
+use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class PatternPropertiesPostProcessor
- *
- * @package PHPModelGenerator\SchemaProcessor\PostProcessor\Internal
- */
 class PatternPropertiesPostProcessor extends PostProcessor
 {
     /**
@@ -29,54 +26,73 @@ class PatternPropertiesPostProcessor extends PostProcessor
     {
         $json = $schema->getJsonSchema()->getJson();
 
-        if (!isset($json['patternProperties'])) {
-            return;
-        }
-
         $patternHashes = [];
         $schemaProperties = array_keys($json['properties'] ?? []);
 
-        foreach ($schema->getBaseValidators() as $validator) {
-            if (is_a($validator, PatternPropertiesValidator::class)) {
-                if (array_key_exists($validator->getKey(), $patternHashes)) {
-                    $key = $json['patternProperties'][$validator->getPattern()]['key'] ?? $validator->getPattern();
+        foreach ($schema->getPatternPropertiesValidators() as $validator) {
+            if (array_key_exists($validator->getKey(), $patternHashes)) {
+                $key = $json['patternProperties'][$validator->getPattern()]['key'] ?? $validator->getPattern();
 
-                    throw new SchemaException(
-                        "Duplicate pattern property access key '$key' in file {$schema->getJsonSchema()->getFile()}",
-                    );
-                }
-
-                $patternHashes[$validator->getKey()] = array_reduce(
-                    $schema->getProperties(),
-                    static function (
-                        array $carry,
-                        PropertyInterface $property,
-                    ) use ($schemaProperties, $validator): array {
-                        if (in_array($property->getName(), $schemaProperties) &&
-                            preg_match('/' . addcslashes($validator->getPattern(), '/') . '/', $property->getName())
-                        ) {
-                            $carry[] = $property;
-                        }
-
-                        return $carry;
-                    },
-                    [],
+                throw new SchemaException(
+                    "Duplicate pattern property access key '$key' in file {$schema->getJsonSchema()->getFile()}",
+                    $schema->getJsonSchema(),
                 );
             }
+
+            $patternHashes[$validator->getKey()] = array_reduce(
+                $schema->getProperties(),
+                static function (
+                    array $carry,
+                    PropertyInterface $property,
+                ) use (
+                    $schemaProperties,
+                    $validator
+                ): array {
+                    if (
+                        in_array($property->getName(), $schemaProperties) &&
+                        preg_match(PcrePattern::fromSchemaPattern($validator->getPattern()), $property->getName())
+                    ) {
+                        $carry[] = $property;
+                    }
+
+                    return $carry;
+                },
+                [],
+            );
+        }
+
+        // Driven by the validators rather than by the schema's own `patternProperties` keyword: a
+        // base-level `$ref` transfers the referenced schema's base validators onto the referencing
+        // schema, so a PatternPropertiesValidator can run on a class whose own JSON never mentions
+        // the keyword. The field it writes has to follow the validator, otherwise the generated
+        // class creates `$_patternProperties` dynamically — deprecated since PHP 8.2 and an error
+        // in PHP 9. Keying off the keyword also kept the fields off every unrelated class, which
+        // the emptiness check preserves.
+        //
+        // A class that only *reads* the field without any validator writing it (the pattern
+        // properties accessor of a schema whose patterns are all boolean) declares it itself, see
+        // declareCollectionProperty().
+        if ($patternHashes === []) {
+            return;
         }
 
         $this->initObjectPropertiesMatchingPatternProperties($schema, $patternHashes);
 
-        $this->addPatternPropertiesCollectionProperty($schema, array_keys($patternHashes));
+        self::declareCollectionProperty($schema, array_keys($patternHashes));
         $this->addPatternPropertiesMapProperty($schema);
     }
 
     /**
-     * Adds an internal array property to the schema which holds all pattern properties grouped by key
+     * Adds an internal array property to the schema which holds all pattern properties grouped by key.
+     *
+     * Public so that generated code which reads the field without a validator writing it can declare it as well:
+     * whoever emits code that reads `$_patternProperties` must make sure the class declares it.
+     *
+     * @param string[] $patternHashes
      *
      * @throws SchemaException
      */
-    private function addPatternPropertiesCollectionProperty(
+    public static function declareCollectionProperty(
         Schema $schema,
         array $patternHashes,
     ): void {
@@ -87,7 +103,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Collect all pattern properties provided to the schema grouped by hashed pattern',
             ))
-                ->setDefaultValue(array_fill_keys($patternHashes, []))
+                ->setDefaultValue(DefaultValue::fromValue(array_fill_keys($patternHashes, [])))
                 ->setInternal(true),
         );
     }
@@ -97,7 +113,8 @@ class PatternPropertiesPostProcessor extends PostProcessor
      *
      * @throws SchemaException
      */
-    private function addPatternPropertiesMapProperty(Schema $schema): void {
+    private function addPatternPropertiesMapProperty(Schema $schema): void
+    {
         $properties = [];
 
         foreach ($schema->getProperties() as $property) {
@@ -113,7 +130,7 @@ class PatternPropertiesPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Maps all pattern properties which are also defined properties of the object to their attribute',
             ))
-                ->setDefaultValue($properties)
+                ->setDefaultValue(DefaultValue::fromValue($properties))
                 ->setInternal(true),
         );
     }
@@ -127,7 +144,8 @@ class PatternPropertiesPostProcessor extends PostProcessor
     private function initObjectPropertiesMatchingPatternProperties(Schema $schema, array $patternHashes): void
     {
         $schema->addSchemaHook(new class ($patternHashes) implements ConstructorBeforeValidationHookInterface {
-            public function __construct(private array $patternHashes) {}
+            public function __construct(private readonly array $patternHashes)
+            {}
 
             public function getCode(): string
             {
@@ -138,12 +156,13 @@ class PatternPropertiesPostProcessor extends PostProcessor
                         continue;
                     }
 
-                    /** @var PropertyInterface $matchingProperty */
                     foreach ($matchingProperties as $matchingProperty) {
+                        // "\n" like every template of the generated code. PHP_EOL was rejected: it is "\r\n" on
+                        // Windows and mixes line endings into the generated class.
                         $code .= sprintf(
-                            '$this->_patternProperties["%s"]["%s"] = &$this->%s;' . PHP_EOL,
-                            $hash,
-                            $matchingProperty->getName(),
+                            '$this->_patternProperties[%s][%s] = &$this->%s;' . "\n",
+                            RenderHelper::exportScalar($hash),
+                            RenderHelper::exportScalar($matchingProperty->getName()),
                             $matchingProperty->getAttribute(true),
                         );
                     }

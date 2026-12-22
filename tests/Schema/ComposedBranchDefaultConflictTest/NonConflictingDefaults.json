@@ -1,0 +1,109 @@
+{
+  "type": "object",
+  "properties": {
+    "sameValue": {
+      "type": "integer",
+      "default": 30
+    },
+    "sameNumber": {
+      "type": "integer",
+      "default": 30
+    },
+    "nullDefault": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "default": null
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "A"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "B"
+          ]
+        },
+        "sameValue": {
+          "type": "integer",
+          "default": 30
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ],
+  "anyOf": [
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "A"
+          ]
+        },
+        "sameNumber": {
+          "type": "integer",
+          "default": 30
+        },
+        "nullBranchDefault": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "B"
+          ]
+        },
+        "sameNumber": {
+          "type": "number",
+          "default": 30
+        },
+        "nullDefault": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": 30
+        },
+        "nullBranchDefault": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": 3
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ]
+}

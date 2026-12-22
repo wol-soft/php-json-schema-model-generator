@@ -1,6 +1,6 @@
 <?php
 
-declare(strict_types = 1);
+declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
@@ -11,6 +11,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class TypeScriptTypesPostProcessor extends PostProcessor
@@ -32,7 +33,7 @@ class TypeScriptTypesPostProcessor extends PostProcessor
 
         $this->targetDirectory = $targetDirectory;
         $this->renderEnums = $renderEnums;
-        $this->renderer = new Render(__DIR__ . DIRECTORY_SEPARATOR . 'Templates' . DIRECTORY_SEPARATOR);
+        $this->renderer = RenderFactory::create(__DIR__ . DIRECTORY_SEPARATOR . 'Templates' . DIRECTORY_SEPARATOR);
     }
 
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
@@ -51,12 +52,19 @@ class TypeScriptTypesPostProcessor extends PostProcessor
             $enumMap = [];
 
             foreach ($schema->getProperties() as $property) {
-                if ($this->renderEnums
-                    && isset($property->getJsonSchema()->getJson()['enum'])
-                    && $this->validateEnum($property)
-                ) {
+                $json = $property->getJsonSchema()->getJson();
+
+                if (!$this->renderEnums || !isset($json['enum'])) {
+                    continue;
+                }
+
+                // the same values and cases as the PHP enum, see EnumPostProcessor
+                $json = $this->convertIntegralFloatsOfIntegerEnum($json);
+                $values = $this->filterValuesByDeclaredType($json);
+
+                if ($this->validateEnum($property, $json, $values)) {
                     // TODO: deduplicate
-                    $enumMap[$property->getName()] = $this->renderEnum($schema, $property);
+                    $enumMap[$property->getName()] = $this->renderEnum($schema, $property, $json, $values);
                 }
             }
 
@@ -90,7 +98,7 @@ class TypeScriptTypesPostProcessor extends PostProcessor
                                             'int', 'float' => 'number',
                                             'bool' => 'boolean',
                                             '', 'mixed' => 'any',
-                                            default => $property->getType()->getName(),
+                                            default => str_replace('[]', '', $type),
                                         } . (str_contains($type, '[]') ? '[]' : '');
                                     },
                                     explode('|', $this->renderHelper->getTypeHintAnnotation($property)),
@@ -107,16 +115,15 @@ class TypeScriptTypesPostProcessor extends PostProcessor
                 // @codeCoverageIgnoreEnd
             }
 
-            if ($this->generatorConfiguration->isOutputEnabled()) {
-                // @codeCoverageIgnoreStart
-                echo "Rendered TypeScript type {$schema->getClassName()}\n";
-                // @codeCoverageIgnoreEnd
-            }
+            $this->generatorConfiguration->getLogger()->info(
+                'Rendered TypeScript type {type}',
+                ['type' => $schema->getClassName()],
+            );
         }
     }
 
     /**
-     * @return string[]
+     * @return array<int, array{name: string, path: string}>
      */
     private function getTypeScriptImports(Schema $schema): array
     {
@@ -124,9 +131,13 @@ class TypeScriptTypesPostProcessor extends PostProcessor
 
         foreach ($schema->getProperties() as $property) {
             // use typehint instead of type to cover multi-types
-            foreach (array_unique(
-                         [...explode('|', $property->getTypeHint()), ...explode('|', $property->getTypeHint(true))]
-                     ) as $type) {
+            $types = array_unique(
+                [...explode('|', $property->getTypeHint()), ...explode('|', $property->getTypeHint(true))],
+            );
+
+            foreach ($types as $type) {
+                $type = str_replace('[]', '', $type);
+
                 // as the typehint only knows the class name but not the fqcn, lookup in the original imports
                 foreach ($schema->getUsedClasses() as $originalClassImport) {
                     if (str_ends_with($originalClassImport, "\\$type")) {
@@ -135,15 +146,17 @@ class TypeScriptTypesPostProcessor extends PostProcessor
                 }
 
                 if (class_exists($type) && in_array(JSONModelInterface::class, class_implements($type))) {
-                    $imports[] = [
-                        'name' => basename($type),
+                    // keyed by the class: a class used by several properties is imported once
+                    $imports[$type] = [
+                        // not basename(): it splits a class name by the backslash on Windows only
+                        'name' => substr((string) strrchr("\\$type", '\\'), 1),
                         'path' => $this->relativeNamespacePath($schema, $type),
                     ];
                 }
             }
         }
 
-        return array_filter(array_unique($imports));
+        return array_values($imports);
     }
 
     private function relativeNamespacePath(Schema $schema, string $targetNS): string
@@ -168,14 +181,13 @@ class TypeScriptTypesPostProcessor extends PostProcessor
         return './' . $rel;
     }
 
-    private function renderEnum(Schema $schema, PropertyInterface $property): string
+    private function renderEnum(Schema $schema, PropertyInterface $property, array $json, array $values): string
     {
-        $json = $property->getJsonSchema()->getJson();
         $enumName = $json['$id'] ?? $schema->getClassName() . ucfirst($property->getName());
         $cases = [];
 
-        foreach ($json['enum'] as $value) {
-            $caseName = $this->getCaseName($value, $json['enum-map'] ?? null, $property->getJsonSchema());
+        foreach ($values as $value) {
+            $caseName = $this->getCaseName($json['enum-map'] ?? null, $value, $property->getJsonSchema());
             $cases[$caseName] = var_export($value, true);
         }
 
@@ -193,11 +205,8 @@ class TypeScriptTypesPostProcessor extends PostProcessor
             // @codeCoverageIgnoreEnd
         }
 
-        if ($this->generatorConfiguration->isOutputEnabled()) {
-            // @codeCoverageIgnoreStart
-            echo "Rendered TypeScript enum $enumName\n";
-            // @codeCoverageIgnoreEnd
-        }
+        $this->generatorConfiguration->getLogger()->info('Rendered TypeScript enum {enum}', ['enum' => $enumName]);
+
         return $enumName;
     }
 }

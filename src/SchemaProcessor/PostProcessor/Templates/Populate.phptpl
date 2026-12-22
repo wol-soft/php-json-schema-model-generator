@@ -4,70 +4,49 @@
  *
  * @param array $modelData May contain any subset of the models properties
  *
- * @return self
+ * @return static
  *
  * @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}
  */
-public function populate(array $modelData): self
+public function populate(array $modelData): static
 {
-    $rollbackValues = [];
-
-    {% if generatorConfiguration.collectErrors() %}
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
-    {% else %}
-        try {
-    {% endif %}
-
-    foreach (['_additionalProperties', '_patternProperties'] as $property) {
-        if (isset($this->{$property})) {
-            $rollbackValues[$property] = $this->{$property};
+    // Reset accessor caches so any call after this populate reflects the final model state,
+    // whether populate succeeds or rolls back. The list is owned by Schema and populated by
+    // each accessor post processor that emits a cached accessor instance — see
+    // Schema::addAccessorCacheProperty().
+    foreach ({{ viewHelper.varExportArray(schema.getAccessorCacheProperties()) }} as $accessorCacheField) {
+        if (property_exists($this, $accessorCacheField)) {
+            $this->{$accessorCacheField} = null;
         }
     }
 
-    {% if schema.getBaseValidators() %}
-        $this->executeBaseValidators($modelData);
+    {% if schema.hasMethod('_prepareBranchFilteredValues') %}
+        // A populate which failed after a composition staged filtered values of its active branches leaves them
+        // behind. The compositions only stage the components which are part of the update, so a stale value must not
+        // be adopted.
+        $this->_stagedBranchFilteredValues = [];
     {% endif %}
 
-    {% foreach schema.getProperties() as property %}
-        {% if not property.isInternal() %}
-            if (array_key_exists('{{ property.getName() }}', $modelData) &&
-                $modelData['{{ property.getName() }}'] !== $this->{{ property.getAttribute(true) }}
-            ) {
-                {{ schemaHookResolver.resolveSetterBeforeValidationHook(property, true) }}
-
-                $rollbackValues['{{ property.getAttribute(true) }}'] = $this->{{ property.getAttribute(true) }};
-                $this->process{{ viewHelper.ucfirst(property.getAttribute()) }}($modelData);
-            }
-        {% endif %}
-    {% endforeach %}
+    $updatedProperties = [];
 
     {% if generatorConfiguration.collectErrors() %}
-        if (count($this->_errorRegistry->getErrors())) {
-            foreach ($rollbackValues as $property => $value) {
-                $this->{$property} = $value;
-            }
-
-            throw $this->_errorRegistry;
-        }
-    {% else %}
-        } catch (ValidationException $exception) {
-            foreach ($rollbackValues as $property => $value) {
-                $this->{$property} = $value;
-            }
-
-            throw $exception;
-        }
+        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
     {% endif %}
 
-    $this->_rawModelDataInput = array_merge($this->_rawModelDataInput, $modelData);
+    {{ viewHelper.indent(modelStateRollback.wrap(schema, renderPopulateBody()), 1) }}
+
+    {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+    $this->_rawModelDataInput = array_replace($this->_rawModelDataInput, $modelData);
+
+    {% if schema.hasMethod('_prepareBranchFilteredValues') %}
+        $this->_applyBranchFilteredValues($preparedBranchFilteredValues);
+    {% endif %}
 
     {% foreach schema.getProperties() as property %}
-        {% if not property.isInternal() %}
-            {% if schemaHookResolver.resolveSetterAfterValidationHook(property) %}
-                if (array_key_exists('{{ property.getName() }}', $rollbackValues)) {
-                    {{ schemaHookResolver.resolveSetterAfterValidationHook(property, true) }}
-                }
-            {% endif %}
+        {% if not property.isInternal() and schemaHookResolver.resolveSetterAfterValidationHook(property) %}
+            if (array_key_exists('{{ property.getAttribute(true) }}', $updatedProperties)) {
+                {{ schemaHookResolver.resolveSetterAfterValidationHook(property, true) }}
+            }
         {% endif %}
     {% endforeach %}
 

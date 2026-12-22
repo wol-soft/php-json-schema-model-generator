@@ -9,21 +9,18 @@ use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
 
-/**
- * Class DefaultValueTest
- *
- * @package PHPModelGenerator\Tests\Basic
- */
+#[ApplicableDrafts]
 class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
-     * @dataProvider defaultValueForTypedPropertyDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('defaultValueForTypedPropertyDataProvider')]
     public function testDefaultValueForTypedProperty(string $valueType, mixed $defaultValue, mixed $compareValue): void
     {
         $className = $this->generateClassFromFileTemplate(
@@ -89,12 +86,16 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
         $this->assertFalse($parameterType->allowsNull());
     }
 
-    public function defaultValueForTypedPropertyDataProvider(): array
+    public static function defaultValueForTypedPropertyDataProvider(): array
     {
         return [
             'int negative value' => ['"integer"', -10, -10],
             'int zero' => ['"integer"', 0, 0],
             'int positive value' => ['"integer"', 10, 10],
+            // JSON Schema compares numbers by their value: an integral float is the integer of the same value
+            'int integral float value' => ['"integer"', '5.0', 5],
+            // -2^63, the lowest int, is the lowest integral float with an int counterpart
+            'int lowest integral float value' => ['"integer"', '-9223372036854775808.0', PHP_INT_MIN],
             'float negative value' => ['"number"', -10.5, -10.5],
             'float negative int value' => ['"number"', -10, -10.],
             'float zero' => ['"number"', 0., 0.],
@@ -106,8 +107,6 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
             'bool' => ['"boolean"', 'true', true],
             'array empty' => ['"array"', '[]', []],
             'array no index' => ['"array"', '["a", "b"]', ['a', 'b']],
-            'array numeric index' => ['"array"', '{"3": "b", "4": "c"}', [3 => 'b', 4 => 'c']],
-            'array associative index' => ['"array"', '{"a": 2, "b": 3}', ['a' => 2, 'b' => 3]],
             'multi type string' => ['["string", "number"]', '"Hey"', 'Hey'],
             // casted to float due to number type
             'multi type int' => ['["string", "number"]', -11, -11.],
@@ -116,18 +115,23 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider invalidDefaultValueForTypedPropertyDataProvider
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('invalidDefaultValueForTypedPropertyDataProvider')]
     public function testInvalidDefaultValueForTypedPropertyThrowsAnException(
         string $valueType,
         mixed $defaultValue,
+        string $renderedDefault,
+        string $typeName,
     ): void {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage('Invalid type for default value of property property');
+        $this->expectExceptionMessageMatches(
+            '/^' . preg_quote("Invalid default value $renderedDefault for property 'property' in file ", '/')
+                . '\S+\.json' . preg_quote(": it violates 'type' $typeName", '/')
+                . ' at line \d+, column \d+$/',
+        );
 
         $this->generateClassFromFileTemplate(
             'DefaultValueTypedProperty.json',
@@ -137,43 +141,72 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    public function invalidDefaultValueForTypedPropertyDataProvider(): array
+    /**
+     * The type, the default, the default as the message renders it and the type as the message names it.
+     */
+    public static function invalidDefaultValueForTypedPropertyDataProvider(): array
     {
         return [
-            'int property float default' => ['"integer"', 10.5],
-            'int property numeric string default' => ['"integer"', '"123"'],
-            'int property string default' => ['"integer"', '"Hello"'],
-            'int property bool default' => ['"integer"', 'false'],
-            'int property array default' => ['"integer"', '[]'],
-            'float property numeric string default' => ['"number"', '"123"'],
-            'float property string default' => ['"number"', '"Hello"'],
-            'float property bool default' => ['"number"', 'false'],
-            'float property array default' => ['"number"', '[]'],
-            'string property int default' => ['"string"', 10],
-            'string property float default' => ['"string"', 123.5],
-            'string property bool default' => ['"string"', 'false'],
-            'string property array default' => ['"string"', '[]'],
-            'bool property int default' => ['"boolean"', 10],
-            'bool property float default' => ['"boolean"', 123.5],
-            'bool property string default' => ['"boolean"', '"Hello"'],
-            'bool property array default' => ['"boolean"', '[]'],
-            'array property int default' => ['"array"', 10],
-            'array property float default' => ['"array"', 123.5],
-            'array property string default' => ['"array"', '"Hello"'],
-            'array property bool default' => ['"array"', 'true'],
-            'multi type property bool default' => ['["string", "number"]', 'true'],
-            'multi type property array default' => ['["string", "number"]', '[]'],
+            'int property float default' => ['"integer"', 10.5, '10.5', "'integer'"],
+            // Integral floats beyond the int range have no int counterpart. Casting them was rejected: PHP wraps them
+            // around, so 2^63 became the default PHP_INT_MIN.
+            'int property integral float default 2^63' => [
+                '"integer"',
+                '9223372036854775808.0',
+                '9.223372036854776e+18',
+                "'integer'",
+            ],
+            'int property integral float default below -2^63' => [
+                '"integer"',
+                '-9223372036854777856.0',
+                '-9.223372036854778e+18',
+                "'integer'",
+            ],
+            'int property numeric string default' => ['"integer"', '"123"', '"123"', "'integer'"],
+            'int property string default' => ['"integer"', '"Hello"', '"Hello"', "'integer'"],
+            'int property bool default' => ['"integer"', 'false', 'false', "'integer'"],
+            'int property array default' => ['"integer"', '[]', '[]', "'integer'"],
+            'float property numeric string default' => ['"number"', '"123"', '"123"', "'number'"],
+            'float property string default' => ['"number"', '"Hello"', '"Hello"', "'number'"],
+            'float property bool default' => ['"number"', 'false', 'false', "'number'"],
+            'float property array default' => ['"number"', '[]', '[]', "'number'"],
+            'string property int default' => ['"string"', 10, '10', "'string'"],
+            'string property float default' => ['"string"', 123.5, '123.5', "'string'"],
+            'string property bool default' => ['"string"', 'false', 'false', "'string'"],
+            'string property array default' => ['"string"', '[]', '[]', "'string'"],
+            'bool property int default' => ['"boolean"', 10, '10', "'boolean'"],
+            'bool property float default' => ['"boolean"', 123.5, '123.5', "'boolean'"],
+            'bool property string default' => ['"boolean"', '"Hello"', '"Hello"', "'boolean'"],
+            'bool property array default' => ['"boolean"', '[]', '[]', "'boolean'"],
+            'array property int default' => ['"array"', 10, '10', "'array'"],
+            'array property float default' => ['"array"', 123.5, '123.5', "'array'"],
+            'array property string default' => ['"array"', '"Hello"', '"Hello"', "'array'"],
+            'array property bool default' => ['"array"', 'true', 'true', "'array'"],
+            // A JSON object and a JSON array both decode to a PHP array, so a JSON-object-
+            // shaped default is invalid for "type": "array" regardless of its keys.
+            'array property numeric-index object default' => [
+                '"array"',
+                '{"3": "b", "4": "c"}',
+                '{"3":"b","4":"c"}',
+                "'array'",
+            ],
+            'array property associative object default' => [
+                '"array"',
+                '{"a": 2, "b": 3}',
+                '{"a":2,"b":3}',
+                "'array'",
+            ],
+            'multi type property bool default' => ['["string", "number"]', 'true', 'true', "['string', 'number']"],
+            'multi type property array default' => ['["string", "number"]', '[]', '[]', "['string', 'number']"],
         ];
     }
 
     /**
-     * @dataProvider defaultValueForUntypedPropertyDataProvider
-     *
-     *
      * @throws FileSystemException
      * @throws RenderException
      * @throws SchemaException
      */
+    #[DataProvider('defaultValueForUntypedPropertyDataProvider')]
     public function testDefaultValueForUntypedTypedProperty(mixed $defaultValue, mixed $compareValue): void
     {
         $className = $this->generateClassFromFileTemplate(
@@ -188,7 +221,7 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($object->getProperty(), $compareValue);
     }
 
-    public function defaultValueForUntypedPropertyDataProvider(): array
+    public static function defaultValueForUntypedPropertyDataProvider(): array
     {
         return [
             'int' => [9, 9],
@@ -200,8 +233,27 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @dataProvider implicitNullDataProvider
+     * Without implicit null an optional property which isn't provided is left out of the serialization, unless it has
+     * a default, whatever the default is. A default which renders as falsy PHP code (the int 0 renders as '0') was
+     * taken for no default, so it was left out.
      */
+    public function testOptionalPropertyWithDefaultIsSerializedWhenNotProvided(): void
+    {
+        $className = $this->generateClassFromFile(
+            'SerializedDefaults.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+            implicitNull: false,
+        );
+
+        // Every stated default is serialized, the null default as well although the class doesn't assign it. Only
+        // the property without a default is skipped.
+        $this->assertSame(
+            ['zero' => 0, 'one' => 1, 'disabled' => false, 'empty' => '', 'nullDefault' => null],
+            (new $className([]))->toArray(),
+        );
+    }
+
+    #[DataProvider('implicitNullDataProvider')]
     public function testUntypedPropertyTypeAnnotationsAreMixed(bool $implicitNull): void
     {
         $className = $this->generateClassFromFileTemplate(
@@ -217,9 +269,9 @@ class DefaultValueTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('mixed', $this->getPropertyTypeAnnotation($object, 'property'));
 
         $this->assertSame('mixed', $this->getReturnTypeAnnotation($object, 'getProperty'));
-        $this->assertNull($this->getReturnType($object, 'getProperty'));
+        $this->assertSame('mixed', $this->getReturnType($object, 'getProperty')->getName());
 
         $this->assertSame('mixed', $this->getParameterTypeAnnotation($object, 'setProperty'));
-        $this->assertNull($this->getParameterType($object, 'setProperty'));
+        $this->assertSame('mixed', $this->getParameterType($object, 'setProperty')->getName());
     }
 }
