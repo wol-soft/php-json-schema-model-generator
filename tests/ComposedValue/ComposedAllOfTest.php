@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use Closure;
 use Error;
 use PHPModelGenerator\Exception\ComposedValue\AllOfException;
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -886,6 +888,121 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A type list with an object and a composition whose branch references a definition consisting of a composition:
+     * the composition is built for the object variant of the type list (its branches inherit the object type) and for
+     * the property (without the inherited type). Both merge the branches of the definition into a class named like
+     * the definition, two different schemas got the same class name and the generation failed ("already exists").
+     *
+     * The class names are kept: the suffix the test case appends to every class name would hide the collision.
+     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_07)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListWithACompositionReferencingACompositionDefinitionIsGenerated(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->assertTypeListWithACompositionReferencingACompositionDefinition(
+            $configuration,
+            static fn(string $propertyName): string => $propertyName,
+        );
+    }
+
+    /**
+     * From Draft 2019-09 on the branch is a reference next to the inherited type list: the class of the object variant
+     * references the definition and validates its composition, the message of the definition names the class.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testTypeListWithACompositionReferencingACompositionDefinitionIsValidatedByTheClass(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $this->assertTypeListWithACompositionReferencingACompositionDefinition(
+            $configuration,
+            static fn(string $propertyName): string => '%class%',
+        );
+    }
+
+    /**
+     * @param Closure(string): string $nameOfTheDefinition The name the message of the definition gives the value of
+     *                                                     the property
+     */
+    private function assertTypeListWithACompositionReferencingACompositionDefinition(
+        GeneratorConfiguration $configuration,
+        Closure $nameOfTheDefinition,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'TypeListWithACompositionReferencingACompositionDefinition.json',
+            $configuration,
+            originalClassNames: true,
+        );
+
+        $object = new $className([
+            'allOfAnyOf' => ['a' => 1],
+            'anyOfAnyOf' => ['z' => 1],
+            'allOfAllOf' => ['a' => 1, 'b' => 2],
+        ]);
+        $this->assertIsObject($object->getAllOfAnyOf());
+        $this->assertIsObject($object->getAnyOfAnyOf());
+        $this->assertIsObject($object->getAllOfAllOf());
+
+        $object = new $className(['allOfAnyOf' => null, 'anyOfAnyOf' => null, 'allOfAllOf' => null]);
+        $this->assertNull($object->getAllOfAnyOf());
+        $this->assertNull($object->getAnyOfAnyOf());
+        $this->assertNull($object->getAllOfAllOf());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['allOfAnyOf' => ['c' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<MSG
+            Invalid value for 'allOfAnyOf' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid value for '{$nameOfTheDefinition('allOfAnyOf')}' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['anyOfAnyOf' => ['c' => 1]],
+            $this->getExpectedExceptionClass($configuration, AnyOfException::class),
+            <<<MSG
+            Invalid value for 'anyOfAnyOf' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for '{$nameOfTheDefinition('anyOfAnyOf')}' declined by composition constraint
+                  Requires to match at least one composition element
+                  - Composition element #1: Failed
+                    * Missing required value for 'a'
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+              - Composition element #2: Failed
+                * Missing required value for 'z'
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['allOfAllOf' => ['a' => 1]],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            <<<MSG
+            Invalid value for 'allOfAllOf' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid value for '{$nameOfTheDefinition('allOfAllOf')}' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Valid
+                  - Composition element #2: Failed
+                    * Missing required value for 'b'
+            MSG,
+        );
+    }
+
+    /**
      * A property-level allOf where one branch has no type keyword and another declares
      * integer: the untyped branch imposes no type restriction, so the effective type
      * comes solely from the typed branch — ?int.
@@ -1023,5 +1140,53 @@ class ComposedAllOfTest extends AbstractPHPModelGeneratorTestCase
         // The constructor refuses the same two-key state, proving the setter now agrees with it.
         $this->expectException(AllOfException::class);
         new $className(['kind' => 'a', 'other' => 'second']);
+    }
+
+    /**
+     * The branch validates its properties, so a violated `contains`, `uniqueItems` or `unevaluatedItems: false` is
+     * reported by the branch only and not once more by the copy of the property on the schema.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testViolatedArrayConstraintsOfABranchAreReportedOnce(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayConstraintsOfABranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(true)->setImmutable(false),
+        );
+
+        $object = new $className(['containing' => [1, 'x'], 'closed' => ['x'], 'unique' => [1, 2]]);
+        $this->assertSame([1, 'x'], $object->getContaining());
+        $this->assertSame(['x'], $object->getClosed());
+        $this->assertSame([1, 2], $object->getUnique());
+
+        $exception = $this->catchException(
+            static fn(): mixed => new $className(['containing' => [1], 'closed' => ['x', 1], 'unique' => [1, 1]]),
+        );
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * No item in array 'containing' matches the 'contains' constraint
+                * Provided JSON for 'closed' contains not allowed unevaluated items [#1]
+                * Items of array 'unique' are not unique
+            MSG,
+            $exception?->getMessage(),
+        );
+
+        // the setter validates the branch as well
+        $exception = $this->catchException(static fn(): mixed => $object->setContaining([2]));
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match all composition elements but matched 0 elements
+              - Composition element #1: Failed
+                * No item in array 'containing' matches the 'contains' constraint
+            MSG,
+            $exception?->getMessage(),
+        );
+        $this->assertSame([1, 'x'], $object->getContaining());
     }
 }

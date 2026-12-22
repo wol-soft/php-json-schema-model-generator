@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "tags": {
+      "type": "array",
+      "additionalItems": false,
+      "allOf": [
+        {
+          "unevaluatedItems": {
+            "type": "string"
+          }
+        }
+      ]
+    }
+  }
+}

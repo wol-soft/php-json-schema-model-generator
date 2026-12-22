@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "properties": {
+    "notConst": {
+      "type": [
+        "object",
+        "number"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "not": {
+        "const": 5
+      }
+    },
+    "notEnum": {
+      "type": [
+        "object",
+        "number"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "not": {
+        "enum": [
+          5,
+          6
+        ]
+      }
+    },
+    "notConstItems": {
+      "type": "array",
+      "items": {
+        "type": [
+          "object",
+          "number"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "not": {
+          "const": 5
+        }
+      }
+    }
+  }
+}

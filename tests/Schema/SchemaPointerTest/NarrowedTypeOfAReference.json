@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "enum": [
+        1,
+        "x",
+        2.5
+      ]
+    }
+  },
+  "$ref": "#/$defs/declaration",
+  "$defs": {
+    "declaration": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      }
+    }
+  }
+}

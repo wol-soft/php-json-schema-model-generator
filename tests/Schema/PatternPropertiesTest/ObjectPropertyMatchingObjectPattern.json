@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "address": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string"
+        }
+      }
+    },
+    "nullable_address": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "patternProperties": {
+    "^address$": {
+      "type": "object",
+      "minProperties": 1
+    },
+    "^nullable_": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  }
+}

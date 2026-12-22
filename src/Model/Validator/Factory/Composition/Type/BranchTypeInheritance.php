@@ -12,6 +12,16 @@ use PHPModelGenerator\Utils\TypeIntersection;
 /**
  * Passes the `type` a schema declares down into the branches of its composition (`$key`: allOf, anyOf, oneOf, not or
  * if) which declare no type themselves: the branches validate the very value of the schema.
+ *
+ * A schema without a type whose context asserts an object (e.g. the definition referenced by the class of a model, or
+ * next to `"type": "object"`) passes the object type down like a declared one. The branches then get classes of their
+ * own, and a branch which is a composition itself (a reference to a composition definition or an inline allOf) reports
+ * the properties its successful nested branches evaluate to an unevaluatedProperties of the model. Left untyped, the
+ * branch was validated inline and credited only the properties it declares itself, so the properties evaluated behind
+ * two chained references were rejected as unevaluated. Recording the nested compositions of an untyped branch at
+ * runtime (as unevaluatedItems does with its slot keys) was rejected: it duplicates the evaluation tracking which the
+ * branch classes already provide. Crediting the properties every nested branch declares was rejected as well: it
+ * credits the properties of the failed branches of an anyOf or oneOf.
  */
 class BranchTypeInheritance
 {
@@ -37,8 +47,9 @@ class BranchTypeInheritance
         $injectedTypeBranchIndices = [];
 
         $json = $propertySchema->getJson();
+        $inheritedType = $json['type'] ?? ($propertySchema->isObjectAssertedByContext() ? 'object' : null);
 
-        if (!isset($json['type'])) {
+        if ($inheritedType === null) {
             return [$propertySchema, $injectedTypeBranchIndices];
         }
 
@@ -46,15 +57,15 @@ class BranchTypeInheritance
             case 'not':
                 if (
                     !isset($json[$this->key]['type'])
-                    && $this->canInheritPropertyType($propertySchema, $this->key)
+                    && $this->canInheritPropertyType($propertySchema, $this->key, $inheritedType)
                 ) {
-                    $json[$this->key]['type'] = $json['type'];
+                    $json[$this->key]['type'] = $inheritedType;
                     $injectedTypeBranchIndices[0] = true;
                 }
                 break;
             case 'if':
                 return [
-                    $this->inheritIfPropertyType($propertySchema->withJson($json)),
+                    $this->inheritIfPropertyType($propertySchema->withJson($json), $inheritedType),
                     $injectedTypeBranchIndices,
                 ];
             default:
@@ -62,23 +73,29 @@ class BranchTypeInheritance
                     if (
                         !is_bool($composedElement)
                         && !isset($composedElement['type'])
-                        && $this->canInheritPropertyType($propertySchema, "$this->key/$index")
+                        && $this->canInheritPropertyType($propertySchema, "$this->key/$index", $inheritedType)
                     ) {
-                        $composedElement['type'] = $json['type'];
+                        $composedElement['type'] = $inheritedType;
                         $injectedTypeBranchIndices[$index] = true;
                     }
                 }
         }
 
-        return [$propertySchema->withJson($json), $injectedTypeBranchIndices];
+        return [
+            $propertySchema->withJson($json)->withBranchesInheritingTheType(
+                array_map(fn(int $index): string => "$this->key/$index", array_keys($injectedTypeBranchIndices)),
+            ),
+            $injectedTypeBranchIndices,
+        ];
     }
 
     /**
      * Inherit the parent type into all branches of an if/then/else composition.
      */
-    private function inheritIfPropertyType(JsonSchema $propertySchema): JsonSchema
+    private function inheritIfPropertyType(JsonSchema $propertySchema, mixed $inheritedType): JsonSchema
     {
         $json = $propertySchema->getJson();
+        $branchesInheritingTheType = [];
 
         foreach (['if', 'then', 'else'] as $keyword) {
             if (!isset($json[$keyword]) || is_bool($json[$keyword])) {
@@ -87,17 +104,18 @@ class BranchTypeInheritance
 
             if (
                 !isset($json[$keyword]['type'])
-                && $this->canInheritPropertyType($propertySchema, $keyword)
+                && $this->canInheritPropertyType($propertySchema, $keyword, $inheritedType)
             ) {
-                $json[$keyword]['type'] = $json['type'];
+                $json[$keyword]['type'] = $inheritedType;
+                $branchesInheritingTheType[] = $keyword;
             }
         }
 
-        return $propertySchema->withJson($json);
+        return $propertySchema->withJson($json)->withBranchesInheritingTheType($branchesInheritingTheType);
     }
 
     /**
-     * Whether the declared type of $propertySchema may be passed down into the untyped branch at
+     * Whether the type of $propertySchema ($inheritedType) may be passed down into the untyped branch at
      * $branchPointer. It may not for a `$ref` branch whose referenced definition declares a type
      * disjoint from the declared one: in the drafts which apply the siblings of a `$ref` the
      * passed down type would be merged with the referenced type and fail the generation with a
@@ -118,8 +136,11 @@ class BranchTypeInheritance
      * reference which cannot be resolved yet (peekReferenceSchema() returns null) and a cyclic
      * chain keep the inherited type, as before.
      */
-    private function canInheritPropertyType(JsonSchema $propertySchema, string $branchPointer): bool
-    {
+    private function canInheritPropertyType(
+        JsonSchema $propertySchema,
+        string $branchPointer,
+        mixed $inheritedType,
+    ): bool {
         $branchSchema = $propertySchema->navigate($branchPointer);
         $targetSchema = $branchSchema;
         $target = $branchSchema->getJson();
@@ -157,7 +178,7 @@ class BranchTypeInheritance
 
         return TypeIntersection::compute(
             DeclaredTypeNames::normalize($target['type']),
-            DeclaredTypeNames::normalize($propertySchema->getJson()['type']),
+            DeclaredTypeNames::normalize($inheritedType),
         ) !== [];
     }
 }

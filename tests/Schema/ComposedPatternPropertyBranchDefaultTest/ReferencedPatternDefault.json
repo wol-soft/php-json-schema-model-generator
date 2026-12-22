@@ -1,0 +1,79 @@
+{
+  "definitions": {
+    "retries": {
+      "type": "object",
+      "properties": {
+        "retry_limit": {
+          "type": "integer"
+        }
+      },
+      "patternProperties": {
+        "^retry_": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 3
+        }
+      }
+    },
+    "named": {
+      "type": "object",
+      "properties": {
+        "label_main": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$ref": "#/definitions/retries",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    },
+    "retry_count": {
+      "type": "integer"
+    },
+    "nested": {
+      "$ref": "#/definitions/retries",
+      "properties": {
+        "retry_count": {
+          "type": "integer"
+        }
+      }
+    },
+    "labels": {
+      "$ref": "#/definitions/named",
+      "patternProperties": {
+        "^label_": {
+          "type": "string",
+          "default": "none"
+        }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "A"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "B"
+        },
+        "retry_delay": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ]
+}

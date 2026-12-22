@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator\Factory\Arrays;
 
-use PHPModelGenerator\Exception\Arrays\UniqueItemsException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
-use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 
 class UniqueItemsValidatorFactory extends AbstractValidatorFactory
 {
@@ -26,19 +26,10 @@ class UniqueItemsValidatorFactory extends AbstractValidatorFactory
             return;
         }
 
-        $validator = new PropertyTemplateValidator(
-            $property,
-            DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ArrayUnique.phptpl',
-            [],
-            UniqueItemsException::class,
+        $property->addValidator(
+            (new UniqueItemsValidator($property))->withJsonPointer(
+                $propertySchema->getPointer() . '/' . JsonSchemaUtil::encodePointer($this->key),
+            ),
         );
-
-        // The validator depends on no other property, it is resolved right away. A template validator starts
-        // unresolved (most of them wait for a nested property), an unresolved validator keeps the property and its
-        // schema unresolved: the properties of a composition branch were never transferred, a merged class
-        // received no property.
-        $validator->resolve();
-
-        $property->addValidator($validator);
     }
 }
