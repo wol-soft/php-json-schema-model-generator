@@ -6,8 +6,11 @@ namespace PHPModelGenerator\Tests\Objects;
 
 use Closure;
 use DateTime;
+use PHPModelGenerator\Exception\Arrays\ContainsException;
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\MaxContainsException;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
+use PHPModelGenerator\Exception\Arrays\MinContainsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\EnumException;
@@ -266,6 +269,7 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('array', $setterType->getName());
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('optionalArrayPropertyDataProvider')]
     public function testNotProvidedOptionalArrayPropertyIsValid(
         GeneratorConfiguration $configuration,
@@ -277,6 +281,7 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getProperty());
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('optionalArrayPropertyDataProvider')]
     public function testNullProvidedOptionalArrayPropertyIsValid(
         GeneratorConfiguration $configuration,
@@ -781,6 +786,90 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
                 'mixed string' => [[3, 'AvBd', true]],
                 'mixed string with other strings' => [[' ', '123', 'AvBd', 'm-M']],
             ],
+        );
+    }
+
+    /**
+     * Every validation exception carries the pointer to the schema keyword which rejected the value: the contains
+     * keyword and the keywords which limit the amount of contained items are no exception.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContainsExceptionsCarryThePointerOfTheKeyword(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayPropertyContainsPointers.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $rejections = [
+            'contains' => [
+                ['plain' => [1]],
+                ContainsException::class,
+                "No item in array 'plain' matches the 'contains' constraint",
+                '/properties/plain/contains',
+            ],
+            'minContains' => [
+                ['counted' => ['a']],
+                MinContainsException::class,
+                "Array 'counted' must not contain less than 2 items matching the contains constraint, 1 matching items"
+                    . ' provided',
+                '/properties/counted/minContains',
+            ],
+            'maxContains' => [
+                ['counted' => ['a', 'b', 'c', 'd']],
+                MaxContainsException::class,
+                "Array 'counted' must not contain more than 3 items matching the contains constraint, 4 matching items"
+                    . ' provided',
+                '/properties/counted/maxContains',
+            ],
+            // contains: false has no subschema to match, it is checked by a validator of its own
+            'contains: false' => [
+                ['never' => [1]],
+                ContainsException::class,
+                "No item in array 'never' matches the 'contains' constraint",
+                '/properties/never/contains',
+            ],
+        ];
+
+        foreach ($rejections as [$input, $exceptionClass, $expectedMessage, $expectedPointer]) {
+            $exception = $this->catchException(static fn() => new $className($input));
+
+            $this->assertInstanceOf($exceptionClass, $exception);
+            $this->assertSame($expectedMessage, $exception->getMessage());
+            $this->assertSame($expectedPointer, $exception->getJsonPointer()->pointer);
+        }
+    }
+
+    /**
+     * A `contains: false` next to a `$ref` to a definition which declares `contains: false` itself: two keywords fail,
+     * each is reported once. A validator of the definition is skipped if the property already holds it for the same
+     * keyword of the same schema, which is decided by the pointer of the keyword: without a pointer the validator of
+     * the definition was taken over twice and the array was rejected with three errors.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContainsFalseOfAReferenceAndOfItsSiblingAreReportedOnceEach(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ContainsFalseReferenceWithSibling.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $exception = $this->catchException(static fn() => new $className(['referenceAndSibling' => [1]]));
+
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame(
+            ['/$defs/never/contains', '/properties/referenceAndSibling/contains'],
+            array_map(
+                static fn(ValidationException $error): string => $error->getJsonPointer()->pointer,
+                $exception->getErrors(),
+            ),
+        );
+        $this->assertSame(
+            <<<'ERROR'
+            No item in array 'referenceAndSibling' matches the 'contains' constraint
+            No item in array 'referenceAndSibling' matches the 'contains' constraint
+            ERROR,
+            $exception->getMessage(),
         );
     }
 

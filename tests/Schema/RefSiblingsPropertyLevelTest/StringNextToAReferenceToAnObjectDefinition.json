@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "$defs": {
+    "named": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "value": {
+      "$ref": "#/$defs/named",
+      "type": "string"
+    }
+  }
+}

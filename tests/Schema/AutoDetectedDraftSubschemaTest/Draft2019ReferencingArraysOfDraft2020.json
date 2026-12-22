@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "type": "object",
+  "properties": {
+    "siblingPrefixItems": {
+      "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2020.json#/$defs/prefixItems",
+      "unevaluatedItems": false
+    },
+    "branchPrefixItems": {
+      "type": "array",
+      "allOf": [
+        {
+          "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2020.json#/$defs/prefixItems"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "conditionPrefixItems": {
+      "type": "array",
+      "if": {
+        "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2020.json#/$defs/prefixItems"
+      },
+      "unevaluatedItems": false
+    },
+    "siblingPrefixItemsWithTail": {
+      "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2020.json#/$defs/prefixItemsWithTail",
+      "unevaluatedItems": false
+    },
+    "branchPrefixItemsWithTail": {
+      "type": "array",
+      "allOf": [
+        {
+          "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2020.json#/$defs/prefixItemsWithTail"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "conditionPrefixItemsWithTail": {
+      "type": "array",
+      "if": {
+        "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft2020.json#/$defs/prefixItemsWithTail"
+      },
+      "unevaluatedItems": false
+    }
+  }
+}
