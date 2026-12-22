@@ -11,6 +11,7 @@ use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionUnionType;
 
 #[ApplicableDrafts]
@@ -213,14 +214,119 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
 
     // --- allOf with conflicting types — SchemaException ---
 
-    public function testAllOfWithConflictingTypesBranchesThrowsSchemaException(): void
+    /**
+     * `null` is a type like any other (integer and null): merging a null declaration as a nullable
+     * widening of the other one was rejected, it typed the property `?int` instead of rejecting the
+     * schema.
+     */
+    #[DataProvider('conflictingAllOfBranchesDataProvider')]
+    public function testAllOfWithConflictingTypesBranchesThrowsSchemaException(string $schemaFile): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Property 'age' is defined with conflicting types across allOf branches/",
+            "/^Property 'age' is defined with conflicting types across allOf branches: allOf requires all constraints"
+                . ' to hold simultaneously, making this schema unsatisfiable at line \\d+, column \\d+$/',
         );
 
-        $this->generateClassFromFile('AgeAllOfConflicting.json');
+        $this->generateClassFromFile($schemaFile);
+    }
+
+    public static function conflictingAllOfBranchesDataProvider(): array
+    {
+        return [
+            'integer and string' => ['AgeAllOfConflicting.json'],
+            'integer and null' => ['AgeAllOfIntegerAndNull.json'],
+        ];
+    }
+
+    /**
+     * allOf branches whose declarations share null only are satisfiable by null, so the property is
+     * typed `null`: a type list containing null and `null` (age), and two type lists containing null
+     * with disjoint non-null types (name). Rejecting the latter as conflicting types was rejected:
+     * null satisfies both declarations.
+     */
+    public function testAllOfBranchesSharingOnlyNullAreTypedNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'AgeAllOfNullOnly.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        foreach (['getAge', 'getName'] as $getter) {
+            $this->assertSame(['null'], $this->getReturnTypeNames($className, $getter), $getter);
+        }
+
+        $object = new $className(['age' => null, 'name' => null]);
+        $this->assertNull($object->getAge());
+        $this->assertNull($object->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['age' => 42],
+            AllOfException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Valid
+              - Composition element #2: Failed
+                * Invalid type for 'age': requires 'null', got 'integer'
+            ERROR,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['name' => 'text'],
+            AllOfException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Failed
+                * Invalid type for 'name': requires ['int', 'null'], got 'string'
+              - Composition element #2: Valid
+            ERROR,
+        );
+    }
+
+    /**
+     * An untyped allOf declaration adds no type constraint, so a `{"type": "null"}` declaration next to it leaves the
+     * property untyped, whichever branch comes first, like a declaration of any other type next to an untyped one. The
+     * null branch still rejects every other value. Intersecting the null declaration with the untyped one was rejected:
+     * an untyped declaration has no type set to intersect with.
+     */
+    public function testAllOfUntypedAndNullDeclarationsAreAccepted(): void
+    {
+        $className = $this->generateClassFromFile(
+            'AgeAllOfUntypedAndNull.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $object = new $className(['age' => null, 'name' => null]);
+        $this->assertNull($object->getAge());
+        $this->assertNull($object->getName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['age' => 5],
+            AllOfException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Valid
+              - Composition element #2: Failed
+                * Invalid type for 'age': requires 'null', got 'integer'
+            ERROR,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['name' => 'text'],
+            AllOfException::class,
+            <<<'ERROR'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Failed
+                * Invalid type for 'name': requires 'null', got 'string'
+              - Composition element #2: Valid
+            ERROR,
+        );
     }
 
     // --- implicit null: required in one branch, optional in another ---

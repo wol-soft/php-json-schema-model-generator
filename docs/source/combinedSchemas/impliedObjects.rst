@@ -22,7 +22,7 @@ An ``allOf`` whose branches, taken together, guarantee that every valid value is
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "person": {
@@ -90,7 +90,7 @@ but are vacuously satisfied by any non-object value:
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "person": {
@@ -169,7 +169,7 @@ value satisfies **every** bare-validator branch in a composition at once. This m
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "person": {
@@ -205,7 +205,7 @@ object-describing case is the exception noted above: ``dependencies`` force-asse
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "members": {
@@ -242,7 +242,7 @@ rejects an object-describing composition outright:
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "oneOf": [
             { "properties": { "name": { "type": "string" } }, "required": ["name"] },
             { "properties": { "companyName": { "type": "string" } }, "required": ["companyName"] }
@@ -283,7 +283,7 @@ only narrow further.
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "oneOf": [
             { "properties": { "name": { "type": "string" } }, "required": ["name"] },

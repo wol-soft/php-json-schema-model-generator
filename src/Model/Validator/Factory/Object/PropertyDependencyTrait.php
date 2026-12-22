@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator\Factory\Object;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\DeniedPropertyValidator;
@@ -68,10 +69,18 @@ trait PropertyDependencyTrait
             $dependencyJsonSchema = $dependencyJsonSchema->withJson(['type' => 'object'] + $json);
         }
 
+        // The property name becomes part of a PHP class name, so every character PHP doesn't allow in an identifier
+        // is dropped (credit-card => creditcard). Normalising the name like the property accessors (CreditCard) was
+        // rejected: it would also rename the dependency classes of names which are valid identifiers already
+        // (credit_card), whereas dropping the invalid characters only changes names which can't be rendered today.
         $dependencySchema = $schemaProcessor->processSchema(
             $dependencyJsonSchema,
             $schema->getClassPath(),
-            "{$schema->getClassName()}_{$property->getName()}_Dependency",
+            sprintf(
+                '%s_%s_Dependency',
+                $schema->getClassName(),
+                preg_replace('/[^a-zA-Z0-9_\x80-\xff]/', '', $property->getName()),
+            ),
             $schema->getSchemaDictionary(),
         );
 
@@ -211,19 +220,35 @@ trait PropertyDependencyTrait
      * The transferred properties neither validate nor transform: the dependency schema only validates the data (also
      * with its filters, which keep running inside the dependency schema). A property which is declared by the base
      * schema keeps the declaration of the base schema, independent of the order of the properties.
+     *
+     * A property referencing a definition is detached from the definition first: the transferred property is changed
+     * and a change of the shared property would show up in every property referencing the definition. The reference
+     * may belong to a definition which is still being created (the dependency schema refers to the definition owning
+     * the dependency): the transferred property is registered at once and changed as soon as the reference is
+     * resolved. Registering the transferred property when the reference is resolved was rejected: the property would
+     * be missing from the schema until then.
      */
     private function transferDependentPropertiesToBaseSchema(Schema $dependencySchema, Schema $schema): void
     {
         foreach ($dependencySchema->getProperties() as $dependencyProperty) {
+            $transferredProperty = $dependencyProperty instanceof PropertyProxy
+                ? $dependencyProperty->detach()
+                : clone $dependencyProperty;
+
+            $removeValidation = static fn(): PropertyInterface => $transferredProperty
+                ->setRequired(false)
+                ->setType(null)
+                ->filterValidators(static fn(): bool => false);
+
+            // Registered before the property is added to the schema: the callbacks of the schema (which count the
+            // resolved properties) must see the changed property.
+            $dependencyProperty instanceof PropertyProxy
+                ? $transferredProperty->onResolve($removeValidation)
+                : $removeValidation();
+
             // Registered as a transferred property (not as a property of the base schema): a property which the base
             // schema declares takes precedence, see PropertyMerger::merge().
-            $schema->addProperty(
-                (clone $dependencyProperty)
-                    ->setRequired(false)
-                    ->setType(null)
-                    ->filterValidators(static fn(): bool => false),
-                SchemaDependencyValidator::class,
-            );
+            $schema->addProperty($transferredProperty, SchemaDependencyValidator::class);
         }
     }
 }

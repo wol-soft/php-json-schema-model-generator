@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "sibling": {
+      "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft7.json#/definitions/unknownKeyword",
+      "unevaluatedItems": false
+    },
+    "branch": {
+      "type": "array",
+      "allOf": [
+        {
+          "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft7.json#/definitions/unknownKeyword"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "condition": {
+      "type": "array",
+      "if": {
+        "$ref": "../AutoDetectedDraftSubschemaTest_external/ArraysOfDraft7.json#/definitions/unknownKeyword"
+      },
+      "unevaluatedItems": false
+    }
+  }
+}

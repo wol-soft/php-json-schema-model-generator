@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "$defs": {
+    "definition": {
+      "type": "string",
+      "default": null
+    }
+  },
+  "properties": {
+    "typedEnum": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ],
+      "default": null
+    },
+    "untypedEnum": {
+      "enum": [
+        "a",
+        "b"
+      ],
+      "default": null
+    },
+    "string": {
+      "type": "string",
+      "minLength": 2,
+      "default": null
+    },
+    "reference": {
+      "$ref": "#/$defs/definition",
+      "minLength": 1
+    },
+    "enumWithNull": {
+      "type": "string",
+      "enum": [
+        "a",
+        null
+      ]
+    }
+  }
+}

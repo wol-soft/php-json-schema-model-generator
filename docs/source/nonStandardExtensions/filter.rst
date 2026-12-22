@@ -8,7 +8,7 @@ Filters can be either supplied as a string or as a list of filters (multiple fil
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "firstname": {
@@ -24,7 +24,7 @@ Filters can be either supplied as a string or as a list of filters (multiple fil
         }
     }
 
-If the implementation of a filter throws an exception this exception will be caught by the generated model. The model will either throw the exception directly as a InvalidFilterValueException or insert it into the error collection based on your GeneratorConfiguration (compare `collecting errors <../gettingStarted.html#collect-errors-vs-early-return>`__). This behaviour also allows you to hook into the validation process and execute extended validations on the provided property.
+If the implementation of a filter throws an exception this exception will be caught by the generated model. The model will either throw the exception directly as a InvalidFilterValueException or insert it into the error collection based on your GeneratorConfiguration (compare `collecting errors <../gettingStarted.html#collect-errors-vs-early-return>`__). This behaviour also allows you to hook into the validation process and execute extended validations on the provided property. Unlike the exception of a format validator or a schema hook, which leaves the model unchanged (compare `exceptions which are no validation errors <../gettingStarted.html#exceptions-which-are-no-validation-errors>`__), the exception of a filter always means an invalid value.
 
 If multiple filters are applied to a single property they will be executed in the order of their definition inside the JSON Schema.
 
@@ -293,7 +293,7 @@ The branches may also use the same transforming filter with different options (e
 Filters on array items
 ^^^^^^^^^^^^^^^^^^^^^^
 
-A transforming filter may be applied to the items of an array: to the schema of ``items``, to a single index of a tuple-form ``items`` or to ``unevaluatedItems``. The transformed items are stored in the property, so the getter returns the transformed values. Like for any other property an already transformed item is accepted as input (the setter of the array and the constructor accept a ``DateTime`` object as well as a date string) and the serialization applies the serializer of the filter to each transformed item (also if the items are arrays themselves, see `Nested arrays`_):
+A transforming filter may be applied to the items of an array: to the schema of ``items``, to a single index of a tuple-form ``items`` or to ``unevaluatedItems`` (for the limit of ``unevaluatedItems`` in nested arrays see the end of this section). The transformed items are stored in the property, so the getter returns the transformed values. Like for any other property an already transformed item is accepted as input (the setter of the array and the constructor accept a ``DateTime`` object as well as a date string) and the serialization applies the serializer of the filter to each transformed item (also if the items are arrays themselves, see `Nested arrays`_). A property which holds no array (``null`` or another type the property accepts) is serialized without the filter:
 
 .. code-block:: json
 
@@ -406,9 +406,15 @@ A ``not`` branch and the ``if`` condition of an ``if``/``then``/``else`` only de
     A filter keyword inside the array items of a 'not' composition branch is not supported for property 'dates' in file <file>
     A filter keyword inside the array items of the 'if' condition of an 'if/then/else' composition is not supported for property 'dates' in file <file>
 
-.. warning::
+The filter is also found if the items of the branch refer to a definition which declares it, including a reference to the definition which owns the ``not`` or ``if`` keyword (a recursion) or to a definition which refers back to it. The exception above is thrown also if the filter is reached through a reference to a definition, the reference doesn't restate the failure.
 
-    ``unevaluatedItems`` declared for an array which is itself an item of another array is not supported yet. The generated model fails with an error when such a value is validated, as the evaluation of ``unevaluatedItems`` is only generated for the arrays which are properties of a model. This is independent of filters, a filter inside such an ``unevaluatedItems`` isn't serialized either.
+``unevaluatedItems`` declared for an array which is itself an item of another array (or the value of an additional or pattern property) is evaluated for each of these arrays on its own, see `Unevaluated Items <../complexTypes/array.html#nested-arrays>`__. The filter of such an ``unevaluatedItems`` transforms the items of the array it is declared for, but it can't be serialized: the serialization applies the serializer of the filter to the indices ``unevaluatedItems`` evaluated, and the model only keeps these indices for the arrays which are properties of the model. If serialization is enabled, a transforming filter inside the ``unevaluatedItems`` of an array which is not a property of the model is rejected with a ``SchemaException`` at generation time instead of serializing the transformed items as empty arrays:
+
+.. code-block:: text
+
+    Transforming filter 'dateTime' in the unevaluatedItems of the nested array 'dates' can't be serialized in file <file>: the evaluated indices are only kept for the array properties of the model
+
+Without serialization the filter works for the nested array like for any other array. A filter inside the ``items`` of such a nested array is serialized as described above.
 
 Exceptions from filter
 ----------------------
@@ -439,7 +445,7 @@ The trim filter accepts string and null values. Applied to a property that also 
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
@@ -473,7 +479,10 @@ Let's have a look how the generated model behaves:
 
 If trim is applied to a property whose type has zero overlap with string or null (e.g. a pure boolean property), a ``SchemaException`` is raised at generation time:
 
-* Filter trim is not compatible with property type __TYPE__ for property __PROPERTY_NAME__
+* Filter 'trim' is not compatible with property type __TYPE__ for property '__PROPERTY_NAME__' in file __FILE__
+
+``__TYPE__`` names the JSON Schema type of the property, quoted (``'boolean'``), or the list of its types for a
+multi-type property (``['boolean', 'integer']``).
 
 notEmpty
 ^^^^^^^^
@@ -483,7 +492,7 @@ The notEmpty filter is only valid for array and null properties.
 .. code-block:: json
 
     {
-        "$id": "family",
+        "title": "Family",
         "type": "object",
         "properties": {
             "members": {
@@ -516,7 +525,7 @@ With the type of your property, you can limit the possible inputs, e.g. to accep
 .. code-block:: json
 
     {
-        "$id": "car",
+        "title": "Car",
         "type": "object",
         "properties": {
             "productionDate": {
@@ -586,7 +595,7 @@ You can implement custom filter and use them in your schema files. You must add 
 
 .. code-block:: php
 
-    $generator = new Generator(
+    $generator = new ModelGenerator(
         (new GeneratorConfiguration())
             ->addFilter(new UppercaseFilter())
     );
@@ -631,7 +640,7 @@ If the custom filter is added to the generator configuration you can now use the
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
@@ -671,7 +680,7 @@ The option will be available if your JSON-Schema uses the object-notation for th
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {

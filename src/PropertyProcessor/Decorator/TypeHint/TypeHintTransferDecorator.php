@@ -6,11 +6,6 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\TypeHint;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class TypeHintTransferDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class TypeHintTransferDecorator implements TypeHintDecoratorInterface
 {
     public function __construct(protected PropertyInterface $property)

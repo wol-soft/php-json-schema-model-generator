@@ -6,7 +6,7 @@ Used to validate a provided schema or property doesn't match the given schema. I
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -24,6 +24,7 @@ Generated interface:
     public function setExample($example): static;
     public function getExample();
 
+A ``not`` validates the values which are provided. An optional property which isn't provided is valid, the getter of the property returns ``null`` (the getter of a property with a type is nullable, like the getter of any other optional property). A value which is provided explicitly is validated, including ``null``: ``"not": {"type": "null"}`` rejects a provided ``null`` and a ``not`` which is satisfied by ``null`` (eg. ``"not": {"minimum": 5}``, a keyword which doesn't apply to ``null``) rejects it, too.
 
 Possible exceptions:
 
@@ -63,6 +64,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Not
     ``"type": "object"`` applied to it). An ``enum`` or ``const`` of the ``not`` schema which lists no value of the
     inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied, so ``not`` holds
     for every value. The generator emits a warning at generation time.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. hint::
 
@@ -78,6 +80,13 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Not
 
     A ``"filter"`` on the items of an array inside the ``not`` schema is rejected with a ``SchemaException``: the schema
     only decides whether the value is valid and never transforms the stored value. See `Filters on array items <../nonStandardExtensions/filter.html#filters-on-array-items>`__.
+
+.. note::
+
+    A branch must not lead back to the schema it is a branch of without descending into the value (a ``$ref`` to the
+    schema itself or to a schema which composes it again): the schema would require itself for the very same value and
+    the generator rejects it with a ``SchemaException``. See
+    `A recursion has to descend into the value <../generic/references.html#a-recursion-has-to-descend-into-the-value>`__.
 
 Property and item evaluation propagation
 ----------------------------------------

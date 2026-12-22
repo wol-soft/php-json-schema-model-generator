@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -53,7 +54,7 @@ class AdditionalPropertiesPostProcessor extends PostProcessor
             new JsonSchema(__FILE__, []),
             'Collect all additional properties provided to the schema',
         ))
-            ->setDefaultValue([])
+            ->setDefaultValue(DefaultValue::fromValue([]))
             ->setInternal(true);
 
         if ($validationProperty) {

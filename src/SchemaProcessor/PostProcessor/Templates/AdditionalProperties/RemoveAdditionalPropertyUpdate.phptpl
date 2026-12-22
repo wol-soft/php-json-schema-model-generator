@@ -17,7 +17,7 @@ if ($inAdditionalProperties) {
 #}
 {% foreach typedProperties as typedProperty %}
     if ($key === {{ viewHelper.varExportArray(typedProperty.getName()) }}) {
-        $this->{{ typedProperty.getAttribute(true) }} = {% if viewHelper.isNull(typedProperty.getDefaultValue()) %}null{% else %}{{ typedProperty.getDefaultValue() }}{% endif %};
+        $this->{{ typedProperty.getAttribute(true) }} = {% if viewHelper.isNull(viewHelper.getAssignedDefaultValue(typedProperty)) %}null{% else %}{{ viewHelper.getAssignedDefaultValue(typedProperty) }}{% endif %};
     }
 {% endforeach %}
 

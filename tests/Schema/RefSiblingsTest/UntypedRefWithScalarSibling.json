@@ -2,6 +2,15 @@
   "definitions": {
     "flexible": {
       "minLength": 1
+    },
+    "withDefault": {
+      "default": 5
+    },
+    "numbers": {
+      "enum": [
+        1,
+        2.5
+      ]
     }
   },
   "type": "object",
@@ -9,6 +18,31 @@
     "name": {
       "$ref": "#/definitions/flexible",
       "minLength": 3
+    },
+    "count": {
+      "$ref": "#/definitions/flexible",
+      "type": "integer",
+      "minimum": 2
+    },
+    "label": {
+      "$ref": "#/definitions/flexible",
+      "type": "string",
+      "default": "abc"
+    },
+    "nullableLabel": {
+      "$ref": "#/definitions/flexible",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "amount": {
+      "$ref": "#/definitions/withDefault",
+      "type": "integer"
+    },
+    "number": {
+      "$ref": "#/definitions/numbers",
+      "type": "number"
     }
   }
 }

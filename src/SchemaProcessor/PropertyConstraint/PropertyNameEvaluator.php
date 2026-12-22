@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor\PropertyConstraint;
 
 use Closure;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Utils\PcrePattern;
 
 /**
  * Evaluates a property name against a propertyNames schema at generation time. Keywords which can't be evaluated
@@ -79,8 +80,7 @@ class PropertyNameEvaluator
         }
 
         if (is_string($schema['pattern'] ?? null)) {
-            // the delimiter handling of the pattern validators
-            $matches = @preg_match('/' . addcslashes($schema['pattern'], '/') . '/', $name);
+            $matches = @preg_match(PcrePattern::fromSchemaPattern($schema['pattern']), $name);
 
             // an invalid pattern is reported by the pattern validator
             if ($matches === 0) {

@@ -8,11 +8,7 @@ use PHPModelGenerator\Filter\FilterInterface;
 use PHPModelGenerator\Filter\Trim;
 
 /**
- * Class TrimFilter
- *
  * Trims a string
- *
- * @package PHPModelGenerator\PropertyProcessor\Filter
  */
 class TrimFilter implements FilterInterface
 {

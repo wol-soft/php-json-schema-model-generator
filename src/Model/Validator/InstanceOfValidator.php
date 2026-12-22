@@ -7,16 +7,8 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Exception\Object\InvalidInstanceOfException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Class InstanceOfValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class InstanceOfValidator extends PropertyValidator
 {
-    /**
-     * InstanceOfValidator constructor.
-     */
     public function __construct(PropertyInterface $property)
     {
         parent::__construct(

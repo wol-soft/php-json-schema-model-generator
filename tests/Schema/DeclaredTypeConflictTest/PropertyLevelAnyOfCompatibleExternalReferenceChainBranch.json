@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": "integer",
+      "anyOf": [
+        {
+          "$ref": "../DeclaredTypeConflictTest_external/IntegerAlias.json"
+        },
+        {
+          "type": "integer",
+          "minimum": 100
+        }
+      ]
+    }
+  }
+}

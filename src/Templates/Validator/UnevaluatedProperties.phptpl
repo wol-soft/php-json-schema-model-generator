@@ -23,9 +23,7 @@
 
             {{ viewHelper.resolvePropertyDecorator(validationProperty) }}
 
-            {% foreach validationProperty.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema) }}
-            {% endforeach %}
+            {{ viewHelper.renderExtractedValidators(validationProperty, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
                 if ($this->_errorRegistry->getErrors()) {
@@ -42,7 +40,7 @@
             {% if collectUnevaluatedProperties %}
                 $this->_unevaluatedProperties[$propertyKey] = $value;
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             isset($invalidProperties[$propertyKey])
                 ? $invalidProperties[$propertyKey][] = $exception
                 : $invalidProperties[$propertyKey] = [$exception];

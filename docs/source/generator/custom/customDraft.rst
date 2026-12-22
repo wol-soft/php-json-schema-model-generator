@@ -8,7 +8,7 @@ schema file and picks the appropriate draft automatically.
 
 You can replace the default draft with a concrete ``DraftInterface`` implementation to pin all
 schemas to a single set of rules, or supply a ``DraftFactoryInterface`` implementation to choose
-the draft dynamically per schema file.
+the draft dynamically per schema node.
 
 Concepts
 --------
@@ -90,8 +90,17 @@ Register the custom draft in your generator configuration:
 Implementing a draft factory
 -----------------------------
 
-If you need to select the draft dynamically per schema file, implement
-``DraftFactoryInterface``:
+If you need to select the draft dynamically, implement ``DraftFactoryInterface``.
+
+``getDraftForSchema()`` is called for every schema node which is processed: the root object of a
+schema file as well as each nested property, array item and composition branch. A decision based on
+the JSON of the given node (e.g. ``$schema->getJson()['x-my-flag']``) therefore only affects the
+nodes carrying the flag, and a single file ends up being processed with different drafts. To select
+one draft for a whole document base the decision on information every node of the document shares:
+
+* ``$schema->getFile()`` returns the schema file the node belongs to
+* ``$schema->getSchemaUri()`` returns the ``$schema`` URI declared by the document (or by the
+  nearest embedded resource), also for nested nodes which don't declare ``$schema`` themselves
 
 .. code-block:: php
 
@@ -113,8 +122,8 @@ If you need to select the draft dynamically per schema file, implement
 
         public function getDraftForSchema(JsonSchema $schema): DraftInterface
         {
-            // Use the custom draft only for schemas that opt in via a custom flag.
-            if ($schema->getJson()['x-use-my-draft'] ?? false) {
+            // Use the custom draft for every node of the schema files located in a legacy directory.
+            if (str_contains($schema->getFile(), '/legacy/')) {
                 return $this->myDraft;
             }
 
@@ -124,3 +133,10 @@ If you need to select the draft dynamically per schema file, implement
 
     $configuration = (new GeneratorConfiguration())
         ->setDraft(new MyDraftFactory());
+
+.. hint::
+
+    The generator builds the rules of a draft once per draft instance and reuses them for every schema the
+    instance is returned for. Return the same instance for the same draft (as the factory above does) instead of
+    creating a new instance per call. Different instances of one draft class may define different drafts: each
+    instance gets rules of its own.

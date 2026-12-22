@@ -459,6 +459,16 @@ class ContradictoryPropertyConstraintsTest extends AbstractPHPModelGeneratorTest
                 '/required/0',
                 "Property 'foo' is required but its name is rejected by the propertyNames of the schema at '#'",
             ],
+            'required name rejected by a propertyNames pattern with an escaped slash' => [
+                [
+                    'type' => 'object',
+                    'required' => ['foo'],
+                    'propertyNames' => ['pattern' => '^x\/'],
+                ],
+                false,
+                '/required/0',
+                "Property 'foo' is required but its name is rejected by the propertyNames of the schema at '#'",
+            ],
             'name required by an allOf branch, rejected by the propertyNames of another branch' => [
                 [
                     'type' => 'object',
@@ -832,6 +842,20 @@ class ContradictoryPropertyConstraintsTest extends AbstractPHPModelGeneratorTest
                 false,
                 ['x1' => 'x'],
             ],
+            // The slash is escaped by the author already: escaping it again results in an invalid expression, which
+            // matches no name and denied the required name
+            'required name matching a pattern property with an escaped slash' => [
+                [
+                    'type' => 'object',
+                    'required' => ['x/1'],
+                    'patternProperties' => [
+                        '^x\/' => ['type' => 'string'],
+                    ],
+                    'additionalProperties' => false,
+                ],
+                false,
+                ['x/1' => 'x'],
+            ],
             'name declared by an allOf branch matching a pattern property' => [
                 [
                     'type' => 'object',
@@ -1136,7 +1160,9 @@ class ContradictoryPropertyConstraintsTest extends AbstractPHPModelGeneratorTest
         $object = new $className($data);
 
         foreach ($data as $propertyName => $value) {
-            $this->assertSame($value, $object->{'get' . ucfirst($propertyName)}());
+            // the accessor drops the characters which PHP doesn't allow in an identifier (x/1 => getX1)
+            $getter = 'get' . ucfirst(preg_replace('/\W/', '', $propertyName));
+            $this->assertSame($value, $object->$getter());
         }
     }
 }

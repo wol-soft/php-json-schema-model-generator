@@ -6,14 +6,14 @@ Properties which contain an object will result in an additional PHP class. The P
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
                 "type": "string"
             },
             "car": {
-                "$id": "car",
+                "title": "Car",
                 "type": "object",
                 "properties": {
                     "model": {
@@ -35,13 +35,13 @@ Generated interface:
     public function setName(string $name): static;
     // As the property is not required it may be initialized with null. Consequently the return value is nullable
     public function getName(): ?string;
-    public function setCar(Car $name): static;
+    public function setCar(Car $car): static;
     public function getCar(): ?Car;
 
     // class Car
-    public function setModel(string $name): static;
+    public function setModel(string $model): static;
     public function getModel(): ?string;
-    public function setPs(int $name): static;
+    public function setPs(int $ps): static;
     public function getPs(): ?int;
 
 Possible exceptions:
@@ -66,7 +66,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\Generic\\InvalidTy
     // get the JSON pointer to the schema keyword that rejected the value
     public function getJsonPointer(): JsonPointer
 
-The nested object will be validated in the nested class Car which may throw additional exceptions if invalid data is provided. If the internal validation of a nested object fails a *PHPModelGenerator\\Exception\\Generic\\NestedObjectException* will be thrown which provides the following methods to get further error details:
+The nested object will be validated in the nested class Car which may throw additional exceptions if invalid data is provided. If the internal validation of a nested object fails a *PHPModelGenerator\\Exception\\Object\\NestedObjectException* will be thrown which provides the following methods to get further error details:
 
 .. code-block:: php
 
@@ -119,6 +119,8 @@ The native return type is ``mixed``, not ``Child | mixed``: ``mixed`` already su
 
 A ``child`` object carrying an unevaluated key is rejected, while a scalar ``child`` value is accepted without modification. A bare untyped schema (``{}``) declares no applicators, so no nested class is generated and the property remains a plain ``mixed`` value.
 
+A composition (``allOf``, ``anyOf``, ``oneOf``, ``not``, ``if`` / ``then`` / ``else``) next to the applicators belongs to the same schema: the nested class validates it for an object value, together with the applicators, and it validates every other value by itself. With ``"not": {"type": "string"}`` next to the ``properties`` of ``child``, the string ``"x"`` is rejected, ``1`` is accepted and an object value is validated by the nested class. A composition next to a ``$ref`` to an object definition (Draft 2019-09 and later, see `$ref with sibling keywords <../generic/references.html#ref-with-sibling-keywords>`__) is validated by the class of the property as well.
+
 A subschema which carries nothing but object applicators, like ``child`` above, makes the generator emit a warning: the missing ``type: object`` is easy to forget and lets every other value pass. A subschema which also constrains another type (e.g. ``minLength``) declares the mixture itself and is not reported. See `Composition-implied objects <../combinedSchemas/impliedObjects.html#object-describing-bare-validation-keywords-no-type>`__ for the details.
 
 This applies to property subschemas. A *root* schema without ``type: object`` doesn't generate a class by default, so an ``unevaluatedProperties`` keyword on a typeless root has nothing to apply to: the generator warns about the file, naming the class and the fix. Declare ``type: object`` on the root, or enable `setImplicitObjectComposition <../gettingStarted.html#implicit-object-composition>`__ to generate the class as if the type was declared.
@@ -140,14 +142,17 @@ Naming of classes
 ^^^^^^^^^^^^^^^^^
 
 If the given main object in a JSON-Schema file contains a `title`, the title will be used as class name.
-Otherwise, if an `$id` is present, the basename of the $id and as a last fallback the name of the file will be used.
+Otherwise, if an `$id` is present, the basename of the ``$id`` is used. Otherwise, if an ``$anchor`` is
+present (Draft 2019-09 and later), its value is used. As a last fallback the name of the file will be used.
 
 Naming of nested classes
 ^^^^^^^^^^^^^^^^^^^^^^^^
 
-For the class name of a nested class the following priority order applies:
+The class name of a nested class is prefixed with the name of its parent class. For the remaining part of the name the
+following priority order applies:
 
-1. **title** — used as-is if present on the nested schema.
+1. **title** — used if present on the nested schema (e.g. a nested schema with the title ``Member`` inside ``Family``
+   becomes **Family_Member**).
 2. **$id** — the basename of the ``$id`` URI is used if present.
 3. **$anchor** — the ``$anchor`` value is used if present (Draft 2019-09 and later). ``$anchor``
    is a plain-string identifier with the same intent as ``$id`` but without URI semantics.
@@ -226,18 +231,29 @@ Generated interface:
 
 .. code-block:: php
 
-    public function setUnderscorePropertyMinus(string $name): static;
+    public function setUnderscorePropertyMinus(string $underscorePropertyMinus): static;
     public function getUnderscorePropertyMinus(): ?string;
-    public function setCapsAndSpace100(string $name): static;
+    public function setCapsAndSpace100(string $capsAndSpace100): static;
     public function getCapsAndSpace100(): ?string;
-    public function setShsArtistId(string $name): static;
+    public function setShsArtistId(string $shsArtistId): static;
     public function getShsArtistId(): ?string;
-    public function setHttp2Server(string $name): static;
+    public function setHttp2Server(string $http2Server): static;
     public function getHttp2Server(): ?string;
-    public function setUserId(string $name): static;
+    public function setUserId(string $userId): static;
     public function getUserId(): ?string;
 
 A digit followed by a lowercase letter does not start a new word (``1000string`` becomes ``get1000string()``).
+
+A purely numeric property name is supported as well (``1000`` becomes ``get1000()``). PHP stores a numeric array key
+as an integer, so the arrays the model returns (eg. ``toArray()``, ``meta()->rawInput()`` or the accessors of additional
+properties) contain the integer key ``1000`` for the property ``"1000"``.
+
+.. note::
+
+    The provided data of a nested object is an array. An array whose keys are exactly ``0`` to ``n-1`` in ascending
+    order can't be distinguished from a list (``json_decode`` returns the same array for ``{"0": "a"}`` and ``["a"]``),
+    so such a value is rejected as an array for a property of the type ``object``. As soon as any other key is present
+    the array is treated as an object.
 
 If the name normalization results in an empty attribute name (eg. '__ -- __') an exception will be thrown.
 
@@ -259,7 +275,7 @@ Using the keyword `required` a list of properties may be defined which must be p
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
@@ -320,7 +336,7 @@ With the keywords `minProperties` and `maxProperties` the number of allowed prop
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
@@ -333,8 +349,8 @@ With the keywords `minProperties` and `maxProperties` the number of allowed prop
 
 Possible exceptions:
 
-* Provided object for 'person' must not contain less than 2 properties
-* Provided object for 'person' must not contain more than 3 properties
+* Provided object for 'Person' must not contain less than 2 properties
+* Provided object for 'Person' must not contain more than 3 properties
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Object\\MaxPropertiesException* or a *PHPModelGenerator\\Exception\\Object\\MinPropertiesException* which provides the following methods to get further error details:
 
@@ -363,7 +379,7 @@ Using the keyword `additionalProperties` the object can be limited to not contai
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -385,7 +401,7 @@ Using the keyword `additionalProperties` the object can be limited to not contai
 
 Possible exceptions:
 
-* Provided JSON for 'example' contains not allowed additional properties ['additional1', 'additional2']
+* Provided JSON for 'Example' contains not allowed additional properties ['additional1', 'additional2']
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Object\\AdditionalPropertiesException* which provides the following methods to get further error details:
 
@@ -404,7 +420,7 @@ If invalid additional properties are provided a detailed exception will be throw
 
 .. code-block:: none
 
-    Provided JSON for 'example' contains invalid additional properties
+    Provided JSON for 'Example' contains invalid additional properties
       - invalid additional property 'additional1'
         * Invalid type for 'name': requires 'string', got 'integer'
       - invalid additional property 'additional2'
@@ -475,10 +491,14 @@ see the note below), or claimed by a
 Unlike ``additionalProperties``, ``unevaluatedProperties`` looks across composition branches:
 a property covered by a branch that ended up succeeding is credited, and a property covered only
 by a branch that failed is not. This holds at every nesting depth — a composition inside another
-composition's branch is resolved the same way, so a name declared only by a branch that lost is
-never credited, and one declared by a branch that won always is. This makes the keyword suitable
-for enforcing "no leftovers" at the outermost schema level while individual branches are free to
-declare their own properties.
+composition's branch, written inline or behind a chain of ``$ref``, is resolved the same way, so a
+name declared only by a branch that lost is never credited, and one declared by a branch that won
+always is. This makes the keyword suitable for enforcing "no leftovers" at the outermost schema
+level while individual branches are free to declare their own properties. A branch which succeeds
+counts also if its composition fails (an ``allOf`` failing on another branch, a conditional whose
+``then`` branch fails after the condition succeeded): the object is rejected by the failed
+composition anyway, and with collected errors ``unevaluatedProperties`` doesn't report the
+properties the succeeding branches evaluated.
 
 A ``$ref`` to a schema which declares an ``additionalProperties`` other than ``false`` claims every
 remaining key, exactly as the keyword does on the schema itself: the referenced schema evaluates
@@ -547,7 +567,7 @@ Setting ``unevaluatedProperties: false`` forbids any property not claimed by a s
 .. code-block:: json
 
     {
-        "$id": "person",
+        "title": "Person",
         "type": "object",
         "properties": {
             "name": {
@@ -571,7 +591,7 @@ The generated model accepts ``name`` (claimed by ``properties``) and ``age`` (cl
 
 .. code-block:: none
 
-    Provided JSON for 'person' contains not allowed unevaluated properties ['extra']
+    Provided JSON for 'Person' contains not allowed unevaluated properties ['extra']
 
 The thrown exception will be a *PHPModelGenerator\\Exception\\Object\\UnevaluatedPropertiesException*
 which provides the following methods to get further error details:
@@ -596,7 +616,7 @@ against that schema:
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -614,7 +634,7 @@ violations:
 
 .. code-block:: none
 
-    Provided JSON for 'example' contains invalid unevaluated properties
+    Provided JSON for 'Example' contains invalid unevaluated properties
       - invalid unevaluated property 'note'
         * Value for 'unevaluated property' must not be longer than 10
 
@@ -666,14 +686,14 @@ a ``SchemaException`` at generation time.
 Recursive Objects
 -----------------
 
-If objects are defined recursive the recursion will be resolved into a single class.
+If objects are defined recursive the recursion will be resolved into a single class. A recursion which runs over the keywords of an array (``additionalItems``, ``unevaluatedItems``, ``contains``) is described in `Recursive array keywords <array.html#recursive-array-keywords>`__.
 
 .. code-block:: json
 
     {
         "definitions": {
             "person": {
-                "$id": "person",
+                "title": "Person",
                 "type": "object",
                 "properties": {
                     "name": {
@@ -688,7 +708,7 @@ If objects are defined recursive the recursion will be resolved into a single cl
                 }
             }
         },
-        "$id": "family",
+        "title": "Family",
         "type": "object",
         "properties": {
             "members": {
@@ -711,7 +731,7 @@ Generated interface:
     // class Person, arrays type hinted in docblocks with Family_Person[]
     public function setName(string $name): static;
     public function getName(): ?string;
-    public function setChildren(array $name): static;
+    public function setChildren(array $children): static;
     public function getChildren(): ?array;
 
 Property Names
@@ -722,7 +742,7 @@ With the keyword `propertyNames` rules can be defined which must be fulfilled by
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "propertyNames": {
             "pattern": "^test[0-9]+$",
@@ -738,7 +758,7 @@ Exceptions contain detailed information about the violations:
 
 .. code-block:: none
 
-    Provided JSON for 'example' contains properties with invalid names
+    Provided JSON for 'Example' contains properties with invalid names
       - invalid property 'test12345a'
         * Value for 'property name' does not match pattern '^test[0-9]+$'
         * Value for 'property name' must not be longer than 8
@@ -844,7 +864,7 @@ Schema dependencies allow you to define a schema which must be fulfilled if a gi
 
     {
         "type": "object",
-        "$id": "CreditCardOwner"
+        "title": "CreditCardOwner",
         "properties": {
             "credit_card": {
                 "type": "integer"
@@ -890,6 +910,41 @@ Generated interface:
     Basically this means your base object gets getters and setters for the additional properties transferred from the schema dependency but this getters and setters won't perform any validation. If you require type checks and validations performed on the properties define them in your main schema as not required properties and require them as a property dependency.
 
     The same applies to filters: a filter of a property inside the dependency schema runs inside the dependency schema (the validators of the property see the filtered value) but the base object returns the value as provided. If the base object should return the filtered value declare the property including the filter in your main schema. A property which is declared by the main schema keeps the declaration of the main schema, independent of the order of the properties.
+
+The schema of a dependency may reference the definition which owns the dependency. The following definition describes a node which holds a child node if the property ``a`` is provided; the child is validated by the same definition, so the dependency is evaluated on every level of the nesting:
+
+.. code-block:: json
+
+    {
+        "$id": "example",
+        "type": "object",
+        "definitions": {
+            "node": {
+                "type": "object",
+                "properties": {
+                    "a": {
+                        "type": "integer"
+                    }
+                },
+                "dependencies": {
+                    "a": {
+                        "properties": {
+                            "child": {
+                                "$ref": "#/definitions/node"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "properties": {
+            "tree": {
+                "$ref": "#/definitions/node"
+            }
+        }
+    }
+
+A property of a dependency schema which references a definition doesn't change the definition for the other properties referencing it: the property which is transferred to the base model is a copy of the referenced property.
 
 Possible exceptions:
 
@@ -944,7 +999,7 @@ Using the keyword `patternProperties` further restrictions for properties matchi
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {

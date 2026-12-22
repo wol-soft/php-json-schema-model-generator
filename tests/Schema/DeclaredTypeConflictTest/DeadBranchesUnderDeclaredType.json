@@ -1,0 +1,184 @@
+{
+  "type": "object",
+  "definitions": {
+    "integerValue": {
+      "type": "integer"
+    },
+    "shortValue": {
+      "maxLength": 3
+    }
+  },
+  "properties": {
+    "inheritedTypeInAnyOfBranch": {
+      "type": "string",
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "authoredTypeInOneOfBranch": {
+      "oneOf": [
+        {
+          "type": "string",
+          "allOf": [
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "allOfInNot": {
+      "type": "string",
+      "not": {
+        "allOf": [
+          {
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    "deadAnyOfInAnyOfBranch": {
+      "type": "string",
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "allOfInThen": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "then": {
+        "allOf": [
+          {
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    "allOfInElse": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "else": {
+        "allOf": [
+          {
+            "type": "integer"
+          }
+        ]
+      }
+    },
+    "deadThen": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "then": {
+        "type": "integer"
+      },
+      "else": {
+        "maxLength": 5
+      }
+    },
+    "deadElse": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "then": {
+        "maxLength": 5
+      },
+      "else": {
+        "type": "integer"
+      }
+    },
+    "loneDeadThen": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "then": {
+        "type": "integer"
+      }
+    },
+    "loneDeadElse": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "else": {
+        "type": "boolean"
+      }
+    },
+    "insideAnyOfBranch": {
+      "type": "string",
+      "anyOf": [
+        {
+          "if": {
+            "minLength": 2
+          },
+          "then": {
+            "type": "integer"
+          },
+          "else": {
+            "type": "boolean"
+          }
+        },
+        {
+          "minLength": 1
+        }
+      ]
+    },
+    "notInteger": {
+      "type": "string",
+      "not": {
+        "$ref": "#/definitions/integerValue"
+      }
+    },
+    "notShort": {
+      "type": "string",
+      "not": {
+        "$ref": "#/definitions/shortValue"
+      }
+    },
+    "conditional": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "then": {
+        "$ref": "#/definitions/integerValue"
+      }
+    }
+  },
+  "required": [
+    "allOfInNot",
+    "notInteger",
+    "notShort"
+  ]
+}

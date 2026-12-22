@@ -6,36 +6,30 @@ namespace PHPModelGenerator\Tests\Objects;
 
 use Closure;
 use DateTime;
+use PHPModelGenerator\Exception\Arrays\ContainsException;
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\MaxContainsException;
 use PHPModelGenerator\Exception\Arrays\MaxItemsException;
+use PHPModelGenerator\Exception\Arrays\MinContainsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Generic\EnumException;
+use PHPModelGenerator\Exception\Generic\InvalidConstException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
 
-/**
- * Class ArrayPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
 #[ApplicableDrafts]
 class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validArrayPropertyValueProvider')]
     public function testProvidedArrayPropertyIsValidForUntypedArray(
         GeneratorConfiguration $configuration,
@@ -116,6 +110,120 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('array', $setterType->getName());
     }
 
+    /**
+     * The empty array is a default the generator assigns, not one the schema states:
+     * - A stated null default replaces the empty array default, but isn't assigned: the not provided value is still
+     *   turned into an empty array, so the getter typed `array` never returns null (nullDefault).
+     * - The empty array is not validated against the schema: an optional array with a minItems the empty array violates
+     *   still generates, and a missing or null value becomes the empty array without being rejected by the minItems
+     *   (itemAmount). A provided empty array is still validated.
+     * - A stated default replaces the empty array for a missing value and is validated like any provided value, while a
+     *   provided null still becomes the empty array the generator assigns, which isn't validated
+     *   (itemAmountWithDefault).
+     * - As a null is never validated, a null const or enum value is accepted at generation time with and without
+     *   implicit null (nullConst, nullEnum). Evaluating null as the empty array it becomes was rejected: it reported a
+     *   null const as violating the const null, although the generated class accepts null. The getter of the null
+     *   const stays typed `array`, as it returns the empty array; typing it by the const was rejected, the getter typed
+     *   null failed on the empty array.
+     */
+    #[DataProvider('implicitNullDataProvider')]
+    public function testStatedDefaultsAndItemAmountsWithDefaultArraysToEmptyArrayEnabled(bool $implicitNull): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'DefaultArraysToEmptyArrayDefaults.json',
+            (new GeneratorConfiguration())
+                ->setCollectErrors(false)
+                ->setImmutable(false)
+                ->setDefaultArraysToEmptyArray(true)
+                ->setLogger($recordingLogger),
+            false,
+            $implicitNull,
+        );
+
+        $this->assertSame(
+            [],
+            array_filter(
+                $recordingLogger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning',
+            ),
+        );
+
+        $notProvided = new $className();
+        $this->assertSame([], $notProvided->getNullDefault());
+        $this->assertSame([], $notProvided->getItemAmount());
+        $this->assertSame([1, 2], $notProvided->getItemAmountWithDefault());
+        $this->assertSame([], $notProvided->getNullConst());
+        $this->assertSame([], $notProvided->getNullEnum());
+
+        $providedNull = new $className([
+            'itemAmount' => null,
+            'itemAmountWithDefault' => null,
+            'nullConst' => null,
+            'nullEnum' => null,
+        ]);
+        $this->assertSame([], $providedNull->getItemAmount());
+        $this->assertSame([], $providedNull->getItemAmountWithDefault());
+        $this->assertSame([], $providedNull->getNullConst());
+        $this->assertSame([], $providedNull->getNullEnum());
+
+        $this->assertSame([1], (new $className(['nullEnum' => [1]]))->getNullEnum());
+        $this->assertSame(['array'], $this->getReturnTypeNames($className, 'getNullConst'));
+
+        $object = new $className(['itemAmount' => [1, 2], 'itemAmountWithDefault' => [1, 2, 3]]);
+        $this->assertSame([1, 2], $object->getItemAmount());
+        $this->assertSame([1, 2, 3], $object->getItemAmountWithDefault());
+
+        // the setter accepts null with implicit null enabled only: like in the constructor it becomes the empty array
+        if ($implicitNull) {
+            $object->setItemAmount(null);
+            $object->setItemAmountWithDefault(null);
+            $this->assertSame([], $object->getItemAmount());
+            $this->assertSame([], $object->getItemAmountWithDefault());
+        }
+
+        // a provided empty array is still validated
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['itemAmount' => []],
+            MinItemsException::class,
+            "Array 'itemAmount' must not contain less than 2 items",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nullConst' => []],
+            InvalidConstException::class,
+            "Value for 'nullConst' must be null, got []",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nullEnum' => [2]],
+            EnumException::class,
+            "Value for 'nullEnum' must be one of [null,[1]], got [2]",
+        );
+    }
+
+    /**
+     * Known gap: a multi-type property holding an array converts a provided null to the empty array like a single-type
+     * array, but unlike the single-type array it still validates the empty array, so its null const rejects the
+     * converted null at runtime. The generation-time check reports exactly that. Pinned until the multi-type property
+     * skips the validation of the converted null like the single-type array does.
+     */
+    public function testMultiTypeArrayWithNullConstRejectsTheNullConvertedToTheEmptyArray(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'property' in file .*\\.json can never be valid: its const null violates 'const' null"
+                . ' at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile(
+            'MultiTypeNullConstDefaultArraysToEmptyArray.json',
+            (new GeneratorConfiguration())->setDefaultArraysToEmptyArray(true),
+        );
+    }
+
     #[DataProvider('defaultArraysToEmptyArrayDataProvider')]
     public function testValidValueWithDefaultArraysToEmptyArrayEnabled(?array $input, array $expectedOutput): void
     {
@@ -161,11 +269,7 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('array', $setterType->getName());
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('optionalArrayPropertyDataProvider')]
     public function testNotProvidedOptionalArrayPropertyIsValid(
         GeneratorConfiguration $configuration,
@@ -177,11 +281,7 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getProperty());
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('optionalArrayPropertyDataProvider')]
     public function testNullProvidedOptionalArrayPropertyIsValid(
         GeneratorConfiguration $configuration,
@@ -204,11 +304,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidPropertyTypeDataProvider')]
     public function testInvalidPropertyTypeThrowsAnException(
         GeneratorConfiguration $configuration,
@@ -250,11 +345,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validUniqueArrayPropertyValueProvider')]
     public function testUniqueArrayIsValidWithUniqueConstraint(
         GeneratorConfiguration $configuration,
@@ -287,11 +377,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidUniqueArrayPropertyValueProvider')]
     public function testNotUniqueArrayThrowsAnExceptionWithUniqueConstraint(
         GeneratorConfiguration $configuration,
@@ -350,11 +435,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         new $className(['property' => [['a' => 1, 'b' => 2], ['b' => 2, 'a' => 1]]]);
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('arrayInItemAmountValidationRangePassesDataProvider')]
     public function testArrayInItemAmountValidationRangePasses(
         GeneratorConfiguration $configuration,
@@ -378,11 +458,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidItemAmountDataProvider')]
     public function testArrayWithInvalidItemAmountThrowsAnException(
         GeneratorConfiguration $configuration,
@@ -423,11 +498,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validTypedArrayDataProvider')]
     public function testTypedArrayIsValid(
         GeneratorConfiguration $configuration,
@@ -529,11 +599,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             ],
         );
     }
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidTypedArrayDataProvider')]
     public function testInvalidTypedArrayThrowsAnException(
         GeneratorConfiguration $configuration,
@@ -724,6 +789,90 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * Every validation exception carries the pointer to the schema keyword which rejected the value: the contains
+     * keyword and the keywords which limit the amount of contained items are no exception.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContainsExceptionsCarryThePointerOfTheKeyword(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayPropertyContainsPointers.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $rejections = [
+            'contains' => [
+                ['plain' => [1]],
+                ContainsException::class,
+                "No item in array 'plain' matches the 'contains' constraint",
+                '/properties/plain/contains',
+            ],
+            'minContains' => [
+                ['counted' => ['a']],
+                MinContainsException::class,
+                "Array 'counted' must not contain less than 2 items matching the contains constraint, 1 matching items"
+                    . ' provided',
+                '/properties/counted/minContains',
+            ],
+            'maxContains' => [
+                ['counted' => ['a', 'b', 'c', 'd']],
+                MaxContainsException::class,
+                "Array 'counted' must not contain more than 3 items matching the contains constraint, 4 matching items"
+                    . ' provided',
+                '/properties/counted/maxContains',
+            ],
+            // contains: false has no subschema to match, it is checked by a validator of its own
+            'contains: false' => [
+                ['never' => [1]],
+                ContainsException::class,
+                "No item in array 'never' matches the 'contains' constraint",
+                '/properties/never/contains',
+            ],
+        ];
+
+        foreach ($rejections as [$input, $exceptionClass, $expectedMessage, $expectedPointer]) {
+            $exception = $this->catchException(static fn() => new $className($input));
+
+            $this->assertInstanceOf($exceptionClass, $exception);
+            $this->assertSame($expectedMessage, $exception->getMessage());
+            $this->assertSame($expectedPointer, $exception->getJsonPointer()->pointer);
+        }
+    }
+
+    /**
+     * A `contains: false` next to a `$ref` to a definition which declares `contains: false` itself: two keywords fail,
+     * each is reported once. A validator of the definition is skipped if the property already holds it for the same
+     * keyword of the same schema, which is decided by the pointer of the keyword: without a pointer the validator of
+     * the definition was taken over twice and the array was rejected with three errors.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testContainsFalseOfAReferenceAndOfItsSiblingAreReportedOnceEach(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ContainsFalseReferenceWithSibling.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $exception = $this->catchException(static fn() => new $className(['referenceAndSibling' => [1]]));
+
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame(
+            ['/$defs/never/contains', '/properties/referenceAndSibling/contains'],
+            array_map(
+                static fn(ValidationException $error): string => $error->getJsonPointer()->pointer,
+                $exception->getErrors(),
+            ),
+        );
+        $this->assertSame(
+            <<<'ERROR'
+            No item in array 'referenceAndSibling' matches the 'contains' constraint
+            No item in array 'referenceAndSibling' matches the 'contains' constraint
+            ERROR,
+            $exception->getMessage(),
+        );
+    }
+
     #[DataProvider('invalidArrayContainsDataProvider')]
     public function testInvalidValuesForArrayContainsTrowsAnException(
         GeneratorConfiguration $configuration,
@@ -754,11 +903,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('validObjectArrayDataProvider')]
     public function testValidObjectArray(
         string $file,
@@ -816,11 +960,6 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
     #[DataProvider('invalidObjectArrayDataProvider')]
     #[DataProvider('invalidCombinedObjectArrayDataProvider')]
     public function testInvalidObjectArrayThrowsAnException(

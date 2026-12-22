@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "description": "Matches a/*/b globs */ like this",
+  "properties": {
+    "end*/name": {
+      "type": "string",
+      "description": "Closes */ early",
+      "$comment": "Also */ here",
+      "examples": [
+        "x */ y"
+      ]
+    }
+  }
+}

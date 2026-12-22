@@ -30,9 +30,10 @@
         are validated again before anything is assigned.
     #}
     {% if schema.hasMethod('_prepareBranchFilteredValues') %}
+        {# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
         $preparedBranchFilteredValues = $this->_prepareBranchFilteredValues(
             $processedAttributes,
-            array_merge($this->_rawModelDataInput, [$key => $value]),
+            array_replace($this->_rawModelDataInput, [$key => $value]),
         );
     {% endif %}
 {% else %}

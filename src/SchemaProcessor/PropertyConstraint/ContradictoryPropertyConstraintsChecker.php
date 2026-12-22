@@ -13,6 +13,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\PcrePattern;
 use Throwable;
 
 /**
@@ -617,7 +618,7 @@ class ContradictoryPropertyConstraintsChecker
         $patternProperties = is_array($json['patternProperties'] ?? null) ? $json['patternProperties'] : [];
 
         foreach (array_keys($patternProperties) as $pattern) {
-            if (@preg_match('/' . addcslashes((string) $pattern, '/') . '/', $name) === 1) {
+            if (@preg_match(PcrePattern::fromSchemaPattern((string) $pattern), $name) === 1) {
                 return true;
             }
         }

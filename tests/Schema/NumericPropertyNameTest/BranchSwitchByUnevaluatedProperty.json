@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "1": {
+          "type": "string",
+          "filter": "trim"
+        }
+      },
+      "maxProperties": 1
+    },
+    {
+      "properties": {
+        "1": {
+          "type": "string"
+        }
+      },
+      "minProperties": 2
+    }
+  ],
+  "unevaluatedProperties": {
+    "type": "integer"
+  }
+}

@@ -16,9 +16,7 @@
 
             {{ viewHelper.resolvePropertyDecorator(validationProperty, false, 3) }}
 
-            {% foreach validationProperty.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema, 3) }}
-            {% endforeach %}
+            {{ viewHelper.renderExtractedValidators(validationProperty, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
                 {#
@@ -38,7 +36,7 @@
             if (!isset($this->_patternPropertiesMap[$propertyKey])) {
                 $this->_patternProperties['{{ patternHash }}'][$propertyKey] = $value;
             }
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid pattern properties
             isset($invalidProperties[$propertyKey])
                 ? $invalidProperties[$propertyKey][] = $exception

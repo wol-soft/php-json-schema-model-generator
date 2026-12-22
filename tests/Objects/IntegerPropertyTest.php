@@ -4,19 +4,15 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use Override;
 use PHPModelGenerator\Exception\FileSystemException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
-use stdClass;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
-/**
- * Class IntPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
 #[ApplicableDrafts]
 class IntegerPropertyTest extends AbstractNumericPropertyTestCase
 {
@@ -83,19 +79,130 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
         return [
             'bool' => [true],
             'float' => [0.92],
+            // an integral float which doesn't fit into an int
+            'float beyond the int range' => [1.0E19],
+            'infinity' => [INF],
+            'not a number' => [NAN],
             'array' => [[]],
             'object' => [new stdClass()],
             'string' => ['1']
         ];
     }
 
-    #[\Override]
+    /**
+     * An integral float is an integer (Draft 6 on, an integer is a number with a zero fractional part): it is accepted
+     * and held as int. Rejecting it was rejected: data decoded from JSON which notes the number as `1.0` failed the
+     * type check of every integer property.
+     */
+    public function testIntegralFloatIsAcceptedAsInt(): void
+    {
+        $className = $this->generateClassFromFile('IntegerProperty.json');
+
+        // Pairs, not a map: a float array key is truncated to an int key, 0.0 and -0.0 would collapse
+        $integralFloats = [
+            [1.0, 1],
+            [0.0, 0],
+            [-0.0, 0],
+            [-3.0, -3],
+            // the largest integer a float holds exactly
+            [9007199254740992.0, 9007199254740992],
+        ];
+
+        foreach ($integralFloats as [$input, $expected]) {
+            $this->assertSame($expected, (new $className(['property' => $input]))->getProperty());
+        }
+    }
+
+    /**
+     * The integral float is held as int before the keywords validate it: the range of an integer and a type list
+     * with integer but without number. The int type derived from an enum or a const holds an integral float as the
+     * int as well. A type list with integer and number holds a number as provided.
+     *
+     * A property which holds integers and floats compares an integral float with the allowed values like the integer
+     * it equals: JSON Schema compares numbers by value. The number is held as provided, also when it equals an allowed
+     * value of the other numeric type. Comparing by the type was rejected: the float 1.0 didn't equal the allowed 1,
+     * and an allowed value noted as 1.0 didn't equal the provided 1.
+     */
+    public function testIntegralFloatIsValidatedAsInt(): void
+    {
+        $className = $this->generateClassFromFile('IntegralFloats.json');
+
+        $object = new $className([
+            'count' => 3.0,
+            'countOrString' => 2.0,
+            'countOrNumber' => 2.0,
+            'fixed' => 1.0,
+            'choice' => 2.0,
+            'mixedChoice' => 1.0,
+        ]);
+        $this->assertSame(3, $object->getCount());
+        $this->assertSame(2, $object->getCountOrString());
+        $this->assertSame(2.0, $object->getCountOrNumber());
+        $this->assertSame(1, $object->getFixed());
+        $this->assertSame(2, $object->getChoice());
+        $this->assertSame(1, $object->getMixedChoice());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['count' => 1.0],
+            ValidationException::class,
+            "Value for 'count' must not be smaller than 2",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['countOrString' => 2.5],
+            ValidationException::class,
+            "Invalid type for 'countOrString': requires ['int', 'string'], got 'double'",
+        );
+        // The enum is compared after the cast, so the message names the int.
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['choice' => 3.0],
+            ValidationException::class,
+            "Value for 'choice' must be one of [1,2,null], got 3",
+        );
+
+        // A property holding integers and floats
+        $object = new $className([
+            'numberChoice' => 1.0,
+            'countOrNumberConst' => 1.0,
+            'countOrNumberChoice' => 1,
+        ]);
+        $this->assertSame(1.0, $object->getNumberChoice());
+        // The const narrows the type list to int.
+        $this->assertSame(1, $object->getCountOrNumberConst());
+        $this->assertSame(1, $object->getCountOrNumberChoice());
+
+        $object = new $className([
+            'numberChoice' => 2.5,
+            'countOrNumberConst' => 1,
+            'countOrNumberChoice' => 1.0,
+        ]);
+        $this->assertSame(2.5, $object->getNumberChoice());
+        $this->assertSame(1, $object->getCountOrNumberConst());
+        $this->assertSame(1.0, $object->getCountOrNumberChoice());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['numberChoice' => 2.0],
+            ValidationException::class,
+            "Value for 'numberChoice' must be one of [1,2.5,null], got 2.0",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['countOrNumberConst' => 1.5],
+            ValidationException::class,
+            "Value for 'countOrNumberConst' must be 1, got 1.5",
+        );
+    }
+
+    #[Override]
     protected function getMultipleOfFile(): string
     {
         return 'IntegerPropertyMultipleOf.json';
     }
 
-    #[\Override]
+    #[Override]
     public static function validMultipleOfDataProvider(): iterable
     {
         return [
@@ -105,10 +212,18 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             '-8 is multiple of -4' => [-4, -8],
             '0 is multiple of 0' => [0, 0],
             'Null is multiple of 2' => [2, null],
+            '3 is multiple of 0.5' => [0.5, 3],
+            '-6 is multiple of 1.5' => [1.5, -6],
+            // 0.1 has no exact float representation, fmod(3, 0.1) is about 0.0999
+            '3 is multiple of 0.1' => [0.1, 3],
+            '7 is multiple of 0.1' => [0.1, 7],
+            // an integral float divisor is the int of the same value, checked exactly with the modulo operator
+            '6 is multiple of 2.0' => [2.0, 6],
+            'PHP_INT_MAX is multiple of 7' => [7, PHP_INT_MAX],
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function invalidMultipleOfDataProvider(): iterable
     {
         return [
@@ -118,16 +233,22 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
             '-8 is multiple of -3' => [-3, -8],
             '1 is multiple of 0' => [0, 1],
             '-1 is multiple of 0' => [0, -1],
+            '3 is multiple of 0.4' => [0.4, 3],
+            '4 is multiple of 1.5' => [1.5, 4],
+            '3 is multiple of 0.7' => [0.7, 3],
+            '7 is multiple of 2.0' => [2.0, 7],
+            // beyond 2^53 an int converted to float loses its last digits, the modulo operator keeps them
+            'PHP_INT_MAX - 1 is multiple of 7' => [7, PHP_INT_MAX - 1],
         ];
     }
 
-    #[\Override]
+    #[Override]
     protected function getRangeFile(bool $exclusive): string
     {
         return $exclusive ? 'IntegerPropertyRangeExclusive.json' : 'IntegerPropertyRange.json';
     }
 
-    #[\Override]
+    #[Override]
     public static function validRangeDataProvider(): iterable
     {
         return [
@@ -138,7 +259,7 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function invalidRangeDataProvider(): iterable
     {
         return [
@@ -147,7 +268,7 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function validExclusiveRangeDataProvider(): iterable
     {
         return [
@@ -156,7 +277,7 @@ class IntegerPropertyTest extends AbstractNumericPropertyTestCase
         ];
     }
 
-    #[\Override]
+    #[Override]
     public static function invalidExclusiveRangeDataProvider(): iterable
     {
         return [
