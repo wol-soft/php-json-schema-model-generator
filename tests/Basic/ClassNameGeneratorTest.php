@@ -212,18 +212,21 @@ class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
      */
     public function testInitialClassesWithTheSameNameThrowAnException(): void
     {
-        $schemaDirectory = dirname(__DIR__) . '/Schema/ClassNameGeneratorTest/InitialClassesWithTheSameName';
+        // The provider resolves the directory, the separator of the directories is a backslash on Windows
+        $schemaDirectory = realpath(dirname(__DIR__) . '/Schema/ClassNameGeneratorTest/InitialClassesWithTheSameName')
+            . DIRECTORY_SEPARATOR;
 
-        $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage(
-            "Class name 'Item' of file $schemaDirectory/B.json is already used by the class of file"
-                . " $schemaDirectory/A.json: set a different 'title' on one of the schemas or configure a custom class"
-                . ' name generator at line 1, column 1',
-        );
-
-        $this->generateDirectory(
+        $exception = $this->catchException(fn() => $this->generateDirectory(
             'InitialClassesWithTheSameName',
             (new GeneratorConfiguration())->setNamespacePrefix('InitialClassesWithTheSameName'),
+        ));
+
+        $this->assertInstanceOf(SchemaException::class, $exception);
+        $this->assertSame(
+            "Class name 'Item' of file {$schemaDirectory}B.json is already used by the class of file"
+                . " {$schemaDirectory}A.json: set a different 'title' on one of the schemas or configure a custom class"
+                . ' name generator at line 1, column 1',
+            $exception->getMessage(),
         );
     }
 
@@ -236,14 +239,16 @@ class ClassNameGeneratorTest extends AbstractPHPModelGeneratorTestCase
      */
     public function testInitialClassNameTakenByAnEarlierNestedClassFailsWhenRendered(): void
     {
-        $this->expectException(FileSystemException::class);
-        $this->expectExceptionMessage(
-            'File ' . MODEL_TEMP_PATH . '/Root_Item.php already exists. Make sure object IDs are unique.',
-        );
-
-        $this->generateDirectory(
+        $exception = $this->catchException(fn() => $this->generateDirectory(
             'InitialClassAfterNestedClass',
             (new GeneratorConfiguration())->setNamespacePrefix('InitialClassAfterNestedClass'),
+        ));
+
+        $this->assertInstanceOf(FileSystemException::class, $exception);
+        $this->assertSame(
+            'File ' . MODEL_TEMP_PATH . DIRECTORY_SEPARATOR
+                . 'Root_Item.php already exists. Make sure object IDs are unique.',
+            $exception->getMessage(),
         );
     }
 
