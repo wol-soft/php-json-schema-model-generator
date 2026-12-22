@@ -1,0 +1,46 @@
+{
+  "definitions": {
+    "uniqueList": {
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "a"
+        },
+        "shared": {
+          "$ref": "#/definitions/uniqueList"
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "b"
+        },
+        "shared": {
+          "$ref": "#/definitions/uniqueList"
+        },
+        "listOrName": {
+          "type": [
+            "array",
+            "string"
+          ],
+          "uniqueItems": true
+        }
+      }
+    }
+  ],
+  "required": [
+    "kind"
+  ]
+}

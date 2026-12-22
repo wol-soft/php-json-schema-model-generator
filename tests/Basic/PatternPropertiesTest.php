@@ -7,12 +7,15 @@ namespace PHPModelGenerator\Tests\Basic;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
 use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PatternPropertiesAccessorPostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
@@ -206,6 +209,38 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * From Draft 2019-09 on the patterns of a referenced definition apply to the properties declared next to the
+     * reference: they narrow the type and transfer the filter like the patterns of the schema itself. The schema holds
+     * the reference only, so its JSON must not be searched for the pattern (the generation failed with a TypeError).
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testPatternOfAReferencedDefinitionAppliesToThePropertiesNextToTheReference(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('PatternOfAReferencedDefinition.json', $configuration);
+
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getTagMain'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getCountAll'));
+
+        $object = new $className(['tag_main' => ' a ', 'count_all' => 2, 'nested' => ['tag_main' => ' b ']]);
+        $this->assertSame('a', $object->getTagMain());
+        $this->assertSame(2, $object->getCountAll());
+        $this->assertSame('b', $object->getNested()->getTagMain());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tag_main' => 'abcd'],
+            $this->getExpectedExceptionClass($configuration, InvalidPatternPropertiesException::class),
+            <<<'MSG'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'tag_main' matching pattern '^tag_'
+                * Value for 'pattern property' must not be longer than 3
+            MSG,
+        );
+    }
+
+    /**
      * The second pattern filtering the property must see the filter the first one transferred to the copy of the
      * property shared with the other reference to the definition, not the shared property without a filter.
      */
@@ -230,6 +265,60 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
         );
 
         $this->generateClassFromFile('DeclaredPropertyConflictsWithPattern.json');
+    }
+
+    /**
+     * The type of a property holding an object is the name of the generated class. A pattern which allows objects is no
+     * contradiction: the property keeps its class, and the pattern is validated in addition.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testObjectPropertyMatchingAPatternWhichAllowsObjectsKeepsItsClass(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('ObjectPropertyMatchingObjectPattern.json', $configuration);
+
+        $object = new $className(['address' => ['city' => 'Berlin'], 'nullable_address' => ['city' => 'Bonn']]);
+        $this->assertSame('Berlin', $object->getAddress()->getCity());
+        $this->assertSame('Bonn', $object->getNullableAddress()->getCity());
+        $this->assertSame(
+            [$object->getAddress()::class, 'null'],
+            $this->getReturnTypeNames($className, 'getAddress'),
+        );
+
+        // rejected by the class of the property
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['address' => ['city' => 1]],
+            $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+            <<<'MSG'
+            Invalid nested object for property 'address':
+              - Invalid type for 'city': requires 'string', got 'integer'
+            MSG,
+        );
+
+        // rejected by the pattern
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['address' => []],
+            $this->getExpectedExceptionClass($configuration, InvalidPatternPropertiesException::class),
+            <<<'MSG'
+            Provided JSON for '%class%' contains invalid pattern properties
+              - invalid property 'address' matching pattern '^address$'
+                * Provided object for '%class%' must not contain less than 1 properties
+            MSG,
+        );
+    }
+
+    public function testObjectPropertyConflictingWithPatternThrowsSchemaException(): void
+    {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Property 'address' has type '\\w+' but the matching patternProperties pattern '\\^a' requires type"
+                . " 'string': these constraints are contradictory, making this schema unsatisfiable"
+                . ' at line \\d+, column \\d+$/',
+        );
+
+        $this->generateClassFromFile('ObjectPropertyConflictsWithPattern.json');
     }
 
     public function testDeclaredPropertyMatchingPatternExactlyIsUnchanged(): void
@@ -265,6 +354,41 @@ class PatternPropertiesTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className(['alpha' => 42]);
         $this->assertSame(42, $object->getAlpha());
+    }
+
+    /**
+     * A pattern property narrowing a declared type list replaces the type check of the property by the check of the
+     * narrowed type. Only removing the type check of the declared list was rejected: the property itself accepted
+     * every type then, so the enum value 5 of alpha, which the string property can never accept, wasn't reported. The
+     * rebuilt check of beta keeps the null both declarations allow.
+     */
+    public function testDeclaredTypeListNarrowedByPatternIsTypeCheckedAsTheNarrowedType(): void
+    {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'DeclaredTypeListNarrowedByPattern.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $this->assertTrue(
+            $this->hasLogEntry(
+                $recordingLogger->getEntries(),
+                'warning',
+                "Enum value {value} of property '{property}' in file {file} violates {violation} and can never be"
+                    . ' accepted',
+                ['value' => '5', 'property' => 'alpha', 'violation' => "'type' 'string'"],
+            ),
+            'Expected the enum value 5 of the narrowed property to be reported',
+        );
+
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getAlpha'));
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($className, 'getBeta'));
+
+        $object = new $className(['alpha' => 'a', 'beta' => null]);
+        $this->assertSame('a', $object->getAlpha());
+        $this->assertNull($object->getBeta());
+        $this->assertSame('b', (new $className(['beta' => 'b']))->getBeta());
     }
 
     public function testCompositionPropertyConflictingWithPatternThrowsSchemaException(): void

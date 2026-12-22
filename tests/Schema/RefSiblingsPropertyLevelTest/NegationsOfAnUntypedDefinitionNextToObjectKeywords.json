@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "$defs": {
+    "withoutB": {
+      "not": {
+        "required": [
+          "b"
+        ]
+      }
+    },
+    "falseOrC": {
+      "anyOf": [
+        false,
+        {
+          "required": [
+            "c"
+          ]
+        }
+      ]
+    },
+    "exactlyFalseOrC": {
+      "oneOf": [
+        false,
+        {
+          "required": [
+            "c"
+          ]
+        }
+      ]
+    },
+    "nothing": {
+      "allOf": [
+        false
+      ]
+    },
+    "notAnything": {
+      "not": true
+    }
+  },
+  "properties": {
+    "withoutB": {
+      "$ref": "#/$defs/withoutB",
+      "minProperties": 2
+    },
+    "falseOrC": {
+      "$ref": "#/$defs/falseOrC",
+      "minProperties": 2
+    },
+    "exactlyFalseOrC": {
+      "$ref": "#/$defs/exactlyFalseOrC",
+      "minProperties": 2
+    },
+    "nothing": {
+      "$ref": "#/$defs/nothing",
+      "minProperties": 2
+    },
+    "notAnything": {
+      "$ref": "#/$defs/notAnything",
+      "minProperties": 2
+    }
+  }
+}

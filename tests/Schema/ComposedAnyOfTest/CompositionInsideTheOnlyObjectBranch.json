@@ -1,0 +1,312 @@
+{
+  "type": "object",
+  "definitions": {
+    "node": {
+      "type": "object",
+      "properties": {
+        "child": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/node"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "a": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "properties": {
+    "anyOfScalar": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "anyOfObjects": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "b": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "oneOfObjects": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "b": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "conditional": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "if": {
+                "required": [
+                  "a"
+                ]
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "a": {
+                    "type": "integer"
+                  }
+                }
+              },
+              "else": {
+                "type": "object",
+                "properties": {
+                  "b": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "b"
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "items": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "type": "array",
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "a": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "a"
+                    ]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "b": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "b"
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "recursive": {
+      "$ref": "#/definitions/node"
+    },
+    "single": {
+      "allOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "b": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "besideNested": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "a": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "a"
+              ]
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "b": {
+              "type": "integer"
+            }
+          }
+        }
+      ]
+    },
+    "default": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "inner": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "a": {
+                      "type": "integer"
+                    },
+                    "fallback": {
+                      "type": "integer",
+                      "default": 5
+                    }
+                  },
+                  "required": [
+                    "a"
+                  ]
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "type": "string"
+        }
+      ]
+    }
+  }
+}

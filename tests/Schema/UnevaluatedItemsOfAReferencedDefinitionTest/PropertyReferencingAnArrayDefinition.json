@@ -1,0 +1,91 @@
+{
+  "type": "object",
+  "definitions": {
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "composition": {
+      "type": "array",
+      "anyOf": [
+        {
+          "prefixItems": [
+            {
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "maxItems": 0
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "compositionChain": {
+      "$ref": "#/definitions/composition",
+      "maxItems": 4
+    },
+    "openComposition": {
+      "type": "array",
+      "anyOf": [
+        {
+          "prefixItems": [
+            {
+              "type": "string"
+            }
+          ]
+        },
+        {
+          "maxItems": 0
+        }
+      ]
+    },
+    "openChain": {
+      "$ref": "#/definitions/openComposition",
+      "maxItems": 4
+    },
+    "openTuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "closedTuple": {
+      "$ref": "#/definitions/openTuple",
+      "unevaluatedItems": false
+    },
+    "closedComposition": {
+      "$ref": "#/definitions/openComposition",
+      "unevaluatedItems": false
+    },
+    "withoutType": {
+      "unevaluatedItems": false
+    },
+    "stringsWithoutType": {
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    },
+    "stringsBehindATuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    }
+  },
+  "properties": {
+    "tags": %s
+  }
+}

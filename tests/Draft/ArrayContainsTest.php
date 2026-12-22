@@ -330,64 +330,75 @@ class ArrayContainsTest extends AbstractPHPModelGeneratorTestCase
     }
 
     // --- Schema-level validation: invalid minContains / maxContains values ---
+    // The values are checked for a contains schema and for `contains: false` alike: `contains: false` is no reason to
+    // accept a minContains or maxContains the schema form rejects.
 
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('invalidMinContainsValueDataProvider')]
     public function testInvalidMinContainsValueThrowsSchemaException(
+        string $contains,
         string $minContainsValue,
         string $expectedValueInMessage,
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Invalid minContains $expectedValueInMessage for property 'list'/",
+            "/^Invalid minContains $expectedValueInMessage for property 'list' in file .+$/",
         );
 
-        $this->generateClassFromFileTemplate('InvalidMinContains.json', [$minContainsValue], null, false);
+        $this->generateClassFromFileTemplate('InvalidMinContains.json', [$contains, $minContainsValue], null, false);
     }
 
     public static function invalidMinContainsValueDataProvider(): array
     {
-        return [
-            'negative integer' => ['-1', '-1'],
-            'float'            => ['1.5', '1\.5'],
-            'string'           => ['"2"', "'2'"],
-            'boolean'          => ['true', 'true'],
-        ];
+        return self::combineDataProvider(
+            self::containsFormDataProvider(),
+            [
+                'negative integer' => ['-1', '-1'],
+                'float'            => ['1.5', '1\.5'],
+                'string'           => ['"2"', "'2'"],
+                'boolean'          => ['true', 'true'],
+            ],
+        );
     }
 
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('invalidMaxContainsValueDataProvider')]
     public function testInvalidMaxContainsValueThrowsSchemaException(
+        string $contains,
         string $maxContainsValue,
         string $expectedValueInMessage,
     ): void {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "/Invalid maxContains $expectedValueInMessage for property 'list'/",
+            "/^Invalid maxContains $expectedValueInMessage for property 'list' in file .+$/",
         );
 
-        $this->generateClassFromFileTemplate('InvalidMaxContains.json', [$maxContainsValue], null, false);
+        $this->generateClassFromFileTemplate('InvalidMaxContains.json', [$contains, $maxContainsValue], null, false);
     }
 
     public static function invalidMaxContainsValueDataProvider(): array
     {
-        return [
-            'negative integer' => ['-1', '-1'],
-            'float'            => ['2.5', '2\.5'],
-            'string'           => ['"3"', "'3'"],
-            'boolean'          => ['false', 'false'],
-        ];
+        return self::combineDataProvider(
+            self::containsFormDataProvider(),
+            [
+                'negative integer' => ['-1', '-1'],
+                'float'            => ['2.5', '2\.5'],
+                'string'           => ['"3"', "'3'"],
+                'boolean'          => ['false', 'false'],
+            ],
+        );
     }
 
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testMinContainsGreaterThanMaxContainsThrowsSchemaException(): void
+    #[DataProvider('containsFormDataProvider')]
+    public function testMinContainsGreaterThanMaxContainsThrowsSchemaException(string $contains): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
             "/^minContains \(3\) must not be larger than maxContains \(2\) for property 'list' in file .+$/",
         );
 
-        $this->generateClassFromFile('MinContainsExceedsMaxContains.json');
+        $this->generateClassFromFileTemplate('MinContainsExceedsMaxContains.json', [$contains], null, false);
     }
 
     /**
@@ -395,13 +406,22 @@ class ArrayContainsTest extends AbstractPHPModelGeneratorTestCase
      * satisfied by any array: contains requires one match, maxContains forbids it.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
-    public function testMaxContainsZeroWithoutMinContainsThrowsSchemaException(): void
+    #[DataProvider('containsFormDataProvider')]
+    public function testMaxContainsZeroWithoutMinContainsThrowsSchemaException(string $contains): void
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
             "/^minContains \(1\) must not be larger than maxContains \(0\) for property 'list' in file .+$/",
         );
 
-        $this->generateClassFromFileTemplate('InvalidMaxContains.json', ['0'], null, false);
+        $this->generateClassFromFileTemplate('InvalidMaxContains.json', [$contains, '0'], null, false);
+    }
+
+    public static function containsFormDataProvider(): array
+    {
+        return [
+            'contains schema' => ['{"type": "string"}'],
+            'contains false'  => ['false'],
+        ];
     }
 }

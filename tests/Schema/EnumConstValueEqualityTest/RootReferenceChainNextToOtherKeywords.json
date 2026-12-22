@@ -1,0 +1,32 @@
+{
+  "$ref": "#/definitions/alias",
+  "definitions": {
+    "alias": {
+      "$ref": "#/definitions/object",
+      "enum": [
+        {
+          "a": 1
+        },
+        {
+          "a": 3
+        }
+      ]
+    },
+    "object": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "integer"
+        }
+      },
+      "enum": [
+        {
+          "a": 1
+        },
+        {
+          "a": 2
+        }
+      ]
+    }
+  }
+}
