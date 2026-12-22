@@ -262,6 +262,15 @@
         $validatorComponentIndex++;
     {% endforeach %}
 
+    {% if generatorConfiguration.collectErrors() %}
+        {#
+            Restored before the merged property is instantiated below: its errors belong to the enclosing validation.
+            Restoring the registry at the end of the composition was rejected: the errors were added to the registry
+            of the last branch and lost, the composition accepted the value and the exception became the value.
+        #}
+        $this->_errorRegistry = $originalErrorRegistry;
+    {% endif %}
+
     {#
         Only a satisfied composition may adopt a branch's (possibly decorator-transformed)
         proposed value. If no branch succeeded, $proposedValue never advanced past its initial
@@ -360,10 +369,6 @@
                 }
             }
         }
-    {% endif %}
-
-    {% if generatorConfiguration.collectErrors() %}
-        $this->_errorRegistry = $originalErrorRegistry;
     {% endif %}
 
     $result = !$compositionSatisfied;
