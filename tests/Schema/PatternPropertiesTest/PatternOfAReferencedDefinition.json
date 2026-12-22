@@ -1,0 +1,38 @@
+{
+  "definitions": {
+    "tags": {
+      "type": "object",
+      "patternProperties": {
+        "^tag_": {
+          "type": "string",
+          "maxLength": 3,
+          "filter": "trim"
+        },
+        "^count_": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "$ref": "#/definitions/tags",
+  "type": "object",
+  "properties": {
+    "tag_main": {
+      "type": "string"
+    },
+    "count_all": {
+      "type": "number"
+    },
+    "nested": {
+      "$ref": "#/definitions/tags",
+      "properties": {
+        "tag_main": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        }
+      }
+    }
+  }
+}

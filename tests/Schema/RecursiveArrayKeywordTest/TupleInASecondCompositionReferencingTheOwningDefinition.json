@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "definitions": {
+    "node": {
+      "type": "array",
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "items": [
+                true,
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            {
+              "items": [
+                true
+              ]
+            }
+          ]
+        }
+      ],
+      "anyOf": [
+        {
+          "items": [
+            {
+              "$ref": "#/definitions/node"
+            }
+          ]
+        },
+        {
+          "items": [
+            {
+              "type": "string"
+            }
+          ]
+        }
+      ],
+      "unevaluatedItems": false
+    }
+  },
+  "properties": {
+    "tree": {
+      "$ref": "#/definitions/node"
+    }
+  }
+}

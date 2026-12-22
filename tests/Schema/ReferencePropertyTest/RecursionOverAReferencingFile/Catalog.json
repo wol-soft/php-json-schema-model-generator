@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "properties": {
+    "root": {
+      "$ref": "#/definitions/node"
+    }
+  },
+  "definitions": {
+    "node": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "Node.json"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

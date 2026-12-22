@@ -8,20 +8,24 @@
     /**
      * serialize the property {{ property.getAttribute() }}: the transforming filters of the items (schema-form
      * items, tuple indices and unevaluatedItems) are combined into a single method, each slot applies the
-     * serializer of its filter or serializes the arrays of the next level
+     * serializer of its filter or serializes the arrays of the next level. A value which is no array is passed through
      */
-    protected function _serialize{{ viewHelper.ucfirst(property.getAttribute()) }}(): array
+    protected function _serialize{{ viewHelper.ucfirst(property.getAttribute()) }}(): mixed
 {% endif %}
 {
     {% if not methodName %}
         $serialized = $this->{{ property.getAttribute(true) }};
+
+        if (!is_array($serialized)) {
+            return $serialized;
+        }
 
     {% endif %}
     {% if itemsSerializer %}
         foreach ($serialized as $index => $value) {
             {% if dynamicSerializer %}
                 // Indices validated by unevaluatedItems are serialized by its filter below.
-                if (array_key_exists($index, $this->_evaluatedItemIndices[{{ var_export(arrayPropertyName, true) }}] ?? [])) {
+                if (array_key_exists($index, $this->_evaluatedItemIndices[{{ viewHelper.exportScalar(arrayPropertyName) }}] ?? [])) {
                     continue;
                 }
             {% endif %}
@@ -58,7 +62,7 @@
     {% endforeach %}
 
     {% if dynamicSerializer %}
-        foreach (array_keys($this->_evaluatedItemIndices[{{ var_export(arrayPropertyName, true) }}] ?? []) as $index) {
+        foreach (array_keys($this->_evaluatedItemIndices[{{ viewHelper.exportScalar(arrayPropertyName) }}] ?? []) as $index) {
             {% if staticIndices %}
                 // Indices already handled by a static tuple filter above must not also run
                 // through the dynamic unevaluatedItems filter.

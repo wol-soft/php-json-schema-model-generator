@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "definitions": {
+    "integers": {
+      "type": "array",
+      "allOf": [
+        {
+          "contains": {
+            "type": "integer"
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "branch": {
+      "$ref": "#/definitions/integers",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/integers",
+          "unevaluatedItems": false
+        }
+      ]
+    },
+    "both": {
+      "$ref": "#/definitions/integers",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/integers",
+          "unevaluatedItems": false
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "oneOf": {
+      "$ref": "#/definitions/integers",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/integers",
+          "unevaluatedItems": false
+        },
+        {
+          "minItems": 2
+        }
+      ]
+    },
+    "conditional": {
+      "$ref": "#/definitions/integers",
+      "if": {
+        "$ref": "#/definitions/integers",
+        "unevaluatedItems": false
+      },
+      "then": {
+        "maxItems": 1
+      }
+    }
+  }
+}

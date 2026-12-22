@@ -1,0 +1,29 @@
+{
+  "type": "object",
+  "properties": {
+    "additional": {
+      "type": "object",
+      "additionalProperties": {
+        "allOf": [
+          false
+        ]
+      }
+    },
+    "negated": {
+      "type": "object",
+      "additionalProperties": {
+        "not": true
+      }
+    },
+    "pattern": {
+      "type": "object",
+      "patternProperties": {
+        "^k": {
+          "allOf": [
+            false
+          ]
+        }
+      }
+    }
+  }
+}

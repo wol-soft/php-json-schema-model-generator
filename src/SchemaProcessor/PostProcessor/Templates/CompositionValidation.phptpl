@@ -13,7 +13,7 @@ private function _validateComposition_{{ index }}(array &$modifiedModelData): vo
 
     {{ viewHelper.indent(validator.getValidatorSetUp(), 1) }}
     if {{ viewHelper.formatCondition(validator.getCheck(), 1) }} {
-        {{ viewHelper.validationError(validator) }}
+        {{ viewHelper.indent(viewHelper.validationError(validator), 2) }}
     }
 
     {% if branchFilteredKeys %}

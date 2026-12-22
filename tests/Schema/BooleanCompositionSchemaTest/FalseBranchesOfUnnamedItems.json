@@ -1,0 +1,53 @@
+{
+  "type": "object",
+  "properties": {
+    "tuple": {
+      "type": "array",
+      "items": [
+        {
+          "type": "string"
+        },
+        {
+          "allOf": [
+            false
+          ]
+        }
+      ]
+    },
+    "additional": {
+      "type": "array",
+      "items": [
+        {
+          "type": "string"
+        }
+      ],
+      "additionalItems": {
+        "not": true
+      }
+    },
+    "unevaluated": {
+      "type": "array",
+      "items": [
+        {
+          "type": "string"
+        }
+      ],
+      "unevaluatedItems": {
+        "allOf": [
+          false
+        ]
+      }
+    },
+    "unevaluatedProperties": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "unevaluatedProperties": {
+        "not": true
+      }
+    }
+  }
+}

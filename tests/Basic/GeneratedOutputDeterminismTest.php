@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Tests\Basic;
 
 use FilesystemIterator;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\ModelGenerator;
@@ -97,8 +98,8 @@ class GeneratedOutputDeterminismTest extends TestCase
      */
     public function testRegeneratingTheSameSchemasIsByteIdentical(): void
     {
-        $firstRun = $this->generate('first', ['Primary.json', 'AAAUnrelated.json']);
-        $secondRun = $this->generate('second', ['Primary.json', 'AAAUnrelated.json']);
+        $firstRun = $this->generate('first', ['Primary.json', 'AAAUnrelated.json', 'SharedDefinitions.json']);
+        $secondRun = $this->generate('second', ['Primary.json', 'AAAUnrelated.json', 'SharedDefinitions.json']);
 
         $this->assertNotEmpty($firstRun);
         $this->assertSame($firstRun, $secondRun);
@@ -124,12 +125,18 @@ class GeneratedOutputDeterminismTest extends TestCase
      * Adding an unrelated schema file - processed before the primary one - allocates objects and
      * shifts every object identity that follows. The primary schema's generated classes must not
      * notice: a name derived from object identity would rename its extracted methods and show up
-     * as a spurious diff in users' committed code.
+     * as a spurious diff in users' committed code. The unrelated schema also refers to the twin
+     * (same JSON) of the definition of a shared file the primary schema refers to: the shared file
+     * numbers the names of the twins in the order the schemas refer to them, the primary class must
+     * not take over that number.
      */
     public function testAddingAnUnrelatedSchemaDoesNotChangeOtherGeneratedClasses(): void
     {
-        $alone = $this->generate('alone', ['Primary.json']);
-        $withUnrelated = $this->generate('with_unrelated', ['AAAUnrelated.json', 'Primary.json']);
+        $alone = $this->generate('alone', ['Primary.json', 'SharedDefinitions.json']);
+        $withUnrelated = $this->generate(
+            'with_unrelated',
+            ['AAAUnrelated.json', 'Primary.json', 'SharedDefinitions.json'],
+        );
 
         $this->assertNotEmpty($alone);
 
@@ -169,6 +176,111 @@ class GeneratedOutputDeterminismTest extends TestCase
         $this->assertSame(
             '_validateTags_ArrayItem_abc',
             $secondSchema->reserveMethodName('_validateTags_ArrayItem_abc'),
+        );
+    }
+
+    /**
+     * A class renders methods whose names were reserved by other classes (the validators of a definition of another
+     * file). Each schema reserves its names on its own, so the methods of two schemas may share a name. The class
+     * gives the method of another schema the first name derived from the candidate the method was reserved for which
+     * is neither reserved by the class itself nor claimed by another method.
+     */
+    public function testMethodNamesReservedByOtherSchemasAreClaimedUnderAFreeNameOfTheRenderingClass(): void
+    {
+        $renderingSchema = $this->createSchema();
+        $firstReservingSchema = $this->createSchema();
+        $secondReservingSchema = $this->createSchema();
+
+        $renderingSchema->reserveMethodName('_validateTags_ArrayItem_abc');
+        $renderingSchema->reserveMethodName('_validateTags_ArrayItem_abc');
+
+        // the names reserved by the class itself are kept
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_2',
+            $renderingSchema->claimMethodName(
+                '_validateTags_ArrayItem_abc_2',
+                '_validateTags_ArrayItem_abc',
+                $renderingSchema,
+            ),
+        );
+
+        // a name reserved by the class itself is never given to another schema
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_3',
+            $renderingSchema->claimMethodName(
+                '_validateTags_ArrayItem_abc',
+                '_validateTags_ArrayItem_abc',
+                $firstReservingSchema,
+            ),
+        );
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_4',
+            $renderingSchema->claimMethodName(
+                '_validateTags_ArrayItem_abc',
+                '_validateTags_ArrayItem_abc',
+                $secondReservingSchema,
+            ),
+        );
+        // a method claimed again gets the same name
+        $this->assertSame(
+            '_validateTags_ArrayItem_abc_3',
+            $renderingSchema->claimMethodName(
+                '_validateTags_ArrayItem_abc',
+                '_validateTags_ArrayItem_abc',
+                $firstReservingSchema,
+            ),
+        );
+
+        // the first method claiming a free name keeps it
+        $this->assertSame(
+            '_validateTags_ArrayItem_other',
+            $renderingSchema->claimMethodName(
+                '_validateTags_ArrayItem_other',
+                '_validateTags_ArrayItem_other',
+                $secondReservingSchema,
+            ),
+        );
+        $this->assertSame(
+            '_validateTags_ArrayItem_other_2',
+            $renderingSchema->claimMethodName(
+                '_validateTags_ArrayItem_other',
+                '_validateTags_ArrayItem_other',
+                $firstReservingSchema,
+            ),
+        );
+
+        // The name derives from the candidate, not from the name the other schema reserved: a file holding two
+        // definitions with the same JSON numbers them in the order the schemas of the run refer to them.
+        $sharedSchema = $this->createSchema();
+        $classSchema = $this->createSchema();
+        ReservedMethodName::reserve($sharedSchema, '_validateContacts_ArrayItem_abc');
+        $secondDefinitionMethod = ReservedMethodName::reserve($sharedSchema, '_validateContacts_ArrayItem_abc');
+
+        $this->assertSame('_validateContacts_ArrayItem_abc', $secondDefinitionMethod->getNameIn($classSchema));
+        // a derived method (bound to a property with another name) derives from the candidate as well
+        $this->assertSame(
+            '_validateContacts_ArrayItem_abc_1a2b3c4d',
+            $secondDefinitionMethod->withSuffix('_1a2b3c4d')->getNameIn($classSchema),
+        );
+        // the shared schema renders its own methods under the names it reserved
+        $this->assertSame('_validateContacts_ArrayItem_abc_2', $secondDefinitionMethod->getNameIn($sharedSchema));
+
+        // A derived method of another schema follows the name of its method in the class, it never takes the name of a
+        // derived method of the class itself (the subsets of compositions with the same JSON split around a filter).
+        $ownMethod = ReservedMethodName::reserve($classSchema, '_validateValue_ComposedProperty_abc');
+        $foreignMethod = ReservedMethodName::reserve($sharedSchema, '_validateValue_ComposedProperty_abc');
+
+        $this->assertSame(
+            '_validateValue_ComposedProperty_abc_pre_filter',
+            $ownMethod->withSuffix('_pre_filter')->getNameIn($classSchema),
+        );
+        $this->assertSame(
+            '_validateValue_ComposedProperty_abc_2_pre_filter',
+            $foreignMethod->withSuffix('_pre_filter')->getNameIn($classSchema),
+        );
+        $this->assertSame(
+            '_validateValue_ComposedProperty_abc_2_post_filter',
+            $foreignMethod->withSuffix('_post_filter')->getNameIn($classSchema),
         );
     }
 

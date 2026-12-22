@@ -1,0 +1,92 @@
+{
+  "definitions": {
+    "text": {
+      "type": "string"
+    },
+    "textOrNumber": {
+      "type": [
+        "string",
+        "number"
+      ]
+    },
+    "node": {
+      "type": "object"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "text": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "anyOf": [
+        {
+          "$ref": "#/definitions/text"
+        }
+      ]
+    },
+    "textOrNumber": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "oneOf": [
+        {
+          "$ref": "#/definitions/textOrNumber",
+          "description": "A text or a number"
+        }
+      ]
+    },
+    "nestedText": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/text"
+            }
+          ]
+        }
+      ]
+    },
+    "node": {
+      "type": [
+        "array",
+        "object"
+      ],
+      "anyOf": [
+        {
+          "$ref": "#/definitions/node"
+        }
+      ]
+    },
+    "conditional": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "if": {
+        "maxItems": 5
+      },
+      "then": {
+        "$ref": "#/definitions/text"
+      }
+    },
+    "declared": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "anyOf": [
+        {
+          "$ref": "#/definitions/textOrNumber",
+          "type": "string"
+        }
+      ]
+    }
+  }
+}
