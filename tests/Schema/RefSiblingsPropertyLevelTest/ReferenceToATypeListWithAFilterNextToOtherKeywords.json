@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "$defs": {
+    "date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "filter": "dateTime"
+    },
+    "json": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "contentMediaType": "application/json"
+    },
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "contentMediaType": "text/plain"
+    }
+  },
+  "properties": {
+    "date": {
+      "$ref": "#/$defs/date",
+      "description": "The date"
+    },
+    "json": {
+      "$ref": "#/$defs/json",
+      "maxLength": 5
+    },
+    "text": {
+      "$ref": "#/$defs/text",
+      "description": "The text"
+    }
+  }
+}

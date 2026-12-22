@@ -1,0 +1,11 @@
+{
+  "definitions": {
+    "text": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "contentMediaType": "text/plain"
+    }
+  }
+}

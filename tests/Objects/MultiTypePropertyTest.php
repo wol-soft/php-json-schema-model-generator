@@ -4,17 +4,23 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
+use PHPModelGenerator\Exception\Arrays\ContainsException;
 use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\Arrays\MaxContainsException;
+use PHPModelGenerator\Exception\Arrays\MinContainsException;
 use PHPModelGenerator\Exception\Arrays\MinItemsException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use stdClass;
 
@@ -355,6 +361,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
      * not-yet-instantiated JSON-object-shaped array, so only the property-level composition
      * validator instantiates.
      */
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     public function testMultiTypePropertyWithCompositionArrayBranchGeneratesAndValidatesArrayInput(): void
     {
         $className = $this->generateClassFromFile('MultiTypePropertyWithOneOfArrayBranch.json');
@@ -366,6 +373,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Hans', $objectObject->getProperty()->getName());
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     #[DataProvider('invalidCompositionArrayBranchDataProvider')]
     public function testInvalidMultiTypePropertyCompositionArrayBranchThrowsAnException(
         mixed $propertyValue,
@@ -402,6 +410,7 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    #[ApplicableDrafts(until: JsonSchemaDraft::DRAFT_2019_09)]
     public function testInvalidMultiTypePropertyCompositionObjectBranchThrowsAnException(): void
     {
         $this->expectException(ValidationException::class);
@@ -459,6 +468,75 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A multi-type property with contains keeps the type check and the contains check. The property of the nested
+     * schema of contains is resolved with the validator: a multi-type property is only completed once all of its
+     * validators are resolved.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMultiTypePropertyWithContainsValidatesTypeAndContainedItems(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('MultiTypePropertyWithContains.json', $configuration);
+
+        foreach (['abc', [1], ['a', 2]] as $propertyValue) {
+            $object = new $className(['property' => $propertyValue]);
+            $this->assertSame($propertyValue, $object->getProperty());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 5],
+            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+            "Invalid type for 'property': requires ['string', 'array'], got 'integer'",
+        );
+
+        foreach ([[], ['a']] as $propertyValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['property' => $propertyValue],
+                $this->getExpectedExceptionClass($configuration, ContainsException::class),
+                "No item in array 'property' matches the 'contains' constraint",
+            );
+        }
+    }
+
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMultiTypePropertyWithMinAndMaxContainsValidatesTypeAndMatchCount(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('MultiTypePropertyWithMinMaxContains.json', $configuration);
+
+        foreach (['abc', [1, 2], ['a', 1, 'b', 2, 3]] as $propertyValue) {
+            $object = new $className(['property' => $propertyValue]);
+            $this->assertSame($propertyValue, $object->getProperty());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => 5],
+            $this->getExpectedExceptionClass($configuration, InvalidTypeException::class),
+            "Invalid type for 'property': requires ['string', 'array'], got 'integer'",
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => ['a', 1]],
+            $this->getExpectedExceptionClass($configuration, MinContainsException::class),
+            "Array 'property' must not contain less than 2 items matching the contains constraint,"
+                . ' 1 matching items provided',
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => [1, 2, 3, 4]],
+            $this->getExpectedExceptionClass($configuration, MaxContainsException::class),
+            "Array 'property' must not contain more than 3 items matching the contains constraint,"
+                . ' 4 matching items provided',
+        );
+    }
+
+    /**
      * A property declaring both `integer` and `number` accepts an int and a float and stores each as provided, like a
      * `number` typed int | float by an integer and a number anyOf branch. Casting an int to float (as a plain
      * `number` does) was rejected: the getter is typed int | float, and the same input was stored as 1.0 here but as 1
@@ -494,10 +572,9 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
      * modifiers (enum, const, filter, default) to the object variant as well was rejected: the multi-type property
      * applies them itself and took over the validators of the object variant, so every violation was reported twice.
      *
-     * The value normalization of a numeric enum literal (objectOrNumberEnum, see NumericLiteralEqualityTest) is
-     * applied to the value the property holds, here the instance of the nested object built from an array input. The
-     * input is evaluated once: repeating it in every arm of the normalization was rejected, the nested object was built
-     * once per arm, and an invalid one was reported once per arm.
+     * objectOrNumberEnum holds ints and floats, so it stores a number as provided: 1.0 is accepted as the enum value 1
+     * by its value and stays the float (see NumericLiteralEqualityTest). An invalid nested object built from an array
+     * input is reported once.
      */
     public function testEnumAndConstOfAMultiTypePropertyWithAnObjectTypeAreCheckedOnce(): void
     {
@@ -521,25 +598,85 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
             );
         }
 
-        $this->assertSame(1, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
+        $this->assertSame(1.0, (new $className(['objectOrNumberEnum' => 1.0]))->getObjectOrNumberEnum());
 
-        try {
-            new $className(['objectOrNumberEnum' => ['name' => 5]]);
-            $this->fail('Expected an ErrorRegistryException for the invalid nested object');
-        } catch (ErrorRegistryException $exception) {
-            // The enum is checked against the exception the failed instantiation leaves as the value, which is a
-            // separate defect of every nested object property with an enum: its message renders the exception.
-            $this->assertMatchesRegularExpression(
-                '/^' . preg_quote(
-                    <<<'MSG'
-                    Invalid nested object for property 'objectOrNumberEnum':
-                      - Invalid type for 'name': requires 'string', got 'integer'
-                    Value for 'objectOrNumberEnum' must be one of [1,{"name":"a"},null], got {"errors":
-                    MSG,
-                    '/',
-                ) . '.*}$/',
-                $exception->getMessage(),
+        // the enum skips the exception the failed instantiation leaves as the value
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['objectOrNumberEnum' => ['name' => 5]],
+            ErrorRegistryException::class,
+            <<<'MSG'
+            Invalid nested object for property 'objectOrNumberEnum':
+              - Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
+    }
+
+    /**
+     * With collected errors a property which holds the model of a nested class holds the exception of a failed
+     * instantiation instead, whose errors are reported already: like after a failed type check, the compositions of the
+     * property skip it. Evaluating the `not` of a multi-type property on the exception was rejected: its branch
+     * inherits the type of the property, its const or enum skips the exception (see JsonValueCheck), so the branch
+     * passed and the `not` reported an invalid nested object as declined by the composition. Evaluating the const or
+     * enum of a branch on the exception instead was rejected: a branch whose own nested object fails got a second
+     * error. Direct exceptions end with the nested object.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testNotOfAMultiTypePropertyWithAnObjectTypeSkipsAnInvalidNestedObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('MultiTypeObjectPropertyWithNot.json', $configuration);
+
+        $object = new $className([
+            'notConst' => ['name' => 'a'],
+            'notEnum' => 4.5,
+            'notConstItems' => [['name' => 'a'], 4.5],
+        ]);
+        $this->assertSame('a', $object->getNotConst()->getName());
+        $this->assertSame(4.5, $object->getNotEnum());
+        $this->assertSame('a', $object->getNotConstItems()[0]->getName());
+        $this->assertSame(4.5, $object->getNotConstItems()[1]);
+
+        // the value the not declines
+        foreach (['notConst' => 5, 'notEnum' => 6] as $propertyName => $declinedValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => $declinedValue],
+                $this->getExpectedExceptionClass($configuration, NotException::class),
+                <<<MSG
+                Invalid value for '$propertyName' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                MSG,
             );
         }
+
+        // an invalid nested object is reported by its own errors only
+        foreach (['notConst', 'notEnum'] as $propertyName) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['name' => 5]],
+                $this->getExpectedExceptionClass($configuration, NestedObjectException::class),
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Invalid type for 'name': requires 'string', got 'integer'
+                MSG,
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['notConstItems' => [['name' => 5]]],
+            $this->getExpectedExceptionClass($configuration, InvalidItemException::class),
+            <<<'MSG'
+            Invalid items in array 'notConstItems':
+              - invalid item #0
+                * Invalid type for 'name': requires 'string', got 'integer'
+            MSG,
+        );
     }
 }

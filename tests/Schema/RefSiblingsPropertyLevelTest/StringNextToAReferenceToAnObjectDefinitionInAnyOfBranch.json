@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "$defs": {
+    "named": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "properties": {
+    "value": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/named",
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    }
+  }
+}

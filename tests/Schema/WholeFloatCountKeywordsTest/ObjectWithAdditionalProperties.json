@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "minProperties": 2.0,
+  "additionalProperties": {
+    "type": "integer"
+  }
+}
