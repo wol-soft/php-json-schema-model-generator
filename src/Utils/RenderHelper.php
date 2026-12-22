@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
+use PHPModelGenerator\Exception\ErrorRegistryExceptionInterface;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\DefaultValue;
@@ -183,7 +184,9 @@ class RenderHelper
     }
 
     /**
-     * Generate code to handle a validation error
+     * The code which reports a failed validation: the exception is added to the error registry with error collection,
+     * thrown otherwise. The exception of a composition is preceded by the code which locates the errors of its
+     * branches (AbstractComposedPropertyValidator::getBranchErrorLocationCode()).
      */
     public function validationError(PropertyValidatorInterface $validator): string
     {
@@ -223,6 +226,28 @@ class RenderHelper
             . ($this->generatorConfiguration->collectErrors()
                 ? "\$this->_errorRegistry->addError($exceptionConstructor);"
                 : "throw $exceptionConstructor;");
+    }
+
+    /**
+     * The type of the catch blocks of the generated code which evaluate the result of a validation: the error registry
+     * with error collection, a validation error otherwise. Any other exception (a format validator which breaks its
+     * contract to return a bool, a schema hook) is no validation result and leaves the model unchanged.
+     *
+     * Catching both types in both modes was rejected: no validation produces the type of the other mode, and the
+     * exceptions of the collections can't handle an error registry as the error of an item. Only the instantiation of a
+     * nested object has to expect a single validation error next to the registry, see
+     * ObjectInstantiationDecorator.phptpl.
+     *
+     * Catching \Exception was rejected: wherever the result of a validation is negated or only counted (not, the if
+     * condition, contains, anyOf, oneOf) the exception of a crashing validator turned into a validation verdict, a not
+     * even accepted the value. Converting such an exception into a validation error was rejected as well, it hides a
+     * defect of the validator behind a message which blames the provided value.
+     */
+    public function validationResultExceptions(): string
+    {
+        return '\\' . ($this->generatorConfiguration->collectErrors()
+            ? ErrorRegistryExceptionInterface::class
+            : ValidationException::class);
     }
 
     /**

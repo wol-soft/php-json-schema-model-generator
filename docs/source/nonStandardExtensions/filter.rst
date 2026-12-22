@@ -24,7 +24,7 @@ Filters can be either supplied as a string or as a list of filters (multiple fil
         }
     }
 
-If the implementation of a filter throws an exception this exception will be caught by the generated model. The model will either throw the exception directly as a InvalidFilterValueException or insert it into the error collection based on your GeneratorConfiguration (compare `collecting errors <../gettingStarted.html#collect-errors-vs-early-return>`__). This behaviour also allows you to hook into the validation process and execute extended validations on the provided property.
+If the implementation of a filter throws an exception this exception will be caught by the generated model. The model will either throw the exception directly as a InvalidFilterValueException or insert it into the error collection based on your GeneratorConfiguration (compare `collecting errors <../gettingStarted.html#collect-errors-vs-early-return>`__). This behaviour also allows you to hook into the validation process and execute extended validations on the provided property. Unlike the exception of a format validator or a schema hook, which leaves the model unchanged (compare `exceptions which are no validation errors <../gettingStarted.html#exceptions-which-are-no-validation-errors>`__), the exception of a filter always means an invalid value.
 
 If multiple filters are applied to a single property they will be executed in the order of their definition inside the JSON Schema.
 

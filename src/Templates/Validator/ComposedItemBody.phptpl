@@ -22,10 +22,10 @@
         }
     {% endif %}
 
-    // an error inside the composed validation occurred. Throw an exception to count the validity of the
-    // composition item
+    // An error inside the composed validation occurred: throw the errors of the composition item to count it as
+    // failed. The registry, not a bare \Exception: the composition only catches validation results.
     if ($this->_errorRegistry->getErrors()) {
-        throw new \Exception();
+        throw $this->_errorRegistry;
     }
 {% endif %}
 

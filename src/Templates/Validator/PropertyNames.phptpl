@@ -21,7 +21,7 @@
                     $invalidProperties[$value] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid property names
             isset($invalidProperties[$value])
                 ? $invalidProperties[$value][] = $exception

@@ -40,7 +40,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
                 // one matched item is enough; no need to keep iterating
                 return false;
             {% endif %}
-        } catch (\Exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }}) {
             continue;
         }
     }
