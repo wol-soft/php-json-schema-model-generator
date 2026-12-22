@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "$defs": {
+    "textOrInteger": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    }
+  },
+  "properties": {
+    "value": {
+      "type": [
+        "boolean",
+        "null"
+      ],
+      "$ref": "#/$defs/textOrInteger"
+    }
+  }
+}

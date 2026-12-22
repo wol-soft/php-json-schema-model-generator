@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -1095,34 +1097,40 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             ],
         ];
 
-        $integersMatchingBothBranches = [
-            'intOrFloat' => 5,
-            'intOrFloatMultiType' => 5,
-            'enumProperty' => 1,
-            'numberBranchFirst' => 5,
-            'trueBranch' => 5,
-            'emptyBranch' => 5,
+        // An integral float is an integer as well, so it matches both branches like an int. The int | float property
+        // holds every number as provided and no branch casts it, so the stored value doesn't depend on the order of
+        // the branches (intOrFloat, numberBranchFirst). The enum compares the number by its value and holds it as
+        // provided as well (enumProperty).
+        $numbersMatchingBothBranches = [
+            'intOrFloat' => [[5, 5], [5.0, 5.0]],
+            'intOrFloatMultiType' => [[5, 5], [5.0, 5.0]],
+            'enumProperty' => [[1, 1], [1.0, 1.0]],
+            'numberBranchFirst' => [[5, 5], [5.0, 5.0]],
+            'trueBranch' => [[5, 5], [5.0, 5.0]],
+            'emptyBranch' => [[5, 5], [5.0, 5.0]],
         ];
 
-        foreach ($integersMatchingBothBranches as $propertyName => $integer) {
-            if ($integerMatchingBothBranchesHeader === null) {
-                $this->assertSame(
-                    $integer,
-                    (new $className([$propertyName => $integer]))->{'get' . ucfirst($propertyName)}(),
-                );
+        foreach ($numbersMatchingBothBranches as $propertyName => $inputs) {
+            foreach ($inputs as [$number, $storedNumber]) {
+                if ($integerMatchingBothBranchesHeader === null) {
+                    $this->assertSame(
+                        $storedNumber,
+                        (new $className([$propertyName => $number]))->{'get' . ucfirst($propertyName)}(),
+                    );
 
-                continue;
+                    continue;
+                }
+
+                $invalidInputs[] = [
+                    [$propertyName => $number],
+                    <<<ERROR
+                    Invalid value for '$propertyName' declined by composition constraint
+                      $integerMatchingBothBranchesHeader
+                      - Composition element #1: Valid
+                      - Composition element #2: Valid
+                    ERROR,
+                ];
             }
-
-            $invalidInputs[] = [
-                [$propertyName => $integer],
-                <<<ERROR
-                Invalid value for '$propertyName' declined by composition constraint
-                  $integerMatchingBothBranchesHeader
-                  - Composition element #1: Valid
-                  - Composition element #2: Valid
-                ERROR,
-            ];
         }
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
@@ -1375,7 +1383,7 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         $className = $this->generateClassFromFileTemplate(
             'PropertyLevelAnyOfReferenceChainThroughIdScope.json',
-            ["file://localhost$idScopeDirectory/anchor.json"],
+            [$this->getLocalFileUrl("$idScopeDirectory/anchor.json")],
             (new GeneratorConfiguration())->setCollectErrors(false)->setLogger($recordingLogger),
         );
 
@@ -1485,21 +1493,78 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A composition narrows the number to an integer and a `not` next to it rejects every integer: no value satisfies
+     * both. Leaving the int out of the output type left a type without any name, the generation raised a warning. The
+     * property keeps the int. As a branch of an anyOf such a schema only excludes the branch, the property accepts what
+     * the other branch accepts.
+     */
+    public function testNumberNarrowedToAnIntegerNextToANotRejectingEveryInteger(): void
+    {
+        $className = $this->generateClassFromFile(
+            'NumberNarrowedToIntegerAndNotInteger.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertEqualsCanonicalizing(
+            ['int'],
+            array_values(array_diff($this->getReturnTypeNames($className, 'getUnsatisfiable'), ['null'])),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['int', 'float', 'null'],
+            $this->getReturnTypeNames($className, 'getUnsatisfiableBranch'),
+        );
+
+        foreach ([6, 5.5] as $number) {
+            $this->assertSame(
+                $number,
+                (new $className(['unsatisfiableBranch' => $number]))->getUnsatisfiableBranch(),
+            );
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['unsatisfiable' => 6],
+            NotException::class,
+            <<<'MSG'
+            Invalid value for 'unsatisfiable' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['unsatisfiableBranch' => 1],
+            AnyOfException::class,
+            <<<'MSG'
+            Invalid value for 'unsatisfiableBranch' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'unsatisfiableBranch' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+              - Composition element #2: Failed
+                * Value for 'unsatisfiableBranch' must not be smaller than 5
+            MSG,
+        );
+    }
+
+    /**
      * A number property whose `if`, `then`, `else` or `not` schema declares `integer` is typed
-     * int | float and doesn't cast an int to float before the conditional runs, like a number with
-     * an integer and a number anyOf branch: the generated `integer` type check accepts an int only,
-     * so after the cast `{"then": {"type": "integer"}}` rejected 5 and `{"not": {"type": "integer"}}`
-     * accepted it. This holds for an integer `if` (ifInteger), `then` (thenInteger), `else`
+     * int | float like a number with an integer and a number anyOf branch, so it holds a number as
+     * provided: 5 stays 5 and 5.0 stays 5.0. Casting the int to float as for a plain number was
+     * rejected, the schema declares the ints as values of their own. The `integer` schema judges a
+     * number by its value and doesn't cast it: it accepts 5.0 like 5, so `{"not": {"type": "integer"}}`
+     * rejects both. This holds for an integer `if` (ifInteger), `then` (thenInteger), `else`
      * (elseInteger) and `not` (notInteger), for a multi-type number (multiTypeThenInteger), and
      * next to an anyOf which narrows to int | float itself (anyOfAndNotInteger). The range keywords
      * of the property apply to an int as well. A conditional which only inherits the number type
      * (plainConditional) keeps the float property.
      *
      * A `not` whose schema accepts every int (notInteger, anyOfAndNotInteger) rejects every int, so
-     * the getter returns a float only, while the setter keeps accepting an int: typing the setter
-     * float was rejected, a caller without strict types would pass 5 as 5.0, which the `not` lets
-     * through. A `not` whose schema rejects some ints (notRangedInteger: below the minimum) keeps
-     * the int | float getter.
+     * the getter returns a float only, while the setter keeps accepting an int like the setters of
+     * the other properties with an integer schema; the `not` rejects it. A `not` whose schema
+     * rejects some ints (notRangedInteger: below the minimum) keeps the int | float getter.
      */
     public function testNumberPropertyWithIntegerConditionalOrNotIsTypedIntOrFloat(): void
     {
@@ -1577,6 +1642,21 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(-1.5, $object->getIfInteger());
         $this->assertSame(-1.5, $object->getMultiTypeThenInteger());
 
+        // An integral float matches the integer schemas and is held as provided.
+        $object = new $className([
+            ...$requiredInput,
+            'thenInteger' => 5.0,
+            'elseInteger' => -3.0,
+            'ifInteger' => 3.0,
+            'multiTypeThenInteger' => 5.0,
+            'notRangedInteger' => 3.0,
+        ]);
+        $this->assertSame(5.0, $object->getThenInteger());
+        $this->assertSame(-3.0, $object->getElseInteger());
+        $this->assertSame(3.0, $object->getIfInteger());
+        $this->assertSame(5.0, $object->getMultiTypeThenInteger());
+        $this->assertSame(3.0, $object->getNotRangedInteger());
+
         $invalidInputs = [
             [
                 ['thenInteger' => 5.5],
@@ -1617,31 +1697,20 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             ],
             [['rangedThenInteger' => 0], "Value for 'rangedThenInteger' must not be smaller than 1"],
             [['rangedThenInteger' => 0.5], "Value for 'rangedThenInteger' must not be smaller than 1"],
-            [
-                ['notInteger' => 5],
-                <<<ERROR
-                Invalid value for 'notInteger' declined by composition constraint
-                  Requires to match none composition element but matched 1 element
-                  - Composition element #1: Valid
-                ERROR,
-            ],
-            [
-                ['notRangedInteger' => 5],
-                <<<ERROR
-                Invalid value for 'notRangedInteger' declined by composition constraint
-                  Requires to match none composition element but matched 1 element
-                  - Composition element #1: Valid
-                ERROR,
-            ],
-            [
-                ['anyOfAndNotInteger' => 5],
-                <<<ERROR
-                Invalid value for 'anyOfAndNotInteger' declined by composition constraint
-                  Requires to match none composition element but matched 1 element
-                  - Composition element #1: Valid
-                ERROR,
-            ],
         ];
+
+        foreach (['notInteger', 'notRangedInteger', 'anyOfAndNotInteger'] as $propertyName) {
+            foreach ([5, 5.0] as $integer) {
+                $invalidInputs[] = [
+                    [$propertyName => $integer],
+                    <<<ERROR
+                    Invalid value for '$propertyName' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                    ERROR,
+                ];
+            }
+        }
 
         foreach ($invalidInputs as [$input, $expectedMessage]) {
             $this->assertInstantiationFailsWithMessage(

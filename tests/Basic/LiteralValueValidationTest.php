@@ -484,7 +484,8 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
      *   short); the type check before the filter rejects 5.
      * - objectEnum: an object value becomes an instance of a generated class, which doesn't exist yet: undecided.
      * - anyOfBranchConst: a branch which can't be satisfied is only dead, so it is reported with a warning.
-     * - firstSharedEnum / secondSharedEnum: a definition referenced twice is reported once.
+     * - firstSharedEnum / secondSharedEnum: each name a definition is referenced by holds a property of its own (see
+     *   SchemaDefinition::resolveReference()), so the enum value of the definition is reported for each of them.
      * - filteredDefault: like filteredEnum, the default is only checked up to the filter, so it is accepted.
      * - optionalNullDefault: the null default of an optional property is acceptable with implicit null (without
      *   implicit null it is reported, see
@@ -527,6 +528,7 @@ class LiteralValueValidationTest extends AbstractPHPModelGeneratorTestCase
                 ['["a"]', 'arrayEnum', "'type' 'integer' of item #1"],
                 ['5', 'multiTypeEnum', "'type' ['object', 'string']"],
                 ['"a"', 'firstSharedEnum', "'type' 'integer'"],
+                ['"a"', 'secondSharedEnum', "'type' 'integer'"],
                 ['"a"', 'allOfViolated', "'minLength' 2 in allOf branch #1"],
                 ['"a"', 'oneOfNoMatch', "'oneOf' (no branch matches)"],
                 ['1', 'elseViolated', "'minimum' 5 in the else branch"],

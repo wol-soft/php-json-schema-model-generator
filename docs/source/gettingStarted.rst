@@ -334,6 +334,8 @@ The exceptions are implemented in the php-json-schema-model-generator-production
 
 All collected exceptions from an ErrorRegistryException are accessible via the *getErrors* method. The collected errors are the specific exceptions extending the **PHPModelGenerator\\Exception\\ValidationException** which would be thrown directly if error collection is disabled. Each exception provides various specific details about the validation violation.
 
+A value which fails the type check of its property is reported with the type error. The `combined schemas <combinedSchemas/allOf.html>`__ (**allOf**, **anyOf**, **oneOf**, **not**, **if** / **then** / **else**) of the property are not evaluated for such a value: all of their branches inherit the type of the property and would only restate the type error. Keywords which don't depend on the type (e.g. **enum**, **const**) are still validated and reported. An object value which violates the schema of its object (e.g. a property of the object has an invalid type) is reported by the errors of the object only: neither the combined schemas nor the **enum** and the **const** of the property are evaluated for it.
+
 Every ``ValidationException`` carries a **JSON pointer** (see :rfc:`6901`) to the schema keyword
 that rejected the value:
 
@@ -353,7 +355,11 @@ that rejected the value:
 
 The pointer identifies the **schema keyword** that rejected the value, not the data location. For
 object-level constraints such as ``minProperties`` the pointer is relative to the schema root
-(e.g. ``/minProperties``).
+(e.g. ``/minProperties``). A schema ``false``, which rejects every value by itself (e.g. a branch of
+an ``allOf``), is identified by its own pointer (e.g. ``/properties/age/allOf/1``). A property
+without a ``type`` whose ``allOf`` requires an object is validated like a property of the type
+``object``: a value which is no object is rejected with a type error which points to the ``type``
+of the branch requiring the object (e.g. ``/properties/address/allOf/0/type``).
 
 The location of the rejected value inside the provided data is available as a JSON pointer as well,
 e.g. to map the errors to the fields of a form or an API request:
@@ -476,6 +482,7 @@ The following attributes are available:
        For properties that appear in multiple composition branches (e.g. ``oneOf``, ``allOf``),
        one ``#[JsonPointer]`` attribute is emitted per defining branch, plus one for the
        root-level definition when the property is also declared in the top-level ``properties`` block.
+       A property defined by a ``$ref`` points to the reference, not to the referenced definition.
      - Yes
    * - SCHEMA_NAME
      - Properties

@@ -1,0 +1,22 @@
+{
+  "type": "object",
+  "properties": {
+    "constValue": {
+      "type": "number",
+      "const": 9007199254740993
+    },
+    "enumValue": {
+      "type": "number",
+      "enum": [
+        9007199254740993
+      ]
+    },
+    "constItems": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "const": 9007199254740993
+      }
+    }
+  }
+}

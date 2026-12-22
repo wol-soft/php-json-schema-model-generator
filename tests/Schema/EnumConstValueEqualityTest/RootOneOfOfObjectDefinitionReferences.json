@@ -1,0 +1,35 @@
+{
+  "definitions": {
+    "constX": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "const": {
+        "a": "x"
+      }
+    },
+    "constZ": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "const": {
+        "a": "z"
+      }
+    }
+  },
+  "type": "object",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/constX"
+    },
+    {
+      "$ref": "#/definitions/constZ"
+    }
+  ]
+}

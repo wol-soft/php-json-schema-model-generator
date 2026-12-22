@@ -1,0 +1,22 @@
+{
+  "$defs": {
+    "emails": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "contains": {
+        "minLength": 1
+      }
+    },
+    "phones": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "contains": {
+        "minLength": 1
+      }
+    }
+  }
+}

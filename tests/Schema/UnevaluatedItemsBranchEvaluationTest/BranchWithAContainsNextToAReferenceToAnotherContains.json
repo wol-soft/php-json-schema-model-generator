@@ -1,0 +1,28 @@
+{
+  "definitions": {
+    "strings": {
+      "type": "array",
+      "contains": {
+        "type": "string"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "tags": {
+      "type": "array",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/strings",
+          "contains": {
+            "type": "integer"
+          }
+        },
+        {
+          "maxItems": 0
+        }
+      ],
+      "unevaluatedItems": false
+    }
+  }
+}

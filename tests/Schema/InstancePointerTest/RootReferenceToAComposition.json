@@ -1,0 +1,28 @@
+{
+  "definitions": {
+    "composition": {
+      "allOf": [
+        {
+          "additionalProperties": {
+            "type": "integer"
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "a"
+            ]
+          },
+          "then": {
+            "properties": {
+              "a": {
+                "minimum": 2
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "$ref": "#/definitions/composition"
+}
