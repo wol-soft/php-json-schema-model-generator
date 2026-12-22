@@ -261,6 +261,13 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
         $object->setTags(['2020-01-01']);
         $this->assertEquals([new DateTime('2020-01-01')], $object->getTags());
         $this->assertSame(['tags' => ['20200101']], $object->toArray());
+
+        // adopting the transformed item doesn't change the variable of a caller who provides a reference
+        $item = '2020-01-01';
+        $object->setTags([&$item]);
+        $this->assertEquals([new DateTime('2020-01-01')], $object->getTags());
+        $this->assertSame('2020-01-01', $item);
+        $this->assertSame(['tags' => ['2020-01-01']], $object->meta()->rawInput());
     }
 
     /**
@@ -515,6 +522,60 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
             $this->assertSame(['tags' => [...$precedingItems, '20201010']], $object->toArray());
             $this->assertEquals([...$precedingItems, new DateTime('2020-10-10')], $object->getTags());
         }
+    }
+
+    /**
+     * The item stays a reference after a `foreach ($tags as &$tag)` of the caller. The branch which filters the items
+     * fails for the second item: the plain branch must see the first item as provided, not the transformed one.
+     */
+    #[DataProvider('collectErrorsDataProvider')]
+    public function testFailedFilterBranchDoesNotTransformAnItemWhichIsAReferenceForTheNextBranch(
+        bool $collectErrors,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfFilterBranchFallsBackToPlainBranch.json',
+            (new GeneratorConfiguration())->setCollectErrors($collectErrors)->setImmutable(false),
+        );
+
+        $item = '2020-10-10';
+        $object = new $className(['tags' => [&$item, 'not a date']]);
+        $this->assertSame(['2020-10-10', 'not a date'], $object->getTags());
+
+        $object->setTags(['not a date', &$item]);
+        $this->assertSame(['not a date', '2020-10-10'], $object->getTags());
+        $this->assertSame('2020-10-10', $item);
+    }
+
+    public static function filteredItemReferenceDataProvider(): array
+    {
+        return [
+            'schema-form items' => ['AllOfSchemaFormItems.json', [], '2020-10-10'],
+            'tuple index' => ['AllOfTupleItems.json', [], '2020-10-10'],
+            'unevaluatedItems' => ['AllOfBranchUnevaluatedItems.json', ['plain'], '2020-10-10'],
+            'contains' => ['ContainsFilteredItem.json', [], ' tag '],
+        ];
+    }
+
+    /**
+     * The filter changes the item of the model, neither the variable of the caller nor the raw input.
+     */
+    #[DataProvider('filteredItemReferenceDataProvider')]
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testFilterDoesNotChangeTheVariableOfTheCaller(
+        string $schemaFile,
+        array $precedingItems,
+        string $providedItem,
+    ): void {
+        $className = $this->generateClassFromFile($schemaFile, (new GeneratorConfiguration())->setImmutable(false));
+
+        $item = $providedItem;
+        $object = new $className(['tags' => [...$precedingItems, &$item]]);
+        $this->assertSame($providedItem, $item);
+        $this->assertSame(['tags' => [...$precedingItems, $providedItem]], $object->meta()->rawInput());
+
+        $object->setTags([...$precedingItems, $providedItem, &$item]);
+        $this->assertSame($providedItem, $item);
+        $this->assertSame(['tags' => [...$precedingItems, $providedItem, $providedItem]], $object->meta()->rawInput());
     }
 
     // -------------------------------------------------------------------------

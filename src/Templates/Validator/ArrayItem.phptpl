@@ -1,4 +1,11 @@
 is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelData) {
+    {#
+        An item may be a PHP reference (e.g. the last item after a `foreach ($items as &$item)` of the caller). A filter
+        would write the transformed item into the variable of the caller, into the raw input and into the value the next
+        branch of a composition validates. Copying the items by value drops the references.
+    #}
+    $items = array_map(static fn(mixed $item): mixed => $item, $items);
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}

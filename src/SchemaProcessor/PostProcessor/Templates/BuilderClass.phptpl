@@ -29,7 +29,8 @@ class {{ class }}Builder implements BuilderInterface
 
     public function __construct(array $rawModelDataInput = [])
     {
-        $this->_rawModelDataInput = $rawModelDataInput;
+        {# drops the references of the provided values, see the constructor in Model.phptpl #}
+        $this->_rawModelDataInput = array_map(static fn(mixed $value): mixed => $value, $rawModelDataInput);
 
         {% if generatorConfiguration.collectErrors() %}
             $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
@@ -61,6 +62,9 @@ class {{ class }}Builder implements BuilderInterface
     // PHPs builtin array_walk_recursive doesn't handle newly inserted arrays which we need to visit
     private function _array_walk_recursive_real(array &$array, callable $callback): void
     {
+        {# a nested value may be a reference as well: the callback must not replace the variable of the caller #}
+        $array = array_map(static fn(mixed $value): mixed => $value, $array);
+
         foreach ($array as &$value) {
             $callback($value);
 
