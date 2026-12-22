@@ -345,6 +345,9 @@ class NonValidationExceptionTest extends AbstractPHPModelGeneratorTestCase
                       - Composition element #2: Failed
                         * Invalid type for 'nestedChoice': requires 'int', got 'object'
                     MSG,
+                // The next composition validates the provided value, not the exception of the merged class
+                'next to a oneOf' => "RequiredValueException: Missing required value for 'nickname'",
+                'next to a not' => "RequiredValueException: Missing required value for 'nickname'",
             ],
             $this->describeExceptions(
                 $className,
@@ -352,6 +355,8 @@ class NonValidationExceptionTest extends AbstractPHPModelGeneratorTestCase
                     'property' => ['choice' => $invalid],
                     'array item' => ['choices' => [$invalid]],
                     'oneOf branch' => ['nestedChoice' => $invalid],
+                    'next to a oneOf' => ['choiceWithOneOf' => $invalid],
+                    'next to a not' => ['choiceWithNot' => $invalid],
                 ],
             ),
         );

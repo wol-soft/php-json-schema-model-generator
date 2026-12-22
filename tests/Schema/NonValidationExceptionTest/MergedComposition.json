@@ -42,6 +42,65 @@
           "type": "integer"
         }
       ]
+    },
+    "choiceWithOneOf": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "right": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "choiceWithNot": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "right": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "not": {
+        "type": "object",
+        "required": [
+          "forbidden"
+        ]
+      }
     }
   }
 }
