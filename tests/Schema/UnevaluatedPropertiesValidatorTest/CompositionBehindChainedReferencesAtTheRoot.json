@@ -1,0 +1,27 @@
+{
+  "type": "object",
+  "%1$s": [
+    {
+      "$ref": "#/$defs/one"
+    }
+  ],
+  "unevaluatedProperties": false,
+  "$defs": {
+    "one": {
+      "%1$s": [
+        {
+          "$ref": "#/$defs/two"
+        }
+      ]
+    },
+    "two": {
+      "%1$s": [
+        {
+          "properties": {
+            "c": true
+          }
+        }
+      ]
+    }
+  }
+}

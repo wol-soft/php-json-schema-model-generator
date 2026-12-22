@@ -83,7 +83,7 @@ class {{ class }}Builder implements BuilderInterface
              */
             public function get{{ viewHelper.ucfirst(property.getAttribute()) }}(): {{ viewHelper.getType(property, false, true) }}
             {
-                return $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] ?? null;
+                return $this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}] ?? null;
             }
 
             /**
@@ -97,13 +97,13 @@ class {{ class }}Builder implements BuilderInterface
                 {{ viewHelper.getType(property) }} ${{ property.getAttribute(true) }}
             ): static {
                 if (
-                    array_key_exists({{ var_export(property.getName(), true) }}, $this->_rawModelDataInput)
-                    && $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] === ${{ property.getAttribute(true) }}
+                    array_key_exists({{ viewHelper.exportScalar(property.getName()) }}, $this->_rawModelDataInput)
+                    && $this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}] === ${{ property.getAttribute(true) }}
                 ) {
                     return $this;
                 }
 
-                $value = $modelData[{{ var_export(property.getName(), true) }}] = ${{ property.getAttribute(true) }};
+                $value = $modelData[{{ viewHelper.exportScalar(property.getName()) }}] = ${{ property.getAttribute(true) }};
 
                 {% foreach property.getOrderedValidators() as validator %}
                     {{ viewHelper.renderValidator(validator, schema, 2) }}
@@ -115,7 +115,7 @@ class {{ class }}Builder implements BuilderInterface
                     }
                 {% endif %}
 
-                $this->_rawModelDataInput[{{ var_export(property.getName(), true) }}] = $value;
+                $this->_rawModelDataInput[{{ viewHelper.exportScalar(property.getName()) }}] = $value;
 
                 return $this;
             }

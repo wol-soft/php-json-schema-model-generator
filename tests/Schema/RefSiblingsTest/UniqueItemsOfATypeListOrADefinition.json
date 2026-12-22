@@ -1,0 +1,33 @@
+{
+  "definitions": {
+    "uniqueList": {
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "type": "object",
+  "properties": {
+    "typeList": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "uniqueItems": true
+    },
+    "described": {
+      "$ref": "#/definitions/uniqueList",
+      "description": "A list"
+    },
+    "limited": {
+      "$ref": "#/definitions/uniqueList",
+      "maxItems": 2
+    },
+    "matrix": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/uniqueList",
+        "description": "A row"
+      }
+    }
+  }
+}

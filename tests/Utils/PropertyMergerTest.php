@@ -14,10 +14,10 @@ use PHPUnit\Framework\TestCase;
 class PropertyMergerTest extends TestCase
 {
     /**
-     * A number narrowed to int has to be retyped through NumberRetyper, which needs the schema processor and the
-     * schema. Every merge which can narrow passes them, so a merge without them is a programming error. Falling back
-     * to only removing the int-to-float cast was rejected: the range keywords of the number are guarded by is_float
-     * and silently stopped applying to the int.
+     * A number narrowed to int has to be retyped through NumberRetyper, which needs the schema processor. Every merge
+     * which can narrow passes it, so a merge without it is a programming error. Falling back to keeping the type check
+     * and the default of the number was rejected: the int property accepted a fractional float and rejected its own
+     * float default.
      */
     public function testNumberNarrowedToIntWithoutSchemaProcessorIsAProgrammingError(): void
     {
@@ -34,7 +34,7 @@ class PropertyMergerTest extends TestCase
 
         $this->expectException(LogicException::class);
         $this->expectExceptionMessage(
-            "The number property 'property' is narrowed to int without a schema processor and a schema to retype it",
+            "The number property 'property' is narrowed to int without a schema processor to retype it",
         );
 
         (new PropertyMerger())->narrowToIntersection($existing, $incoming, 'conflict');

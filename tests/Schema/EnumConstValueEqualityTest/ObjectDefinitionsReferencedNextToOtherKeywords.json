@@ -1,0 +1,86 @@
+{
+  "definitions": {
+    "constX": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "const": {
+        "a": "x"
+      }
+    },
+    "constZ": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "const": {
+        "a": "z"
+      }
+    },
+    "enumXOrZ": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "enum": [
+        {
+          "a": "x"
+        },
+        {
+          "a": "z"
+        }
+      ]
+    },
+    "constXWithoutType": {
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "const": {
+        "a": "x"
+      }
+    }
+  },
+  "type": "object",
+  "properties": {
+    "typedReference": {
+      "$ref": "#/definitions/constX",
+      "type": "object"
+    },
+    "referenceNextToObjectKeyword": {
+      "$ref": "#/definitions/enumXOrZ",
+      "minProperties": 1
+    },
+    "referenceToADefinitionWithoutType": {
+      "$ref": "#/definitions/constXWithoutType",
+      "type": "object"
+    },
+    "allOfReference": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/constX"
+        }
+      ]
+    },
+    "oneOfReferences": {
+      "type": "object",
+      "oneOf": [
+        {
+          "$ref": "#/definitions/constX"
+        },
+        {
+          "$ref": "#/definitions/constZ"
+        }
+      ]
+    }
+  }
+}
