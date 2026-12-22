@@ -1,0 +1,100 @@
+{
+  "type": "object",
+  "definitions": {
+    "node": {
+      "type": "object"
+    }
+  },
+  "properties": {
+    "node": {
+      "allOf": [
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "secondBranch": {
+      "allOf": [
+        {
+          "minProperties": 1
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "severalBranches": {
+      "allOf": [
+        {
+          "type": "object",
+          "minProperties": 1
+        },
+        {
+          "type": "object"
+        }
+      ]
+    },
+    "nestedAllOf": {
+      "allOf": [
+        {
+          "allOf": [
+            {
+              "type": "object"
+            }
+          ]
+        }
+      ]
+    },
+    "nestedAnyOf": {
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "type": "object"
+            },
+            {
+              "type": "object",
+              "required": [
+                "a"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "nestedConditional": {
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "a"
+            ]
+          },
+          "then": {
+            "type": "object"
+          },
+          "else": {
+            "type": "object"
+          }
+        }
+      ]
+    },
+    "reference": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/node"
+        }
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "type": "object"
+          }
+        ]
+      }
+    }
+  }
+}

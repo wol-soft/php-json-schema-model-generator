@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "definitions": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "items": {
+        "type": "integer"
+      }
+    },
+    "contains": {
+      "type": "array",
+      "contains": {
+        "type": "string"
+      }
+    },
+    "chain": {
+      "$ref": "#/definitions/items",
+      "minItems": 1
+    }
+  },
+  "properties": {
+    "items": {
+      "$ref": "#/definitions/items",
+      "maxItems": 5
+    },
+    "tuple": {
+      "$ref": "#/definitions/tuple",
+      "maxItems": 5
+    },
+    "contains": {
+      "$ref": "#/definitions/contains",
+      "maxItems": 5
+    },
+    "chain": {
+      "$ref": "#/definitions/chain",
+      "maxItems": 5
+    }
+  }
+}

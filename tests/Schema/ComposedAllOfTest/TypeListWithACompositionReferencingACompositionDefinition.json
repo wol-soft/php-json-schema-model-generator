@@ -1,0 +1,73 @@
+{
+  "type": "object",
+  "definitions": {
+    "aOrB": {
+      "anyOf": [
+        {
+          "required": [
+            "a"
+          ]
+        },
+        {
+          "required": [
+            "b"
+          ]
+        }
+      ]
+    },
+    "aAndB": {
+      "allOf": [
+        {
+          "required": [
+            "a"
+          ]
+        },
+        {
+          "required": [
+            "b"
+          ]
+        }
+      ]
+    }
+  },
+  "properties": {
+    "allOfAnyOf": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/definitions/aOrB"
+        }
+      ]
+    },
+    "anyOfAnyOf": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "anyOf": [
+        {
+          "$ref": "#/definitions/aOrB"
+        },
+        {
+          "required": [
+            "z"
+          ]
+        }
+      ]
+    },
+    "allOfAllOf": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "allOf": [
+        {
+          "$ref": "#/definitions/aAndB"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "containing": {
+      "anyOf": [
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/strings.json#/$defs/containing"
+        },
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/integers.json#/$defs/containing"
+        }
+      ]
+    },
+    "tuple": {
+      "anyOf": [
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/strings.json#/$defs/tuple"
+        },
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/integers.json#/$defs/tuple"
+        }
+      ]
+    },
+    "list": {
+      "anyOf": [
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/strings.json#/$defs/list"
+        },
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/integers.json#/$defs/list"
+        }
+      ]
+    },
+    "composed": {
+      "anyOf": [
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/strings.json#/$defs/composed"
+        },
+        {
+          "$ref": "../DefinitionsOfAnotherFileTest_external/integers.json#/$defs/composed"
+        }
+      ]
+    }
+  }
+}

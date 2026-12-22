@@ -12,6 +12,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\PcrePattern;
 
 class PatternPropertyValidatorFactory extends AbstractValidatorFactory
 {
@@ -31,9 +32,9 @@ class PatternPropertyValidatorFactory extends AbstractValidatorFactory
         }
 
         $pattern = (string) $json[$this->key];
-        $escapedPattern = addcslashes($pattern, '/');
+        $pcrePattern = PcrePattern::fromSchemaPattern($pattern);
 
-        if (@preg_match("/$escapedPattern/", '') === false) {
+        if (@preg_match($pcrePattern, '') === false) {
             throw new SchemaException(
                 sprintf(
                     "Invalid pattern '%s' for property '%s' in file %s",
@@ -45,7 +46,7 @@ class PatternPropertyValidatorFactory extends AbstractValidatorFactory
             );
         }
 
-        $encodedPattern = base64_encode("/$escapedPattern/");
+        $encodedPattern = base64_encode($pcrePattern);
 
         $property->addValidator(
             (new PropertyValidator(

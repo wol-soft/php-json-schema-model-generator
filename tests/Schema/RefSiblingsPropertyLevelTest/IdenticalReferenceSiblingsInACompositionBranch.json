@@ -1,0 +1,106 @@
+{
+  "type": "object",
+  "$defs": {
+    "typed": {
+      "type": "object",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      }
+    },
+    "untyped": {
+      "anyOf": [
+        {
+          "required": [
+            "d"
+          ]
+        },
+        {
+          "required": [
+            "e"
+          ]
+        }
+      ]
+    }
+  },
+  "properties": {
+    "keywords": {
+      "$ref": "#/$defs/typed",
+      "properties": {
+        "b": {
+          "type": "integer"
+        }
+      }
+    },
+    "composition": {
+      "$ref": "#/$defs/typed",
+      "not": {
+        "required": [
+          "c"
+        ]
+      }
+    },
+    "untyped": {
+      "$ref": "#/$defs/untyped",
+      "properties": {
+        "b": {
+          "type": "integer"
+        }
+      }
+    },
+    "untypedObject": {
+      "$ref": "#/$defs/untyped",
+      "type": "object",
+      "properties": {
+        "b": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "keywords": {
+          "$ref": "#/$defs/typed",
+          "properties": {
+            "b": {
+              "type": "integer"
+            }
+          }
+        },
+        "composition": {
+          "$ref": "#/$defs/typed",
+          "not": {
+            "required": [
+              "c"
+            ]
+          }
+        },
+        "untyped": {
+          "$ref": "#/$defs/untyped",
+          "properties": {
+            "b": {
+              "type": "integer"
+            }
+          }
+        },
+        "untypedObject": {
+          "$ref": "#/$defs/untyped",
+          "type": "object",
+          "properties": {
+            "b": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    {
+      "required": [
+        "z"
+      ]
+    }
+  ]
+}
