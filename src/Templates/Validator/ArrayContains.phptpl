@@ -1,4 +1,4 @@
-is_array($value) && (function (&$items){% if countMatches or trackBranchMatches %} use ({% if countMatches %}&$containsMatches{% endif %}{% if countMatches and trackBranchMatches %}, {% endif %}{% if trackBranchMatches %}&$branchContainsMatches{% endif %}){% endif %} {
+is_array($value) && (function (&$items){{ capturedVariables }} {
     if (empty($items)) {
         return {% if allowNoMatch %}false{% else %}true{% endif %};
     }
@@ -7,8 +7,8 @@ is_array($value) && (function (&$items){% if countMatches or trackBranchMatches 
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
 
-    {% if trackEvaluatedItems %}
-        $branchContainsMatches = [];
+    {% if trackBranchMatches or slotKeyLiteral %}
+        $matchedIndices = [];
     {% endif %}
 
     foreach ($items as $index => &$value) {
@@ -19,9 +19,7 @@ is_array($value) && (function (&$items){% if countMatches or trackBranchMatches 
 
             {{ viewHelper.resolvePropertyDecorator(property, false, 3) }}
 
-            {% foreach property.getOrderedValidators() as validator %}
-                {{ viewHelper.renderValidator(validator, schema, 3) }}
-            {% endforeach %}
+            {{ viewHelper.renderExtractedValidators(property, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
                 if ($this->_errorRegistry->getErrors()) {
@@ -31,18 +29,18 @@ is_array($value) && (function (&$items){% if countMatches or trackBranchMatches 
                 $this->_errorRegistry = $originalErrorRegistry;
             {% endif %}
 
-            {% if trackBranchMatches or trackEvaluatedItems %}
-                $branchContainsMatches[$index] = true;
+            {% if trackBranchMatches or slotKeyLiteral %}
+                $matchedIndices[$index] = true;
             {% endif %}
 
             {% if countMatches %}
                 $containsMatches++;
             {% endif %}
-            {% if not countMatches and not trackBranchMatches and not trackEvaluatedItems %}
+            {% if not countMatches and not trackBranchMatches and not slotKeyLiteral %}
                 // one matched item is enough; no need to keep iterating
                 return false;
             {% endif %}
-        } catch (\Exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }}) {
             continue;
         }
     }
@@ -51,18 +49,23 @@ is_array($value) && (function (&$items){% if countMatches or trackBranchMatches 
         $this->_errorRegistry = $originalErrorRegistry;
     {% endif %}
 
-    {% if trackEvaluatedItems %}
-        // Credit every matched index to the property's evaluated-index set so a sibling
-        // unevaluatedItems validator sees those indices as evaluated.
-        $this->_evaluatedItemIndices['{{ trackEvaluatedItemsProperty }}'] =
-            ($this->_evaluatedItemIndices['{{ trackEvaluatedItemsProperty }}'] ?? []) + $branchContainsMatches;
+    {% if trackBranchMatches %}
+        // The branch may hold further contains (the one of a definition next to the one next to its reference), which
+        // hand over their matches as well: the matches of this one decide whether it is valid.
+        // A definition may be referenced by a composition whose evaluated items nobody reads as well, it has no list.
+        $branchContainsMatches = ($branchContainsMatches ?? []) + $matchedIndices;
+    {% endif %}
+
+    {% if slotKeyLiteral %}
+        // The unevaluatedItems of the same schema object sees the matched indices as evaluated.
+        $this->_compositionAnnotated[{{ slotKeyLiteral }}] = $matchedIndices;
     {% endif %}
 
     {% if countMatches %}
         return {% if allowNoMatch %}false{% else %}$containsMatches === 0{% endif %};
     {% else %}
-        {% if trackBranchMatches or trackEvaluatedItems %}
-            return empty($branchContainsMatches);
+        {% if trackBranchMatches or slotKeyLiteral %}
+            return empty($matchedIndices);
         {% else %}
             return true;
         {% endif %}

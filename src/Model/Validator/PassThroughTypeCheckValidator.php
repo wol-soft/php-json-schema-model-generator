@@ -8,19 +8,12 @@ use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Utils\TypeCheck;
 
-/**
- * Class PassThroughTypeCheckValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PassThroughTypeCheckValidator extends PropertyValidator implements TypeCheckInterface
 {
     /** @var string[] */
     protected array $types;
 
     /**
-     * PassThroughTypeCheckValidator constructor.
-     *
      * @param string[] $passThroughTypeNames  Simple PHP type names of the transformed output
      *                                        (e.g. ['DateTime'] or ['DateTime', 'Date', 'Time'])
      */

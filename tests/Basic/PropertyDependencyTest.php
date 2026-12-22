@@ -566,6 +566,38 @@ class PropertyDependencyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * The author may escape the slash of a pattern (valid in a JSON Schema pattern). Escaping it again results in an
+     * invalid expression, which matches no key and skipped the dependency of a legal key.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testUndeclaredTriggerMatchingAPatternWithAnEscapedSlashIsEnforced(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'UndeclaredTriggerEscapedSlashPatternProperties.json',
+            $configuration->setLogger($recordingLogger),
+        );
+
+        $this->assertSame([], $this->getWarnings($recordingLogger));
+
+        $object = new $className(['x/card' => '1234', 'x/address' => '555 Debitors Lane']);
+        $this->assertSame('1234', $object->getXCard());
+        $this->assertSame('555 Debitors Lane', $object->getXAddress());
+
+        $this->expectValidationError(
+            $configuration,
+            <<<'ERROR'
+            Missing required attributes which are dependants of 'x/card':
+              - 'x/address'
+            ERROR,
+        );
+
+        new $className(['x/card' => '1234']);
+    }
+
+    /**
      * `additionalProperties: {schema}` and an absent `additionalProperties` accept the undeclared trigger, so
      * the dependency is enforced and no warning is logged.
      */

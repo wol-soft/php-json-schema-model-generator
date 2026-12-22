@@ -8,22 +8,22 @@ use Closure;
 use Exception;
 use FilesystemIterator;
 use PHPModelGenerator\Attributes\JsonPointer;
-use PHPModelGenerator\Interfaces\JSONModelInterface;
-use PHPModelGenerator\Logger\EchoLogger;
-use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
-use PHPModelGenerator\SchemaProvider\OpenAPIv3Provider;
-use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
-use PHPModelGenerator\Tests\CodeQuality\GeneratedCodeAuditor;
-use PHPModelGenerator\Utils\ClassNameGenerator;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\JSONModelValidationException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\Interfaces\JSONModelInterface;
+use PHPModelGenerator\Logger\EchoLogger;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\SchemaProvider\OpenAPIv3Provider;
+use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
+use PHPModelGenerator\Tests\CodeQuality\GeneratedCodeAuditor;
 use PHPModelGenerator\Tests\Support\DraftRunContext;
+use PHPModelGenerator\Utils\ClassNameGenerator;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -244,6 +244,7 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         bool $escape = true,
         bool $implicitNull = true,
         string $schemaProviderClass = RecursiveDirectoryProvider::class,
+        bool $originalClassNames = false,
     ): string {
         return $this->generateClass(
             sprintf(
@@ -255,10 +256,23 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
                 )
             ),
             $generatorConfiguration,
-            false,
+            $originalClassNames,
             $implicitNull,
             $schemaProviderClass,
         );
+    }
+
+    /**
+     * The file://localhost URL of a local path. Appending the path to 'file://localhost' as it is works for a Unix
+     * path only: a Windows path (C:\Users\...) gives no URL at all, so a schema using it as $id silently resolves its
+     * references against the document instead. The path of the URL needs forward slashes and a slash in front of the
+     * drive letter (file://localhost/C:/Users/...), which the file stream wrapper of PHP opens on Windows.
+     */
+    protected function getLocalFileUrl(string $path): string
+    {
+        $urlPath = str_replace('\\', '/', $path);
+
+        return 'file://localhost' . (str_starts_with($urlPath, '/') ? '' : '/') . $urlPath;
     }
 
     /**
@@ -326,7 +340,9 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
                     }
                 }
 
-                $jsonSchema = json_encode($jsonSchemaArray);
+                // Keep the zero fraction of a float literal (`1.0`): without the flag it is written as the int `1`,
+                // and the generator would see another schema than the fixture states.
+                $jsonSchema = json_encode($jsonSchemaArray, JSON_PRESERVE_ZERO_FRACTION);
             }
         }
 
@@ -522,6 +538,18 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
     }
 
     /**
+     * Asserts that $file is the schema file the last generation of this test wrote into TEST_BASE_DIR,
+     * e.g. the file a generation-time warning names. The file name contains the unique class name of
+     * the test run, so only its location and extension are predictable.
+     */
+    protected function assertSchemaFileOfThisTest(?string $file): void
+    {
+        $this->assertIsString($file, 'Expected the schema file to be named');
+        $this->assertStringEndsWith('.json', $file);
+        $this->assertSame(realpath(TEST_BASE_DIR), realpath(dirname($file)));
+    }
+
+    /**
      * Asserts the complete message of a validation failure. The template is the full expected message in
      * which every generated class name (unique per test run and therefore unpredictable) is written as
      * the %class% placeholder; everything else must match literally.
@@ -531,6 +559,21 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         $pattern = '/^' . str_replace(preg_quote('%class%', '/'), '[A-Za-z0-9_]+', preg_quote($template, '/')) . '$/';
 
         $this->assertMatchesRegularExpression($pattern, $actualMessage);
+    }
+
+    /**
+     * The exception a model throws for a violation: with collected errors every violation is part of an
+     * ErrorRegistryException, otherwise the exception of the violation itself is thrown.
+     *
+     * @param class-string<ValidationException> $exceptionClass
+     *
+     * @return class-string<JSONModelValidationException>
+     */
+    protected function getExpectedExceptionClass(
+        GeneratorConfiguration $configuration,
+        string $exceptionClass,
+    ): string {
+        return $configuration->collectErrors() ? ErrorRegistryException::class : $exceptionClass;
     }
 
     /**
@@ -733,7 +776,10 @@ abstract class AbstractPHPModelGeneratorTestCase extends TestCase
         }
 
         if ($type instanceof ReflectionUnionType) {
-            return array_map(fn(ReflectionNamedType $t): string => $t->getName(), $type->getTypes());
+            return array_map(
+                static fn(ReflectionNamedType $namedType): string => $namedType->getName(),
+                $type->getTypes(),
+            );
         }
 
         /** @var ReflectionNamedType $type */

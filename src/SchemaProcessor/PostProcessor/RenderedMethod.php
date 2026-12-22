@@ -14,11 +14,6 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class RenderedMethod
- *
- * @package PHPModelGenerator\SchemaProcessor\PostProcessor
- */
 class RenderedMethod implements MethodInterface
 {
     public function __construct(
@@ -41,7 +36,6 @@ class RenderedMethod implements MethodInterface
             $this->template,
             array_merge(
                 [
-                    'true' => true,
                     'schema' => $this->schema,
                     'viewHelper' => new RenderHelper($this->generatorConfiguration),
                     'generatorConfiguration' => $this->generatorConfiguration,

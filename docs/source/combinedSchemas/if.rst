@@ -6,7 +6,7 @@ The keywords `if`, `then` and `else` can be used to conditionally combine multip
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -77,7 +77,7 @@ An object level composition will result in an object which contains all properti
 .. code-block:: json
 
     {
-        "$id": "customer",
+        "title": "Customer",
         "type": "object",
         "properties": {
             "country": {
@@ -117,7 +117,7 @@ Generated interface:
     public function setCountry(string $country): static;
     public function getCountry(): ?string;
 
-    public function setPostalCode(string $country): static;
+    public function setPostalCode(string $postalCode): static;
     public function getPostalCode(): ?string;
 
 When the ``then`` and ``else`` branches define the same property with **different types**, the generator produces a union type hint — consistent with the behaviour of ``anyOf``/``oneOf``:
@@ -125,7 +125,7 @@ When the ``then`` and ``else`` branches define the same property with **differen
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "if": {
             "properties": {
@@ -182,7 +182,9 @@ While the branch is active the declared type is still enforced. A property which
       branch is rejected with a ``ConditionalException`` at runtime, all other values are valid.
       E.g. ``"if": {"required": ["kind"]}, "then": false`` on an object denies the key ``kind``.
       If both ``then`` and ``else`` are ``false``, any provided value is rejected and the generator
-      emits a warning at generation time.
+      emits a warning at generation time. A ``false`` branch next to a branch which can never be
+      satisfied through its values or its type (e.g. ``"then": false, "else": {"const": 1}`` on a
+      ``string``) rejects the schema with a ``SchemaException``.
     - ``then: true`` / ``else: true`` — when the relevant branch is entered, any value is
       accepted; treated as absent (no additional constraint).
 
@@ -191,6 +193,29 @@ While the branch is active the declared type is still enforced. A property which
     The union-widening and nullability rules for ``if``/``then``/``else`` follow the same logic as
     ``anyOf``/``oneOf``. See `Cross-typed compositions <crossTypedComposition.html>`__ for the full
     explanation.
+
+.. note::
+
+    A ``then`` or ``else`` schema whose ``type`` doesn't overlap the ``type`` declared on its property can never be
+    satisfied: every value selecting it is rejected. A single such branch is reported with a warning at generation
+    time (the values selecting the other branch are still valid), also when the other branch is absent:
+
+    .. code-block:: json
+
+        {
+            "type": "string",
+            "if": {
+                "minLength": 2
+            },
+            "then": {
+                "type": "integer"
+            }
+        }
+
+    When both ``then`` and ``else`` conflict with the declared type no value can be valid and the generation fails
+    with a ``SchemaException``, unless the ``if``/``then``/``else`` belongs to a branch of an ``anyOf``, ``oneOf``,
+    ``not``, ``if``, ``then`` or ``else``, which it only makes dead. See
+    `Declared type and branch types <crossTypedComposition.html#declared-type-and-branch-types>`__.
 
 .. hint::
 
@@ -207,7 +232,10 @@ While the branch is active the declared type is still enforced. A property which
     root always has ``"type": "object"`` applied to it). An ``enum`` or ``const`` of such a schema which lists no
     value of the inherited type (e.g. ``{"enum": [1, 2, 3]}`` inside an object schema) can never be satisfied: an
     ``if`` which can't match always selects the ``else`` schema, a ``then`` or ``else`` which can't be satisfied
-    rejects every value it is applied to. The generator emits a warning at generation time.
+    rejects every value it is applied to. The generator emits a warning at generation time. When both the ``then``
+    and the ``else`` schema can't be satisfied - through their values or their type - every value fails and the
+    schema is rejected with a ``SchemaException``.
+    This is one case of the `values checked at generation time <../complexTypes/enum.html#values-checked-at-generation-time>`__.
 
 .. note::
 
@@ -246,6 +274,13 @@ While the branch is active the declared type is still enforced. A property which
     are transformed while the branch is the active one. A filter on the items of the ``if`` condition is rejected with a
     ``SchemaException``: the condition only selects the branch and never transforms the stored value. See `Filters on array items <../nonStandardExtensions/filter.html#filters-on-array-items>`__.
 
+.. note::
+
+    A branch must not lead back to the schema it is a branch of without descending into the value (a ``$ref`` to the
+    schema itself or to a schema which composes it again): the schema would require itself for the very same value and
+    the generator rejects it with a ``SchemaException``. See
+    `A recursion has to descend into the value <../generic/references.html#a-recursion-has-to-descend-into-the-value>`__.
+
 Property and item evaluation propagation
 ----------------------------------------
 
@@ -263,13 +298,22 @@ At most two of the three branches actually execute per validation call, so the e
 contribution is: (``if``'s + ``then``'s) when the condition holds, or (``else``'s) when it does
 not. Each contributing branch credits property names claimed by its ``properties``,
 ``patternProperties``, and ``additionalProperties`` (per key with a passing value), and — on the
-array side — the indices claimed by its ``items``/``additionalItems``/``contains``.
+array side — the indices claimed by its ``items``, ``prefixItems`` and ``additionalItems`` and the
+indices its ``contains`` matched, as far as the draft gives the keyword an annotation:
+``prefixItems`` and the ``items`` behind it from Draft 2020-12 on, ``additionalItems`` behind a
+tuple ``items`` up to Draft 2019-09, and ``contains`` from Draft 2020-12 on (see
+`Unevaluated Items <../complexTypes/array.html#unevaluated-items>`__).
 
 Because branch outcomes depend on the input, the evaluated set is derived per validation call
 and refreshed whenever the model is mutated. A conditional that fails as a whole (for example a
 passing ``if`` followed by a failing ``then``) contributes nothing, not even the annotations of
 the passing ``if`` — as with a failed ``allOf``, keys it would have claimed show up as
 unevaluated in the error report when errors are collected.
+
+An ``if`` which has neither a ``then`` nor an ``else`` branch is a valid schema which can never change the validation
+result. The generator emits a warning at generation time but doesn't reject the schema: when the instance matches the
+condition, the properties and items the ``if`` evaluates still count as evaluated for an enclosing
+``unevaluatedProperties`` or ``unevaluatedItems``. Without one of these keywords the ``if`` has no effect at all.
 
 A composition nested inside a branch (an ``anyOf`` inside an ``allOf`` branch, a conditional
 inside a ``oneOf`` branch, ...) contributes the claims of its own successful branches to the
@@ -284,8 +328,10 @@ enclosing branch, to any depth.
     identical extras behaviour but one writing the keyword and the other omitting it will
     therefore credit different evaluated sets. This is a spec-mandated distinction from
     JSON Schema 2019-09. The same rule applies on the array side: an explicit ``additionalItems``
-    credits the indices past the tuple, and an explicit ``items: true`` or ``items: {}`` credits
-    every index. An explicit ``unevaluatedProperties: true`` or ``unevaluatedItems: true`` inside
+    behind a tuple ``items`` (up to Draft 2019-09) or an explicit ``items`` behind a
+    ``prefixItems`` tuple (Draft 2020-12) credits the indices past the tuple, and an explicit
+    ``items: true`` or ``items: {}`` without a tuple credits every index. An explicit
+    ``unevaluatedProperties: true`` or ``unevaluatedItems: true`` inside
     a branch likewise credits every key or index, while omitting these keywords credits nothing.
 
 .. note::

@@ -6,7 +6,7 @@ By default the values of a schema are not required. In this case the input is va
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -49,7 +49,7 @@ By setting the property to a required value the property must be always provided
 .. code-block:: json
 
     {
-        "$id": "example",
+        "title": "Example",
         "type": "object",
         "properties": {
             "example": {
@@ -69,6 +69,17 @@ Generated interface (type hints not nullable any longer):
 Possible exceptions:
 
 * Missing required value for 'example'
+
+.. note::
+
+    With `error collection <../gettingStarted.html#collect-errors-vs-early-return>`__ enabled (the default) the
+    remaining validators of a missing required property are executed as well. Consequently the *ErrorRegistryException*
+    additionally contains the type error for the missing value:
+
+    .. code-block:: none
+
+        Missing required value for 'example'
+        Invalid type for 'example': requires 'string', got 'NULL'
 
 The thrown exception will be an *PHPModelGenerator\\Exception\\Object\\RequiredValueException* which provides the following methods to get further error details:
 

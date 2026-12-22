@@ -8,6 +8,7 @@ use FilesystemIterator;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
+use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use RecursiveDirectoryIterator;
@@ -16,6 +17,8 @@ use ReflectionUnionType;
 use SplFileInfo;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use Psr\Log\NullLogger;
 
 #[ApplicableDrafts]
 class BuilderClassPostProcessorTest extends AbstractPHPModelGeneratorTestCase
@@ -27,6 +30,61 @@ class BuilderClassPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
             $generator->addPostProcessor(new BuilderClassPostProcessor());
         };
+    }
+
+    /**
+     * The post processor collects the schemas of a run to render their builders after the models. A generator
+     * running several times must render the builders of the current run only: re-rendering the schemas of an earlier
+     * run overwrites the builder files of that run with the configuration (e.g. the namespace) of the current run.
+     * Runs in a separate process: the generated classes are loaded into the generating process.
+     */
+    #[RunInSeparateProcess]
+    public function testReusedGeneratorRendersTheBuildersOfTheCurrentRunOnly(): void
+    {
+        $configuration = (new GeneratorConfiguration())->setLogger(new NullLogger());
+        $generator = (new ModelGenerator($configuration))->addPostProcessor(new BuilderClassPostProcessor());
+
+        $baseDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('ReusedBuilderGenerator', true);
+        $firstDestination = $baseDirectory . DIRECTORY_SEPARATOR . 'FirstRun';
+        $secondDestination = $baseDirectory . DIRECTORY_SEPARATOR . 'SecondRun';
+        mkdir($firstDestination, 0777, true);
+        mkdir($secondDestination, 0777, true);
+
+        $schemaDirectory = __DIR__ . '/../Schema/BuilderClassPostProcessorTest/ReusedGenerator/';
+
+        try {
+            $configuration->setNamespacePrefix('ReusedBuilderFirst');
+            $generator->generateModels(
+                new RecursiveDirectoryProvider($schemaDirectory . 'FirstRun'),
+                $firstDestination,
+            );
+            $firstBuilder = file_get_contents($firstDestination . DIRECTORY_SEPARATOR . 'PersonBuilder.php');
+
+            $configuration->setNamespacePrefix('ReusedBuilderSecond');
+            $generator->generateModels(
+                new RecursiveDirectoryProvider($schemaDirectory . 'SecondRun'),
+                $secondDestination,
+            );
+
+            $this->assertSame(
+                $firstBuilder,
+                file_get_contents($firstDestination . DIRECTORY_SEPARATOR . 'PersonBuilder.php'),
+            );
+            $this->assertSame(
+                ['Pet.php', 'PetBuilder.php'],
+                array_values(array_diff(scandir($secondDestination), ['.', '..'])),
+            );
+
+            $petBuilderClassName = 'ReusedBuilderSecond\\PetBuilder';
+            $pet = (new $petBuilderClassName())->setSpecies('cat')->validate();
+            $this->assertSame('cat', $pet->getSpecies());
+        } finally {
+            foreach ([$firstDestination, $secondDestination] as $destination) {
+                array_map('unlink', glob($destination . DIRECTORY_SEPARATOR . '*.php'));
+                rmdir($destination);
+            }
+            rmdir($baseDirectory);
+        }
     }
 
     public function testBuilder(): void
@@ -300,10 +358,10 @@ class BuilderClassPostProcessorTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertCount(3, $object->getAddressList());
 
-        for ($i = 0; $i <= 2; $i++) {
-            $this->assertInstanceOf($nestedObjectClassName, $object->getAddressList()[$i]);
-            $this->assertSame("Test street {$i}", $object->getAddressList()[$i]->getStreet());
-            $this->assertSame(10 + $i, $object->getAddressList()[$i]->getNumber());
+        for ($index = 0; $index <= 2; $index++) {
+            $this->assertInstanceOf($nestedObjectClassName, $object->getAddressList()[$index]);
+            $this->assertSame("Test street {$index}", $object->getAddressList()[$index]->getStreet());
+            $this->assertSame(10 + $index, $object->getAddressList()[$index]->getNumber());
         }
     }
 

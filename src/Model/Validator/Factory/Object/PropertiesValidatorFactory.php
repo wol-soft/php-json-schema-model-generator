@@ -35,6 +35,10 @@ class PropertiesValidatorFactory extends AbstractValidatorFactory
         $propertySchema = $propertySchema->withJson($json);
 
         foreach ($json[$this->key] as $propertyName => $propertyStructure) {
+            // A numeric property name ("1000") is an integer key of the decoded JSON. Without the cast the strict
+            // comparison against the (string) entries of `required` never matches.
+            $propertyName = (string) $propertyName;
+
             if ($propertyStructure === false) {
                 if (in_array($propertyName, $json['required'] ?? [], true)) {
                     throw new SchemaException(
@@ -53,7 +57,7 @@ class PropertiesValidatorFactory extends AbstractValidatorFactory
                     ))->withJsonPointer(
                         $propertySchema->getPointer()
                             . '/properties/'
-                            . JsonSchemaUtil::encodePointer((string) $propertyName),
+                            . JsonSchemaUtil::encodePointer($propertyName),
                     ),
                 );
                 continue;
@@ -81,7 +85,7 @@ class PropertiesValidatorFactory extends AbstractValidatorFactory
                 $propertyFactory->create(
                     $schemaProcessor,
                     $schema,
-                    (string) $propertyName,
+                    $propertyName,
                     $nestedPropertySchema,
                     $required,
                 ),

@@ -3,6 +3,9 @@
   "properties": {
     "nullProperty": {
       "const": null
+    },
+    "optionalNullProperty": {
+      "const": null
     }
   },
   "required": [

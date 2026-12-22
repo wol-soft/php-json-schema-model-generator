@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Property;
 use PHPModelGenerator\Attributes\JsonPointer;
 use PHPModelGenerator\Attributes\SchemaName;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\UnresolvedPropertyException;
 use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Schema;
@@ -16,19 +17,13 @@ use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
 
-/**
- * Class PropertyProxy
- *
- * @package PHPModelGenerator\Model
- */
 class PropertyProxy extends AbstractProperty
 {
     private ?JsonSchema $overrideJsonSchema = null;
-    private ?PhpAttribute $overrideJsonPointer = null;
+    /** @var PhpAttribute[]|null */
+    private ?array $jsonPointerAttributes = null;
 
     /**
-     * PropertyProxy constructor.
-     *
      * @param string $name The name must be provided separately as the name is not bound to the structure of a
      * referenced schema. Consequently, two properties with different names can refer an identical schema utilizing the
      * PropertyProxy. By providing a name to each of the proxies the resulting properties will get the correct names.
@@ -50,27 +45,72 @@ class PropertyProxy extends AbstractProperty
      * the composition, or merged with a branch declaration) must not change the definition. A plain clone would keep
      * delegating every change to the shared property.
      *
-     * Only a resolved proxy can be detached, an unresolved one is returned as a plain clone.
+     * A proxy referencing another proxy (a reference to a reference) is detached down to the property at the end of
+     * the chain: a plain clone of the inner proxy would keep delegating every change to the shared property as well.
+     *
+     * A proxy of a definition which is still being created (a recursive reference) has no property to copy yet. The
+     * copy is unresolved and takes its own copy of the property as soon as the proxy is resolved, changes to the copy
+     * have to wait for that moment (see onResolve()). Returning a plain clone for an unresolved proxy was rejected: the
+     * clone keeps delegating to the property of the definition, once it exists every change of the copy would change
+     * the definition.
      */
     public function detach(): static
     {
         $copy = clone $this;
 
         if ($this->isResolved()) {
-            $copy->definitionsCollection = new ResolvedDefinitionsCollection(
-                [$this->key => clone $this->getProperty()],
-            );
+            $copy->definitionsCollection = new ResolvedDefinitionsCollection([$this->key => $this->detachedProperty()]);
+
+            return $copy;
         }
+
+        // The callbacks of the proxy belong to the proxy, they must not run again for the copy.
+        $copy->onResolveCallbacks = [];
+        $this->onResolve(function () use ($copy): void {
+            $copy->definitionsCollection = new ResolvedDefinitionsCollection([$copy->key => $this->detachedProperty()]);
+            $copy->resolve();
+        });
 
         return $copy;
     }
 
+    private function detachedProperty(): PropertyInterface
+    {
+        return self::copy($this->getProperty());
+    }
+
+    /**
+     * A copy of any property which can be changed without changing the property or the definition it references, see
+     * detach()
+     */
+    public static function copy(PropertyInterface $property): PropertyInterface
+    {
+        return $property instanceof self ? $property->detach() : clone $property;
+    }
+
+    /**
+     * The property at the end of the proxy chain, which every proxy of the chain delegates to: two proxies sharing it
+     * share its validators. An unresolved proxy delegates to nothing yet and is returned itself.
+     */
+    public function getProxiedProperty(): PropertyInterface
+    {
+        if (!$this->definitionsCollection->offsetExists($this->key)) {
+            return $this;
+        }
+
+        $property = $this->getProperty();
+
+        return $property instanceof self ? $property->getProxiedProperty() : $property;
+    }
+
     /**
      * Get the property out of the resolved definitions collection to proxy function calls
+     *
+     * @throws UnresolvedPropertyException If the definition is still being created (a recursive reference)
      */
     protected function getProperty(): PropertyInterface
     {
-        return $this->definitionsCollection->offsetGet($this->key);
+        return $this->definitionsCollection->offsetGet($this->key) ?? throw new UnresolvedPropertyException($this);
     }
 
     /**
@@ -302,9 +342,9 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->getProperty()->setDefaultValue($defaultValue, $raw);
+        $this->getProperty()->setDefaultValue($defaultValue);
 
         return $this;
     }
@@ -312,7 +352,7 @@ class PropertyProxy extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->getProperty()->getDefaultValue();
     }
@@ -376,34 +416,60 @@ class PropertyProxy extends AbstractProperty
 
     /**
      * @inheritdoc
+     *
+     * The JsonPointer attributes of a proxy with its own pointers (see overrideJsonPointer()) are filtered in the
+     * proxy, the property of the definition keeps its pointers.
      */
     public function filterAttributes(callable $filter): static
     {
-        $this->getProperty()->filterAttributes($filter);
+        if ($this->jsonPointerAttributes === null) {
+            $this->getProperty()->filterAttributes($filter);
+
+            return $this;
+        }
+
+        $this->jsonPointerAttributes = array_values(array_filter($this->jsonPointerAttributes, $filter));
+        $this->getProperty()->filterAttributes(
+            static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() === JsonPointer::class
+                || $filter($attribute),
+        );
 
         return $this;
     }
 
     /**
      * @inheritdoc
+     *
+     * A JsonPointer attribute is added to the pointers of a proxy with its own pointers (see overrideJsonPointer()).
+     * A JsonPointer attribute is always enabled (PhpAttribute::ALWAYS_ENABLED_ATTRIBUTES), the enablement doesn't
+     * apply to it.
      */
     public function addAttribute(
         PhpAttribute $attribute,
         ?GeneratorConfiguration $generatorConfiguration = null,
         ?int $enablementFlag = null,
     ): static {
-        $this->getProperty()->addAttribute($attribute);
+        if ($this->jsonPointerAttributes !== null && $attribute->getFqcn() === JsonPointer::class) {
+            $this->jsonPointerAttributes[] = $attribute;
+
+            return $this;
+        }
+
+        $this->getProperty()->addAttribute($attribute, $generatorConfiguration, $enablementFlag);
 
         return $this;
     }
 
     /**
-     * Store the pointer attribute locally so this proxy can show a different JsonPointer from
-     * the shared underlying property (each reference site has its own pointer).
+     * Every reference site has its own pointer, while the proxies of a definition share the property of the
+     * definition: the proxy keeps its pointers itself from now on, also the ones added later (e.g. the pointers of the
+     * composition branches declaring the property as well). Keeping the pointers of the reference site only and
+     * delegating every further pointer to the property of the definition was rejected: the property of the definition
+     * is shared by every reference, and the reference site pointer hid the added pointers.
      */
     public function overrideJsonPointer(PhpAttribute $attribute): static
     {
-        $this->overrideJsonPointer = $attribute;
+        $this->jsonPointerAttributes = [$attribute];
 
         return $this;
     }
@@ -415,9 +481,8 @@ class PropertyProxy extends AbstractProperty
      * carries the proxy's own name. Two proxies sharing the same $ref definition would
      * otherwise both report the first property's name via the shared underlying attribute.
      *
-     * When a JsonPointer override is set, all existing JsonPointer attributes (there may be
-     * multiple when the underlying property was synthesised from composition branches) are
-     * removed and replaced with a single attribute pointing to the reference site.
+     * A proxy with its own pointers (see overrideJsonPointer()) shows them instead of the JsonPointer attributes of the
+     * property of the definition.
      */
     public function getAttributes(): array
     {
@@ -428,12 +493,14 @@ class PropertyProxy extends AbstractProperty
             $this->getProperty()->getAttributes(),
         );
 
-        if ($this->overrideJsonPointer !== null) {
-            $attributes = array_values(array_filter(
-                $attributes,
-                static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() !== JsonPointer::class,
-            ));
-            $attributes[] = $this->overrideJsonPointer;
+        if ($this->jsonPointerAttributes !== null) {
+            $attributes = [
+                ...array_filter(
+                    $attributes,
+                    static fn(PhpAttribute $attribute): bool => $attribute->getFqcn() !== JsonPointer::class,
+                ),
+                ...$this->jsonPointerAttributes,
+            ];
         }
 
         return $attributes;

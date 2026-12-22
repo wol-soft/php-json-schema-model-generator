@@ -16,6 +16,8 @@
     "const": 4
   },
   "else": {
-    "const": "text"
+    "required": [
+      "name"
+    ]
   }
 }

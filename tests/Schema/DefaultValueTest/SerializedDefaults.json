@@ -1,0 +1,31 @@
+{
+  "type": "object",
+  "properties": {
+    "zero": {
+      "type": "integer",
+      "default": 0
+    },
+    "one": {
+      "type": "integer",
+      "default": 1
+    },
+    "disabled": {
+      "type": "boolean",
+      "default": false
+    },
+    "empty": {
+      "type": "string",
+      "default": ""
+    },
+    "nullDefault": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "withoutDefault": {
+      "type": "string"
+    }
+  }
+}

@@ -16,11 +16,6 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class RenderJob
- *
- * @package PHPModelGenerator\Model
- */
 class RenderJob
 {
     /**
@@ -129,8 +124,6 @@ class RenderJob
                     ),
                     'generatorConfiguration'            => $generatorConfiguration,
                     'viewHelper'                        => new RenderHelper($generatorConfiguration),
-                    // one hack a day keeps the problems away. Make true literal available for the templating. Easy fix
-                    'true'                              => true,
                 ],
             );
         } catch (PHPMicroTemplateException $exception) {

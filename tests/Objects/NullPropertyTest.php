@@ -4,77 +4,45 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Objects;
 
-use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Exception\RenderException;
-use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
-/**
- * Class NullPropertyTest
- *
- * @package PHPModelGenerator\Tests\Objects
- */
 #[ApplicableDrafts]
 class NullPropertyTest extends AbstractPHPModelGeneratorTestCase
 {
     /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
+     * A `null` property holds null only, so its getter and setter are typed `null`, like the property of a null const.
+     * Typing them `mixed` was rejected: the type hint claimed any value although the type check rejects every value but
+     * null.
      */
-    public function testNotProvidedOptionalNullPropertyIsValid(): void
+    public function testNullProperty(): void
     {
-        $className = $this->generateClassFromFile('NullProperty.json');
-
-        $object = new $className([]);
-        $this->assertNull($object->getProperty());
-    }
-
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    public function testProvidedOptionalNullPropertyIsValid(): void
-    {
-        $className = $this->generateClassFromFile('NullProperty.json');
-
-        $object = new $className(['property' => null]);
-        $this->assertNull($object->getProperty());
-    }
-
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    #[DataProvider('invalidPropertyTypeDataProvider')]
-    public function testInvalidPropertyTypeThrowsAnException(mixed $propertyValue): void
-    {
-        $this->expectException(ValidationException::class);
-        $this->expectExceptionMessage(
-            "Invalid type for 'property': requires 'null', got '" .
-                (is_object($propertyValue) ? $propertyValue::class : gettype($propertyValue)) . "'",
+        $className = $this->generateClassFromFile(
+            'NullProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
         );
 
-        $className = $this->generateClassFromFile('NullProperty.json');
+        $this->assertSame(['null'], $this->getReturnTypeNames($className, 'getProperty'));
+        $this->assertSame(['null'], $this->getParameterTypeNames($className, 'setProperty'));
 
-        new $className(['property' => $propertyValue]);
-    }
+        // not provided and provided
+        $this->assertNull((new $className([]))->getProperty());
+        $this->assertNull((new $className(['property' => null]))->getProperty());
+        $this->assertNull((new $className([]))->setProperty(null)->getProperty());
 
-    public static function invalidPropertyTypeDataProvider(): array
-    {
-        return [
-            'int' => [0],
-            'float' => [0.92],
-            'bool' => [true],
-            'array' => [[]],
-            'object' => [new stdClass()],
-            'string' => ['null']
-        ];
+        foreach ([0, 0.92, true, [], new stdClass(), 'null'] as $invalidValue) {
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                ['property' => $invalidValue],
+                ValidationException::class,
+                sprintf(
+                    "Invalid type for 'property': requires 'null', got '%s'",
+                    is_object($invalidValue) ? $invalidValue::class : gettype($invalidValue),
+                ),
+            );
+        }
     }
 }

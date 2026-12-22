@@ -1,0 +1,26 @@
+{
+  "type": "object",
+  "definitions": {
+    "name": {
+      "type": "string",
+      "minLength": 3
+    }
+  },
+  "properties": {
+    "name": {
+      "$ref": "#/definitions/name"
+    },
+    "credit_card": {
+      "type": "integer"
+    }
+  },
+  "dependencies": {
+    "credit_card": {
+      "properties": {
+        "billing_name": {
+          "$ref": "#/definitions/name"
+        }
+      }
+    }
+  }
+}

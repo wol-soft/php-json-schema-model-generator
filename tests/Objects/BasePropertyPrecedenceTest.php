@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Objects;
 
 use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -331,6 +332,37 @@ class BasePropertyPrecedenceTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * Root `age: [string, integer]`, allOf branch `age: [integer, boolean]`: the property is narrowed to int. A value
+     * of a type only the branch declares (true) passes the branch, so the property itself checks the narrowed type.
+     * The same for a narrowed type list: `flag` is narrowed to int | bool, an array passes the branch only.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    public function testAllOfIntersectionChecksTheNarrowedType(): void
+    {
+        $className = $this->generateClassFromFile('AllOfIntersectionOfTypeLists.json');
+
+        $this->assertSame(5, (new $className(['age' => 5]))->getAge());
+        $this->assertSame(true, (new $className(['flag' => true]))->getFlag());
+        $this->assertSame(3, (new $className(['flag' => 3]))->getFlag());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['age' => true],
+            InvalidTypeException::class,
+            "Invalid type for 'age': requires 'int', got 'boolean'",
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['flag' => []],
+            InvalidTypeException::class,
+            "Invalid type for 'flag': requires ['int', 'bool'], got 'array'",
+        );
+    }
+
+    /**
      * Root `age: [integer, string, null]` (required, nullable=true), allOf branch `age: [integer, string]`
      * (required in branch, nullable=null). Intersection of effective sets = [integer, string] (no null),
      * but existing.isNullable()===true → explicit nullable is preserved → result is int|string|null.
@@ -402,11 +434,11 @@ class BasePropertyPrecedenceTest extends AbstractPHPModelGeneratorTestCase
         $this->assertCount(1, $warnings);
         $this->assertSame(
             "Composition branch defines property '{property}' with type {incomingType} which differs"
-                . " from root type {rootType} — root definition takes precedence.",
+                . ' from root type {rootType}: the root definition takes precedence',
             $warnings[0]['message'],
         );
         $this->assertSame(
-            ['property' => 'age', 'incomingType' => 'string', 'rootType' => 'int'],
+            ['property' => 'age', 'incomingType' => "'string'", 'rootType' => "'integer'"],
             $warnings[0]['context'],
         );
     }

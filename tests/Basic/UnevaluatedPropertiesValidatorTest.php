@@ -514,18 +514,19 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
     }
 
     /**
-     * A conditional whose `then` branch fails as a whole contributes no annotations — including
-     * the claims of its passing `if` condition — exactly like a failed `allOf`. With a stale `if`
-     * claim, `marker` would be credited to the outer accumulator and silently vanish from the
-     * orphan report that error collection prints next to the conditional failure.
+     * A conditional whose `then` branch fails keeps the claims of its passing `if` condition, like a failed `allOf`
+     * keeps the claims of its passing branches: the spec drops the annotations of a schema object which fails, the
+     * condition succeeded. The unevaluatedProperties next to the conditional (validated with collected errors after
+     * the conditional failed) sees `marker` as evaluated. Dropping the claims of the whole conditional was rejected:
+     * it reported `marker` as unevaluated next to the failure which already explains the rejection.
      *
      * Three inputs on the same generated class (collect-errors mode):
-     *   - `{marker: true, other: 1}`: `if` passes, `then` fails on the missing `x`; both `marker`
-     *     (claimed only by the failed conditional) and `other` are orphans;
+     *   - `{marker: true, other: 1}`: `if` passes and claims `marker`, `then` fails on the missing `x`; only `other`
+     *     is an orphan;
      *   - `{other: 1}`: `if` fails and `else` fails on the missing `y`; only `other` is an orphan;
      *   - `{marker: true, x: 1}`: the conditional succeeds and credits `marker` and `x`.
      */
-    public function testFailedConditionalDropsTheClaimsOfItsPassingIfCondition(): void
+    public function testFailedConditionalKeepsTheClaimsOfItsPassingIfCondition(): void
     {
         $className = $this->generateClassFromFile(
             'ConditionalFailureDropsIfClaims.json',
@@ -546,7 +547,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
                   - Conditional branch failed:
                     * Missing required value for 'x'
                     * Invalid type for 'x': requires 'int', got 'NULL'
-                Provided JSON for '{$className}' contains not allowed unevaluated properties ['marker', 'other']
+                Provided JSON for '{$className}' contains not allowed unevaluated properties ['other']
                 MSG,
                 $registry->getMessage(),
             );
@@ -570,6 +571,37 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
                 $registry->getMessage(),
             );
         }
+    }
+
+    /**
+     * An allOf which fails on its second branch keeps the claims of its first, passing branch: with collected errors
+     * the unevaluatedProperties next to the allOf sees `a` as evaluated and reports only the key nothing evaluated.
+     * Validity doesn't depend on it, the failed allOf rejects the value anyway. The second branch declares `b` under
+     * `properties`: a `required` alone produces no annotation and evaluates nothing.
+     */
+    public function testFailedAllOfKeepsTheClaimsOfItsPassingBranches(): void
+    {
+        $className = $this->generateClassFromFile(
+            'FailedAllOfKeepsTheClaimsOfItsPassingBranches.json',
+            (new GeneratorConfiguration())->setCollectErrors(true),
+        );
+
+        $this->assertSame(['a' => 'x', 'b' => 1], (new $className(['a' => 'x', 'b' => 1]))->meta()->rawInput());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['a' => 'x', 'c' => 1],
+            ErrorRegistryException::class,
+            <<<MSG
+            Invalid value for '{$className}' declined by composition constraint
+              Requires to match all composition elements but matched 1 element
+              - Composition element #1: Valid
+              - Composition element #2: Failed
+                * Missing required value for 'b'
+                * Invalid type for 'b': requires 'int', got 'NULL'
+            Provided JSON for '{$className}' contains not allowed unevaluated properties ['c']
+            MSG,
+        );
     }
 
     /**
@@ -1015,7 +1047,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
      * "Property and item evaluation propagation") it credits nothing to `unevaluatedProperties`,
      * same as a literal `{}` or `true` branch. `whatever` is therefore correctly rejected.
      *
-     * Also asserts `warnIfVacuousBranch()` still flags this branch even though it inherits the
+     * Also asserts `markVacuousBranch()` still flags this branch even though it inherits the
      * outer `type: object` - the vacuousness check must look past an inherited type to the
      * branch's own authored content.
      */
@@ -1410,8 +1442,8 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
             "/^Property 'unevaluated property' is defined with conflicting types in allOf"
-                . ' composition branches \\(file \\S+\\)\\. allOf requires all constraints to'
-                . ' hold simultaneously, making this schema unsatisfiable\\.'
+                . ' composition branches \\(file \\S+\\): allOf requires all constraints to'
+                . ' hold simultaneously, making this schema unsatisfiable'
                 . ' at line \\d+, column \\d+$/',
         );
 
@@ -1591,6 +1623,76 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
             "Provided JSON for '{$className}' contains not allowed unevaluated properties ['{$unevaluatedName}']",
         );
         new $className($rejectedInput);
+    }
+
+    /**
+     * A composition behind a reference to a definition without a type whose branch is a composition again, behind a
+     * second reference or written inline: the property `c` its innermost branch evaluates is evaluated for the
+     * unevaluatedProperties next to the first reference, at a property and at the root of a schema. A branch of the
+     * nested composition which fails evaluates nothing: `d`, declared only by the failed branch, stays unevaluated.
+     *
+     * The class names inside the messages carry a run-specific suffix.
+     */
+    #[DataProvider('compositionKeywordDataProvider')]
+    public function testPropertiesEvaluatedBehindChainedReferencesAreEvaluated(string $compositionKeyword): void
+    {
+        $className = $this->generateClassFromFileTemplate(
+            'CompositionsBehindChainedReferences.json',
+            [$compositionKeyword],
+            escape: false,
+        );
+
+        $propertyNames = [
+            'chained',
+            'inlineNestingBehindReference',
+            'referenceNextToUnevaluated',
+            'failedNestedBranch',
+        ];
+
+        foreach ($propertyNames as $propertyName) {
+            $getter = 'get' . ucfirst($propertyName);
+            $this->assertSame(
+                ['c' => 1],
+                (new $className([$propertyName => ['c' => 1]]))->$getter()->meta()->rawInput(),
+            );
+
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                [$propertyName => ['c' => 1, 'd' => 1]],
+                NestedObjectException::class,
+                <<<MSG
+                Invalid nested object for property '$propertyName':
+                  - Provided JSON for '%class%' contains not allowed unevaluated properties ['d']
+                MSG,
+            );
+        }
+
+        $rootClassName = $this->generateClassFromFileTemplate(
+            'CompositionBehindChainedReferencesAtTheRoot.json',
+            [$compositionKeyword],
+            escape: false,
+        );
+
+        $this->assertSame(['c' => 1], (new $rootClassName(['c' => 1]))->meta()->rawInput());
+
+        $this->assertInstantiationFailsWithMessage(
+            $rootClassName,
+            ['c' => 1, 'd' => 1],
+            UnevaluatedPropertiesException::class,
+            "Provided JSON for '%class%' contains not allowed unevaluated properties ['d']",
+        );
+    }
+
+    public static function compositionKeywordDataProvider(): array
+    {
+        return [
+            // every branch of every level evaluates
+            'allOf' => ['allOf'],
+            // the single branch of each level succeeds, its evaluations count like the ones of an allOf branch
+            'anyOf' => ['anyOf'],
+            // the single branch of each level is the one branch which matches
+            'oneOf' => ['oneOf'],
+        ];
     }
 
     /**
@@ -2031,7 +2133,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
     }
 
     /**
-     * `warnIfVacuousBranch()` decides whether a branch carries any validation keyword by asking
+     * `markVacuousBranch()` decides whether a branch carries any validation keyword by asking
      * the Draft which types register the keyword. `$ref` is resolved by a producer rather than a
      * type modifier, so the lookup does not see it — and from Draft 2019-09 on, where `$ref` no
      * longer swallows its siblings, a `$ref`-only branch's own JSON carries nothing else either.
@@ -2060,5 +2162,50 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
             'A branch consisting only of a $ref carries the referenced schema\'s constraints and '
             . 'must not be flagged as vacuous.',
         );
+    }
+
+    /**
+     * An `if` without `then` and `else` doesn't change the validation result, but when the instance matches the
+     * condition the properties it evaluates are credited to the sibling `unevaluatedProperties`. The generation
+     * warns about the otherwise pointless keyword instead of rejecting the schema.
+     */
+    public function testIfWithoutThenAndElseCreditsItsPropertiesToUnevaluatedPropertiesAndWarns(): void
+    {
+        $logger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'IfWithoutThenAndElse.json',
+            (new GeneratorConfiguration())->setLogger($logger)->setCollectErrors(false),
+        );
+
+        $expectedWarning = "'if' for property '{property}' has no effective 'then' or 'else' branch: it doesn't"
+            . ' change the validation result and only credits the items or properties it evaluates to an enclosing'
+            . ' unevaluatedItems or unevaluatedProperties';
+
+        // The property of an object level conditional is named like the generated class, which is not predictable.
+        $this->assertCount(
+            1,
+            array_filter(
+                $logger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning'
+                    && $entry['message'] === $expectedWarning,
+            ),
+            "Expected exactly one warning for the 'if' without an effective 'then' or 'else'",
+        );
+
+        // The condition matches: the keys its properties declare are evaluated.
+        $accepted = new $className(['kind' => 'A', 'valueA' => 'hello']);
+        $this->assertSame(['kind' => 'A', 'valueA' => 'hello'], $accepted->meta()->rawInput());
+
+        // The condition fails: nothing it declares is evaluated, valueA is unevaluated.
+        try {
+            new $className(['kind' => 'B', 'valueA' => 'hello']);
+            $this->fail('Expected UnevaluatedPropertiesException');
+        } catch (UnevaluatedPropertiesException $exception) {
+            $this->assertMatchesRegularExpression(
+                "/^Provided JSON for '.*' contains not allowed unevaluated properties \\['valueA'\\]$/",
+                $exception->getMessage(),
+            );
+        }
     }
 }

@@ -8,6 +8,8 @@ use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\PcrePattern;
+use PHPModelGenerator\Utils\RenderHelper;
 
 /**
  * Validator for patternProperties where the pattern schema is `false`.
@@ -52,21 +54,21 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
 
     public function getCheck(): string
     {
-        $escapedPattern = addcslashes($this->pattern, '/');
-        $escapedPointer = addslashes($this->patternPointer);
+        $patternLiteral = RenderHelper::exportScalar(PcrePattern::fromSchemaPattern($this->pattern));
+        $pointerLiteral = RenderHelper::exportScalar($this->patternPointer);
 
         return <<<PHP
             (function () use (\$properties, &\$invalidProperties) {
                 foreach (\$properties as \$propertyKey => \$propertyValue) {
                     \$propertyKey = (string) \$propertyKey;
-                    if (!preg_match('/$escapedPattern/', \$propertyKey)) {
+                    if (!preg_match($patternLiteral, \$propertyKey)) {
                         continue;
                     }
                     \$invalidProperties[\$propertyKey] = [
                         new \PHPModelGenerator\Exception\Generic\DeniedPropertyException(
                             \$propertyValue,
                             \$propertyKey,
-                            '$escapedPointer',
+                            $pointerLiteral,
                         ),
                     ];
                 }
@@ -80,7 +82,7 @@ class ForbiddenPatternPropertiesValidator extends AbstractPropertyValidator impl
      */
     public function getObjectUpdateDependency(string $key): ObjectUpdateDependency
     {
-        return preg_match('/' . addcslashes($this->pattern, '/') . '/', $key) === 1
+        return preg_match(PcrePattern::fromSchemaPattern($this->pattern), $key) === 1
             ? ObjectUpdateDependency::AddedKey
             : ObjectUpdateDependency::None;
     }

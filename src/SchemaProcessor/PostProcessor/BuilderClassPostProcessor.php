@@ -34,8 +34,13 @@ class BuilderClassPostProcessor extends PostProcessor
         $this->renderHelper ??= new RenderHelper($generatorConfiguration);
     }
 
+    /**
+     * The post processor is used for every run of the generator it was added to: the schemas of an earlier run must
+     * not be rendered again, which would overwrite their builder files with the configuration of the current run.
+     */
     public function preProcess(): void
     {
+        $this->schemas = [];
         $this->generatorConfiguration = null;
         $this->renderHelper = null;
     }

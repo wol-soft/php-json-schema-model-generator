@@ -1,0 +1,58 @@
+{
+  "type": "object",
+  "properties": {
+    "ranged": {
+      "type": "number",
+      "minimum": 5,
+      "multipleOf": 2
+    },
+    "defaulted": {
+      "type": "number",
+      "default": 6
+    },
+    "integerWithNumberBranch": {
+      "type": "integer",
+      "minimum": 5
+    },
+    "enumerated": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ]
+    },
+    "constant": {
+      "type": "number",
+      "const": 5
+    },
+    "floatDefaulted": {
+      "type": "number",
+      "default": 5.0
+    }
+  },
+  "allOf": [
+    {
+      "properties": {
+        "ranged": {
+          "type": "integer"
+        },
+        "defaulted": {
+          "type": "integer"
+        },
+        "integerWithNumberBranch": {
+          "type": "number",
+          "multipleOf": 2
+        },
+        "enumerated": {
+          "type": "integer"
+        },
+        "constant": {
+          "type": "integer"
+        },
+        "floatDefaulted": {
+          "type": "integer"
+        }
+      }
+    }
+  ]
+}

@@ -8,9 +8,11 @@ use Exception;
 use PHPMicroTemplate\Render;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\MessageFormatter;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
@@ -19,15 +21,17 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
-use PHPModelGenerator\Model\Validator\Factory\Composition\AbstractCompositionValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
+use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTransfer;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\Utils\ArrayHash;
+use PHPModelGenerator\Utils\JsonValue;
 use PHPModelGenerator\Utils\NormalizedName;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
@@ -93,10 +97,12 @@ class EnumPostProcessor extends PostProcessor
         // already; skip re-conversion but still recurse so deeper sub-schemas are reached.
         if (isset($json['enum']) && !$this->hasEnumFilterAlreadyApplied($property)) {
             // Filter incompatible values before validation so that e.g. a string-typed enum
-            // with a stray integer value is still valid (and the integer is removed with a warning).
-            $values = $this->filterValuesByDeclaredType($json, $property, $generatorConfiguration);
+            // with a stray integer value is still valid (LiteralValueValidationPostProcessor reports the integer,
+            // unless the generation-time value validation is disabled).
+            $json = $this->convertIntegralFloatsOfIntegerEnum($json);
+            $values = $this->filterValuesByDeclaredType($json);
 
-            if ($this->validateEnum($property, $values)) {
+            if ($this->validateEnum($property, $json, $values)) {
                 $this->convertEnumProperty($property, $schema, $generatorConfiguration, $json, $values);
             }
         }
@@ -115,7 +121,7 @@ class EnumPostProcessor extends PostProcessor
                     $this->processProperty($branch, $schema, $generatorConfiguration);
                 }
 
-                AbstractCompositionValidatorFactory::transferPropertyType(
+                (new CompositionTypeTransfer())->transfer(
                     $property,
                     $validator->getComposedProperties(),
                     $validator->getCompositionProcessor() === AllOfValidatorFactory::class,
@@ -145,22 +151,34 @@ class EnumPostProcessor extends PostProcessor
     ): void {
         $this->checkForExistingTransformingFilter($property);
 
+        // Resolved before the enum is rendered, so a default without a case fails the generation before the enum file
+        // is written.
+        $assignedDefault = DefaultValue::assignedTo($property);
+        $enumValueOfDefault = $assignedDefault !== null
+            ? [$this->getEnumValueOfDefault($property, $assignedDefault, $json, $values)]
+            : [];
+
         $enumSignature = ArrayHash::hash($json, ['enum', 'enum-map', 'title', '$id', 'type']);
         $enumName = $json['title']
             ?? basename($json['$id'] ?? $schema->getClassName() . ucfirst($property->getName()));
 
+        $location = $property->getJsonSchema()->getFile() . $property->getJsonSchema()->getPointer();
+
         if (!isset($this->generatedEnums[$enumSignature])) {
             $this->generatedEnums[$enumSignature] = [
+                'location' => $location,
                 'name' => $enumName,
                 'fqcn' => $this->renderEnum(
                     $generatorConfiguration,
-                    $schema->getJsonSchema(),
+                    $property->getJsonSchema(),
                     $enumName,
                     $values,
                     $json['enum-map'] ?? null,
                 ),
             ];
-        } else {
+        } elseif ($this->generatedEnums[$enumSignature]['location'] !== $location) {
+            // The very same location is no duplicate worth a notice: each of the differently named references to a
+            // definition converts a property of its own (see SchemaDefinition::resolveReference()).
             $generatorConfiguration->getLogger()->notice(
                 'Duplicated signature {signature} for enum {enum}. Redirecting to {redirectEnum}',
                 [
@@ -185,13 +203,14 @@ class EnumPostProcessor extends PostProcessor
             // enum-backed class; conceptually it's part of the enum keyword's contract.
             $property->getJsonSchema()->getPointer() . '/enum',
         );
+        $this->convertNumbersToCaseValues($property, $values);
 
         $schema->addUsedClass($fqcn);
         $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
 
-        if ($property->getDefaultValue()) {
-            $caseName = $this->getCaseName($json['enum-map'] ?? null, $json['default'], $property->getJsonSchema());
-            $property->setDefaultValue("$name::$caseName", true);
+        foreach ($enumValueOfDefault as $enumValue) {
+            $caseName = $this->getCaseName($json['enum-map'] ?? null, $enumValue, $property->getJsonSchema());
+            $property->setDefaultValue(DefaultValue::fromCode("$name::$caseName"));
         }
 
         // TransformingFilterOutputTypePostProcessor runs before user post-processors and
@@ -223,6 +242,64 @@ class EnumPostProcessor extends PostProcessor
             },
             0,
         );
+    }
+
+    /**
+     * JSON Schema compares numbers by their value, while the enum maps a value to its case strictly (the `===` of the
+     * from() of an enum without backing, the typed from() of a backed enum). A property may hold a number in the other
+     * PHP type than the enum value it equals: an `int | float` property stores the input 1.0 as provided, a `number`
+     * casts the input 1 to the float 1.0. Such a number is handed to the enum as the enum value it equals. A number
+     * identical to an enum value is handed over as it is, as an enum may hold both 1 and 1.0.
+     *
+     * Matching the numbers by value in the from() of the enum was rejected: a backed enum can't override from(), and
+     * the from() of an int-backed enum rejects a float. Backing an enum of ints only if the property holds ints only
+     * was rejected as well: the same enum values generated a backed enum for one property and an enum without backing
+     * for another. Converting the number with a decorator of the property was rejected: a setter validates the value
+     * without the decorators of the property.
+     */
+    private function convertNumbersToCaseValues(PropertyInterface $property, array $values): void
+    {
+        $arms = [];
+
+        foreach ($values as $value) {
+            foreach (NumericLiteral::withEqualNumbers([$value]) as $equalNumber) {
+                if (!in_array($equalNumber, $values, true)) {
+                    $arms[] = sprintf(
+                        '$value === %s => %s',
+                        RenderHelper::varExportArray($equalNumber),
+                        RenderHelper::varExportArray($value),
+                    );
+                }
+            }
+        }
+
+        if ($arms === []) {
+            return;
+        }
+
+        $conversion = sprintf(
+            '(static fn(mixed $value): mixed => match (true) { %s, default => $value })($value)',
+            implode(', ', array_unique($arms)),
+        );
+
+        foreach ($property->getValidators() as $wrapped) {
+            $validator = $wrapped->getValidator();
+
+            if (
+                !$validator instanceof FilterValidator
+                || $validator->getFilter()->getToken() !== $this->enumFilterToken
+            ) {
+                continue;
+            }
+
+            // every filter of a property has a priority of its own, so the converting filter keeps its position
+            $property->filterValidators(static fn(Validator $candidate): bool => $candidate !== $wrapped);
+            $property->addValidator(
+                $validator->withInputConversion($conversion),
+                $wrapped->getPriority(),
+                $wrapped->getSourceKey(),
+            );
+        }
     }
 
     /**
@@ -280,7 +357,7 @@ class EnumPostProcessor extends PostProcessor
     /**
      * @throws SchemaException
      */
-    private function validateEnum(PropertyInterface $property, array $values): bool
+    private function validateEnum(PropertyInterface $property, array $json, array $values): bool
     {
         $throw = function (string $message) use ($property): void {
             throw new SchemaException(
@@ -293,8 +370,6 @@ class EnumPostProcessor extends PostProcessor
             );
         };
 
-        $json = $property->getJsonSchema()->getJson();
-
         $types = $this->getArrayTypes($values);
 
         // the enum must contain either only string values or provide a value map to resolve the values
@@ -306,24 +381,48 @@ class EnumPostProcessor extends PostProcessor
             $throw('Unmapped enum %s in file %s');
         }
 
-        if (isset($json['enum-map'])) {
-            $sortedValues = $values;
-            asort($sortedValues);
-            $enumMap = $json['enum-map'];
-            if (is_array($enumMap)) {
-                asort($enumMap);
+        if (
+            isset($json['enum-map'])
+            && (
+                !is_array($json['enum-map'])
+                || $this->getArrayTypes(array_keys($json['enum-map'])) !== ['string']
+                || !$this->mapsEveryValueOnce($json['enum-map'], $json['enum'], $values)
+            )
+        ) {
+            $throw('invalid enum map %s in file %s');
+        }
+
+        return true;
+    }
+
+    /**
+     * The enum-map maps every value of the enum to exactly one case: each entry maps a value of the enum, no value is
+     * mapped twice and each of the $values (the values of the enum which fit the declared type) is mapped. An entry may
+     * map a value of the enum which doesn't fit the declared type: the value is removed from the enum (see
+     * filterValuesByDeclaredType()), its entry is never used. The values are compared strictly, the loosely equal 1,
+     * '1' and true are values of their own.
+     *
+     * Rejected alternatives: intersecting the map with the values by array_uintersect() with a comparator which only
+     * tells equal from unequal, as array_uintersect() sorts both arrays by the comparator, which is no ordering: the
+     * intersection missed values depending on the order of the entries, a valid map of mixed values was rejected in one
+     * order and accepted in another, a map with too many entries was rejected only by chance. Comparing the number of
+     * entries with the number of $values, as it rejected the entry of a value removed for its type.
+     */
+    private function mapsEveryValueOnce(array $enumMap, array $enumValues, array $values): bool
+    {
+        $mappedValues = [];
+
+        foreach ($enumMap as $mappedValue) {
+            if (in_array($mappedValue, $mappedValues, true) || !in_array($mappedValue, $enumValues, true)) {
+                return false;
             }
 
-            if (
-                !is_array($enumMap)
-                || $this->getArrayTypes(array_keys($enumMap)) !== ['string']
-                || count(array_uintersect(
-                    $enumMap,
-                    $sortedValues,
-                    fn($a, $b): int => $a === $b ? 0 : 1,
-                )) !== count($sortedValues)
-            ) {
-                $throw('invalid enum map %s in file %s');
+            $mappedValues[] = $mappedValue;
+        }
+
+        foreach ($values as $value) {
+            if (!in_array($value, $mappedValues, true)) {
+                return false;
             }
         }
 
@@ -331,15 +430,40 @@ class EnumPostProcessor extends PostProcessor
     }
 
     /**
+     * JSON Schema compares numbers by their value, so the integral float 1.0 is the value 1 of an integer property,
+     * which the generated class holds as the int 1. The enum values and the values of the enum-map are therefore
+     * converted to int when the property only accepts integers. Leaving 1.0 out of the enum as a value which can't be
+     * an integer was rejected: the input 1 was no valid backing value of the enum, and the value was dropped silently
+     * (the literal value check accepts 1.0 for an integer property).
+     */
+    private function convertIntegralFloatsOfIntegerEnum(array $json): array
+    {
+        $declaredTypes = (array) ($json['type'] ?? []);
+
+        if (!in_array('integer', $declaredTypes, true) || in_array('number', $declaredTypes, true)) {
+            return $json;
+        }
+
+        $convert = static fn(mixed $value): mixed => is_float($value)
+            ? NumericLiteral::toInteger($value) ?? $value
+            : $value;
+
+        $json['enum'] = array_map($convert, $json['enum']);
+
+        if (is_array($json['enum-map'] ?? null)) {
+            $json['enum-map'] = array_map($convert, $json['enum-map']);
+        }
+
+        return $json;
+    }
+
+    /**
      * Return the enum values restricted to those compatible with the declared "type" keyword.
      * Removes values that can never satisfy the type constraint and emits a warning for each
      * removed value so the developer is aware at generation time.
      */
-    private function filterValuesByDeclaredType(
-        array $json,
-        PropertyInterface $property,
-        GeneratorConfiguration $generatorConfiguration,
-    ): array {
+    private function filterValuesByDeclaredType(array $json): array
+    {
         $values = $json['enum'];
 
         if (!isset($json['type'])) {
@@ -370,35 +494,13 @@ class EnumPostProcessor extends PostProcessor
             return $values;
         }
 
-        $compatibleValues = [];
-        $removedValues    = [];
-
-        foreach ($values as $value) {
-            if (in_array(gettype($value), $allowedPhpTypes, true)) {
-                $compatibleValues[] = $value;
-            } else {
-                $removedValues[] = $value;
-            }
-        }
-
-        if (!empty($removedValues)) {
-            $typeLabel   = implode('|', $declaredTypes);
-            $removedList = implode(', ', array_map(
-                static fn($value): string => var_export($value, true),
-                $removedValues,
-            ));
-
-            $generatorConfiguration->getLogger()->warning(
-                "Enum property '{property}' in file {file} declares type '{type}' but contains incompatible"
-                    . " values: {removedValues}. These values have been removed from the generated enum.",
-                [
-                    'property' => $property->getName(),
-                    'file' => $property->getJsonSchema()->getFile(),
-                    'type' => $typeLabel,
-                    'removedValues' => $removedList,
-                ],
-            );
-        }
+        // The values which can't have a declared type are left out of the enum. They are not reported here:
+        // LiteralValueValidationPostProcessor already reported every enum value the property can never accept (with
+        // the generation-time value validation disabled they are left out silently, the generated class rejects them).
+        $compatibleValues = array_values(array_filter(
+            $values,
+            static fn(mixed $value): bool => in_array(gettype($value), $allowedPhpTypes, true),
+        ));
 
         return $compatibleValues;
     }
@@ -468,6 +570,54 @@ class EnumPostProcessor extends PostProcessor
         $generatorConfiguration->getLogger()->info('Rendered enum {enum}', ['enum' => $fqcn]);
 
         return $fqcn;
+    }
+
+    /**
+     * The enum value the default stands for. JSON Schema compares numbers by their value, so the default 2 is the enum
+     * value 2.0 (and the default 1.0 the int 1 of an integer enum, see convertIntegralFloatsOfIntegerEnum()). Naming
+     * the case after the default as written in the schema was rejected: the strict lookup in the enum map missed the
+     * case of an equal number of another PHP type. An identical value is preferred, as an enum may hold e.g. both 2
+     * and 2.0.
+     *
+     * The default is the one the property holds, not the `default` of its schema: a matching pattern property may apply
+     * a default to a property whose schema declares none. Reading the schema of the property was rejected for that
+     * reason: such a default was reported as violating the enum.
+     *
+     * @throws SchemaException if the default is no value of the enum
+     */
+    private function getEnumValueOfDefault(
+        PropertyInterface $property,
+        DefaultValue $assignedDefault,
+        array $json,
+        array $values,
+    ): mixed {
+        $default = $assignedDefault->getDeclaredValue();
+
+        foreach ($values as $value) {
+            if (JsonValue::equals($value, $default)) {
+                return $value;
+            }
+        }
+
+        foreach ($values as $value) {
+            if (NumericLiteral::isSameJsonValue($value, $default)) {
+                return $value;
+            }
+        }
+
+        // LiteralValueValidationPostProcessor rejects such a default with the same message already, unless the
+        // generation-time value validation is disabled. Treating it as unreachable was rejected for that reason: the
+        // default has no case to be rendered with.
+        throw new SchemaException(
+            sprintf(
+                "Invalid default value %s for property '%s' in file %s: it violates 'enum' %s",
+                MessageFormatter::format($default),
+                $property->getName(),
+                $property->getJsonSchema()->getFile(),
+                MessageFormatter::format($json['enum']),
+            ),
+            $property->getJsonSchema(),
+        );
     }
 
     private function getCaseName(?array $map, mixed $value, JsonSchema $jsonSchema): string

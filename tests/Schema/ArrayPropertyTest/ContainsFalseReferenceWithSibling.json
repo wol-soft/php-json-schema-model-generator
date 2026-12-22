@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "$defs": {
+    "never": {
+      "type": "array",
+      "contains": false
+    }
+  },
+  "properties": {
+    "referenceAndSibling": {
+      "$ref": "#/$defs/never",
+      "contains": false
+    }
+  }
+}

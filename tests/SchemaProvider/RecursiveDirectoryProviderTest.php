@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\SchemaProvider;
 
+use FilesystemIterator;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 
 class RecursiveDirectoryProviderTest extends TestCase
 {
@@ -91,13 +94,31 @@ class RecursiveDirectoryProviderTest extends TestCase
      * differs between Linux ("No such device or address") and BSD/macOS ("Device not configured"),
      * so only the PHP-authored "Failed to open stream:" prefix (produced by PHP's own streams code,
      * not the OS) is asserted precisely; the underlying reason is matched loosely.
+     *
+     * The argument list of the "file_get_contents()" call is matched loosely as well: up to PHP 8.5 PHP's
+     * warning repeats the path ("file_get_contents(/path/unreadable.sock)"), PHP 8.6 leaves it out
+     * ("file_get_contents()"). Requiring the path would fail on PHP 8.6 although the generator reports the
+     * failure correctly.
+     *
+     * The socket is bound by its relative path from inside the schema directory. The path of a Unix domain socket
+     * is limited (107 bytes on Linux, 103 on macOS) and PHP truncates a longer one silently: binding the absolute path
+     * put the socket outside the schema directory whenever the temporary directory has a long path (e.g. the TMPDIR of
+     * macOS), and the test failed instead of exercising the read failure. Skipping the test for a long path was
+     * rejected: it would never run on such systems.
      */
     public function testGetRefToUnreadableLocalFileThrowsSchemaException(): void
     {
         $refFilename = 'unreadable.sock';
-        $socketPath = $this->schemaDir . '/' . $refFilename;
 
-        $socket = @stream_socket_server('unix://' . $socketPath, $errno, $errstr);
+        $workingDirectory = getcwd();
+        chdir($this->schemaDir);
+
+        try {
+            $socket = @stream_socket_server('unix://' . $refFilename, $errno, $errstr);
+        } finally {
+            chdir($workingDirectory);
+        }
+
         if ($socket === false) {
             $this->markTestSkipped("Unable to set up a Unix domain socket for this test: $errstr");
         }
@@ -111,8 +132,7 @@ class RecursiveDirectoryProviderTest extends TestCase
             $this->expectException(SchemaException::class);
             $this->expectExceptionMessageMatches(
                 '/^Failed to read referenced JSON-Schema file ' . preg_quote($refFilename, '/') . ' from .+'
-                    . preg_quote($refFilename, '/') . ': file_get_contents\(.+' . preg_quote($refFilename, '/')
-                    . '\): Failed to open stream: .+$/',
+                    . preg_quote($refFilename, '/') . ': file_get_contents\(.*\): Failed to open stream: .+$/',
             );
 
             $provider->getRef($currentFile, null, $refFilename);
@@ -154,9 +174,9 @@ class RecursiveDirectoryProviderTest extends TestCase
             return;
         }
 
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST,
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
         );
 
         foreach ($iterator as $item) {

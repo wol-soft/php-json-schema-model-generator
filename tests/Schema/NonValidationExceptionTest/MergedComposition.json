@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "$defs": {
+    "merged": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "right": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "properties": {
+    "choice": {
+      "$ref": "#/$defs/merged"
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/merged"
+      }
+    },
+    "nestedChoice": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/merged"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "choiceWithOneOf": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "right": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "choiceWithNot": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "left": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "properties": {
+            "right": {
+              "type": "string"
+            }
+          }
+        }
+      ],
+      "not": {
+        "type": "object",
+        "required": [
+          "forbidden"
+        ]
+      }
+    }
+  }
+}

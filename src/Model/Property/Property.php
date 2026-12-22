@@ -13,13 +13,8 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
-use PHPModelGenerator\Utils\RenderHelper;
+use PHPModelGenerator\Utils\ResolvableInterface;
 
-/**
- * Class Property
- *
- * @package PHPModelGenerator\Model\Property
- */
 class Property extends AbstractProperty
 {
     /** @var PropertyType|null */
@@ -38,8 +33,7 @@ class Property extends AbstractProperty
     protected $comment = null;
     /** @var array */
     protected $examples = [];
-    /** @var mixed */
-    protected $defaultValue;
+    protected ?DefaultValue $defaultValue = null;
 
     /** @var Validator[] */
     protected $validators = [];
@@ -51,12 +45,10 @@ class Property extends AbstractProperty
     public $typeHintDecorators = [];
 
     private array $renderedTypeHints = [];
-    /** Track the amount of unresolved validators */
-    private int $pendingValidators = 0;
+    /** Track the amount of unresolved dependencies, see resolveAfter() */
+    private int $pendingDependencies = 0;
 
     /**
-     * Property constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(
@@ -198,6 +190,26 @@ class Property extends AbstractProperty
     }
 
     /**
+     * The property isn't resolved before the given dependency: a validator, or the property of a definition it takes
+     * over.
+     */
+    public function resolveAfter(ResolvableInterface $dependency): void
+    {
+        if ($dependency->isResolved()) {
+            return;
+        }
+
+        $this->isResolved = false;
+        $this->pendingDependencies++;
+
+        $dependency->onResolve(function (): void {
+            if (--$this->pendingDependencies === 0) {
+                $this->resolve();
+            }
+        });
+    }
+
+    /**
      * @inheritdoc
      */
     public function addValidator(
@@ -205,17 +217,7 @@ class Property extends AbstractProperty
         int $priority = 99,
         ?string $sourceKey = null,
     ): PropertyInterface {
-        if (!$validator->isResolved()) {
-            $this->isResolved = false;
-
-            $this->pendingValidators++;
-
-            $validator->onResolve(function (): void {
-                if (--$this->pendingValidators === 0) {
-                    $this->resolve();
-                }
-            });
-        }
+        $this->resolveAfter($validator);
 
         $wrapper = new Validator($validator, $priority);
         if ($sourceKey !== null) {
@@ -353,11 +355,9 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function setDefaultValue($defaultValue, bool $raw = false): PropertyInterface
+    public function setDefaultValue(?DefaultValue $defaultValue): PropertyInterface
     {
-        $this->defaultValue = $defaultValue !== null && !$raw
-            ? RenderHelper::varExportArray($defaultValue)
-            : $defaultValue;
+        $this->defaultValue = $defaultValue;
 
         return $this;
     }
@@ -365,7 +365,7 @@ class Property extends AbstractProperty
     /**
      * @inheritdoc
      */
-    public function getDefaultValue(): ?string
+    public function getDefaultValue(): ?DefaultValue
     {
         return $this->defaultValue;
     }

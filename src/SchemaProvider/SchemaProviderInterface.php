@@ -6,11 +6,6 @@ namespace PHPModelGenerator\SchemaProvider;
 
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 
-/**
- * Interface SchemaProviderInterface
- *
- * @package PHPModelGenerator\SchemaProvider
- */
 interface SchemaProviderInterface
 {
     /**
@@ -33,7 +28,8 @@ interface SchemaProviderInterface
      * The JsonSchema object must contain the whole referenced schema.
      *
      * @param string $currentFile The file containing the reference
-     * @param string|null $id If present, the $id field of the
+     * @param string|null $id The nearest $id enclosing the $ref, null if there is none. The RefResolverTrait
+     *                        resolves a relative $ref against it if it is a full URL, otherwise against $currentFile
      * @param string $ref The $ref which should be resolved (without anchor part, anchors are resolved internally)
      */
     public function getRef(string $currentFile, ?string $id, string $ref): JsonSchema;

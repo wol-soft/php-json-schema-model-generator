@@ -6,11 +6,6 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
 use PHPModelGenerator\Model\Property\PropertyInterface;
 
-/**
- * Interface PropertyDecoratorInterface
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 interface PropertyDecoratorInterface
 {
     /**

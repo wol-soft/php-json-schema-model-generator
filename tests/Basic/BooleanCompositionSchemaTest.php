@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\Basic;
 
+use PHPModelGenerator\Exception\Arrays\InvalidAdditionalTupleItemsException;
+use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
+use PHPModelGenerator\Exception\Arrays\InvalidUnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
+use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
@@ -545,7 +551,7 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
                 $recordingLogger->getEntries(),
                 'warning',
                 "if: false for property '{property}' — then branch will never apply (condition never"
-                    . " matches); no constraint generated.",
+                    . " matches); no constraint generated",
                 ['property' => 'value'],
             ),
             'Expected an "if: false" warning for the value property.',
@@ -580,7 +586,7 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
                 $recordingLogger->getEntries(),
                 'warning',
                 "if: true for property '{property}' — else branch will never apply (condition always"
-                    . " matches); no constraint generated.",
+                    . " matches); no constraint generated",
                 ['property' => 'value'],
             ),
             'Expected an "if: true" warning for the value property.',
@@ -611,5 +617,169 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
 
         $object3 = new $className([]);
         $this->assertNull($object3->getValue());
+    }
+
+    /**
+     * A false branch and a negated true reject every provided value, also one which has no property name of its own
+     * (an additional property, an item): the key of the property is never part of the model data. Deciding by the key
+     * only was the defect: each of these values was taken for a property which isn't provided and accepted.
+     */
+    public function testFalseBranchRejectsAdditionalAndPatternProperties(): void
+    {
+        $className = $this->generateClassFromFile('FalseBranchesOfUnnamedValues.json');
+
+        new $className(['additional' => [], 'negated' => [], 'pattern' => ['name' => 1]]);
+
+        foreach (['value', null] as $value) {
+            $this->assertNestedValidationFails(
+                $className,
+                ['additional' => ['key' => $value]],
+                <<<'MSG'
+                Provided JSON for '{class}' contains invalid additional properties
+                  - invalid additional property 'key'
+                    * Invalid value for 'additional property' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Value for 'additional property' is not allowed
+                MSG,
+            );
+            $this->assertNestedValidationFails(
+                $className,
+                ['negated' => ['key' => $value]],
+                <<<'MSG'
+                Provided JSON for '{class}' contains invalid additional properties
+                  - invalid additional property 'key'
+                    * Invalid value for 'additional property' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                MSG,
+            );
+            $this->assertNestedValidationFails(
+                $className,
+                ['pattern' => ['key' => $value]],
+                <<<'MSG'
+                Provided JSON for '{class}' contains invalid pattern properties
+                  - invalid property 'key' matching pattern '^k'
+                    * Invalid value for 'pattern property' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Value for 'pattern property' is not allowed
+                MSG,
+            );
+        }
+    }
+
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testFalseBranchRejectsTupleItemsAndUnevaluatedValues(): void
+    {
+        $className = $this->generateClassFromFile('FalseBranchesOfUnnamedItems.json');
+
+        new $className([
+            'tuple' => ['a'],
+            'additional' => ['a'],
+            'unevaluated' => ['a'],
+            'unevaluatedProperties' => ['name' => 'a'],
+        ]);
+
+        foreach ([1, null] as $value) {
+            $this->assertValidationFails(
+                $className,
+                ['tuple' => ['a', $value]],
+                InvalidTupleException::class,
+                <<<'MSG'
+                Invalid tuple item in array 'tuple':
+                  - invalid tuple #1
+                    * Invalid value for 'tuple item #1 of array tuple' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Value for 'tuple item #1 of array tuple' is not allowed
+                MSG,
+            );
+            $this->assertValidationFails(
+                $className,
+                ['additional' => ['a', $value]],
+                InvalidAdditionalTupleItemsException::class,
+                <<<'MSG'
+                Tuple array 'additional' contains invalid additional items
+                  - invalid additional item '1'
+                    * Invalid value for 'additional item' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                MSG,
+            );
+            $this->assertValidationFails(
+                $className,
+                ['unevaluated' => ['a', $value]],
+                InvalidUnevaluatedItemsException::class,
+                <<<'MSG'
+                Invalid unevaluated items in array 'unevaluated':
+                  - invalid unevaluated item #1
+                    * Invalid value for 'unevaluated item' declined by composition constraint
+                      Requires to match all composition elements but matched 0 elements
+                      - Composition element #1: Failed
+                        * Value for 'unevaluated item' is not allowed
+                MSG,
+            );
+            $this->assertNestedValidationFails(
+                $className,
+                ['unevaluatedProperties' => ['name' => 'a', 'key' => $value]],
+                <<<'MSG'
+                Provided JSON for '{class}' contains invalid unevaluated properties
+                  - invalid unevaluated property 'key'
+                    * Invalid value for 'unevaluated property' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                MSG,
+            );
+        }
+    }
+
+    /**
+     * The not of a definition referenced by the root of a schema validates the model itself, which is always
+     * provided. Checking the presence of a key named like the class was the defect: the not never rejected.
+     */
+    public function testNotOfADefinitionReferencedByTheRootValidatesTheModel(): void
+    {
+        $className = $this->generateClassFromFile('RootReferenceToANot.json');
+
+        $this->assertSame(['name' => 'a'], (new $className(['name' => 'a']))->meta()->rawInput());
+
+        $exception = $this->catchException(static fn() => new $className(['blocked' => true]));
+
+        $shortClassName = (new ReflectionClass($className))->getShortName();
+
+        $this->assertInstanceOf(NotException::class, $exception);
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$shortClassName' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
+            $exception->getMessage(),
+        );
+    }
+
+    private function assertNestedValidationFails(string $className, array $data, string $expectedMessage): void
+    {
+        $exception = $this->catchException(static fn() => new $className($data));
+
+        $this->assertInstanceOf(NestedObjectException::class, $exception, 'Accepted: ' . json_encode($data));
+        // the name of a nested class contains a hash
+        $this->assertMatchesRegularExpression(
+            '/^' . str_replace(preg_quote('{class}', '/'), '\\w+', preg_quote($expectedMessage, '/')) . '$/',
+            $exception->getNestedException()->getMessage(),
+        );
+    }
+
+    private function assertValidationFails(
+        string $className,
+        array $data,
+        string $expectedException,
+        string $expectedMessage,
+    ): void {
+        $exception = $this->catchException(static fn() => new $className($data));
+
+        $this->assertInstanceOf($expectedException, $exception, 'Accepted: ' . json_encode($data));
+        $this->assertSame($expectedMessage, $exception->getMessage());
     }
 }

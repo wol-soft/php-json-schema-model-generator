@@ -8,13 +8,21 @@ use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\ResolvedDefinitionsCollection;
+use PHPModelGenerator\Model\SchemaDefinition\SchemaInDraft;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\AbstractUnevaluatedItemsValidator;
+use PHPModelGenerator\Model\Validator\AdditionalItemsValidator;
+use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
+use PHPModelGenerator\Model\Validator\ArrayItemValidator;
+use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
 use PHPModelGenerator\Model\Validator\InstanceOfValidator;
 use PHPModelGenerator\Model\Validator\ObjectUpdateDependency;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
+use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\Utils\ArrayItemFilterScope;
 use PHPModelGenerator\Utils\ArrayItemsCoverage;
+use PHPModelGenerator\Utils\EvaluatedItemsScope;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class CompositionPropertyDecorator extends PropertyProxy
@@ -31,13 +39,16 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     private bool $alwaysTrueBranch = false;
 
-    private ?bool $filtersArrayItems = null;
+    private bool $alwaysFalseBranch = false;
 
-    private ?ArrayItemsCoverage $itemsCoverage = null;
+    private bool $vacuousBranch = false;
+
+    private ?bool $filtersArrayItems = null;
 
     /**
      * @param Draft $draft The draft the branch is evaluated under; decides which keywords of the
      *                     branch's JSON mean anything (`prefixItems` is only a tuple from Draft 2020-12 on)
+     * @param SchemaInDraft[] $referencedSchemas The definitions the branch references (see getBranchSchemas())
      *
      * @throws SchemaException
      */
@@ -46,6 +57,7 @@ class CompositionPropertyDecorator extends PropertyProxy
         JsonSchema $jsonSchema,
         PropertyInterface $property,
         private readonly Draft $draft,
+        private readonly array $referencedSchemas = [],
     ) {
         parent::__construct(
             $propertyName,
@@ -81,7 +93,8 @@ class CompositionPropertyDecorator extends PropertyProxy
      * validated with its value. Otherwise the validators of the nested schema decide: its object-level validators
      * (maxProperties, additionalProperties - also implicitly denied via the generator configuration -,
      * patternProperties, propertyNames, a nested composition, unevaluatedProperties, ...) and the dependencies of its
-     * properties. A true
+     * properties. The enum, the const and the filter of the branch are validators of the wrapped property, not of the
+     * nested schema: they compare or transform the provided data as a whole, any key may change their result. A true
      * branch has no validators, no update can change its result. Any other branch without a nested schema depends on
      * the value of every key, its validators are unknown.
      *
@@ -106,7 +119,11 @@ class CompositionPropertyDecorator extends PropertyProxy
         // The post-composition validators (unevaluatedProperties) of the branch validate the keys the branch doesn't
         // evaluate, they depend on every key.
         $dependency = ObjectUpdateDependency::ofValidators(
-            [...$nestedSchema->getBaseValidators(), ...$nestedSchema->getPostCompositionValidators()],
+            [
+                ...$nestedSchema->getBaseValidators(),
+                ...$nestedSchema->getPostCompositionValidators(),
+                ...$this->getValidatorsOfTheWholeValue(),
+            ],
             $key,
         );
 
@@ -127,6 +144,30 @@ class CompositionPropertyDecorator extends PropertyProxy
         }
 
         return $dependency;
+    }
+
+    /**
+     * The validators of the wrapped property which validate the provided data as a whole (enum, const, filters). The
+     * type check and the instance check only look at the kind of the value: no update of a key can change them.
+     * Listing the validators which compare the data (EnumValidator, the const validator, FilterValidator) was rejected:
+     * the const validator is a plain PropertyValidator which can't be told apart by its class, and a validator which
+     * isn't known here must depend on every key like any validator which doesn't describe its dependency.
+     *
+     * @return PropertyValidatorInterface[]
+     */
+    private function getValidatorsOfTheWholeValue(): array
+    {
+        $validators = [];
+
+        foreach ($this->getWrappedProperty()->getValidators() as $wrapper) {
+            $validator = $wrapper->getValidator();
+
+            if (!$validator instanceof TypeCheckInterface && !$validator instanceof InstanceOfValidator) {
+                $validators[] = $validator;
+            }
+        }
+
+        return $validators;
     }
 
     /**
@@ -175,6 +216,35 @@ class CompositionPropertyDecorator extends PropertyProxy
     }
 
     /**
+     * The branch is the schema `false`: it accepts no value.
+     */
+    public function markAsAlwaysFalseBranch(): void
+    {
+        $this->alwaysFalseBranch = true;
+    }
+
+    public function isAlwaysFalseBranch(): bool
+    {
+        return $this->alwaysFalseBranch;
+    }
+
+    /**
+     * The schema of the branch, as the author wrote it, accepts every value: it is `true` or carries no validation
+     * keyword (a type passed down from the enclosing schema doesn't count). An always true branch (a literal `true`
+     * modeled without any validator) is vacuous as well, while a vacuous branch may hold validators, e.g. the type
+     * passed down.
+     */
+    public function markAsVacuousBranch(): void
+    {
+        $this->vacuousBranch = true;
+    }
+
+    public function isVacuousBranch(): bool
+    {
+        return $this->vacuousBranch;
+    }
+
+    /**
      * Return the branch-level JSON schema (the composition element schema, which may contain
      * additionalProperties constraints). This is distinct from getJsonSchema(), which proxies
      * to the inner wrapped property's schema via PropertyProxy.
@@ -208,12 +278,11 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     /**
      * Returns the declared property names as a PHP array literal ready for direct template
-     * embedding. var_export emits a syntactically-valid PHP literal regardless of which
-     * characters the names contain (quotes, backslashes, multibyte sequences).
+     * embedding, valid whatever characters the names contain (see RenderHelper::exportScalar()).
      */
     public function getBranchDeclaredPropertyNamesPhpLiteral(): string
     {
-        return var_export($this->getBranchDeclaredPropertyNames(), true);
+        return RenderHelper::varExportArray($this->getBranchDeclaredPropertyNames());
     }
 
     /**
@@ -263,9 +332,20 @@ class CompositionPropertyDecorator extends PropertyProxy
 
     /**
      * True when a successful branch evaluates every index of the validated array: `items` as a
-     * schema object, an explicit `items: true`, an empty `items` (`{}`), or an explicit
-     * `unevaluatedItems: true`. Each validates trivially or per index and annotates the whole
-     * array; only an omitted keyword produces no annotation.
+     * schema object, an explicit `items: true`, an empty `items` (`{}`), an
+     * `unevaluatedItems` of any value, or a tuple with a trailing keyword other than `false` next to it
+     * in the same schema object (`additionalItems` behind a tuple `items`, `items` behind a
+     * `prefixItems` tuple: the tuple evaluates the leading indices, the trailing keyword every index
+     * behind them). Each validates trivially or per index and annotates the whole array; only an
+     * omitted keyword produces no annotation.
+     *
+     * Every schema object of the branch (the branch, the definitions it references) is judged on
+     * its own: a trailing keyword only has an effect behind a tuple of its own schema object, a lone
+     * `additionalItems` claims nothing. Pooling the keywords of the objects was rejected: the
+     * additionalItems of a definition would extend the tuple written next to the reference and
+     * credit items nothing evaluates. The tuple and its trailing keyword are read through
+     * ArrayItemsCoverage, which the sibling unevaluatedItems validators ask as well: the same JSON
+     * means the same thing on the property and inside one of its branches.
      *
      * An empty PHP array is treated as the empty schema `{}`, never as an empty tuple `[]`:
      * json_decode(..., true) maps both to the same value, and the sibling-applicator path
@@ -274,79 +354,135 @@ class CompositionPropertyDecorator extends PropertyProxy
      */
     public function branchClaimsAllIndices(): bool
     {
-        $branchJson = $this->jsonSchema->getJson();
-
-        if (($branchJson['unevaluatedItems'] ?? null) === true) {
-            return true;
+        foreach ($this->getBranchSchemas() as $branchSchema) {
+            if (ArrayItemsCoverage::fromJson($branchSchema->json, $branchSchema->draft)->claimsEveryIndex()) {
+                return true;
+            }
         }
 
-        $items = $branchJson['items'] ?? null;
-
-        return $items === true || (is_array($items) && ($items === [] || !array_is_list($items)));
+        // An AdditionalItemsValidator (and the TrailingItemsValidator of a prefixItems tuple) only
+        // exists next to the tuple of its own schema object (see ItemsValidatorFactory), so it
+        // claims the indices behind that tuple.
+        return $this->getBranchValidatorsOfType(ArrayItemValidator::class) !== []
+            || $this->getBranchValidatorsOfType(AdditionalItemsValidator::class) !== [];
     }
 
     /**
-     * Count of items in a tuple-form `items` array. Returns 0 when items is absent, boolean,
-     * or schema-form. The tuple claims indices 0..count-1 when the branch succeeds.
+     * Count of items in a tuple (`items` as a list before Draft 2020-12, `prefixItems` from Draft
+     * 2020-12 on), the longest one of the schema objects of the branch. Returns 0 without a tuple.
+     * The tuple claims indices 0..count-1 when the branch succeeds.
      */
     public function getBranchTupleItemsCount(): int
     {
-        return $this->getItemsCoverage()->getTupleLength();
+        $tupleItemsCount = 0;
+
+        foreach ($this->getBranchSchemas() as $branchSchema) {
+            $tupleItemsCount = max(
+                $tupleItemsCount,
+                ArrayItemsCoverage::fromJson($branchSchema->json, $branchSchema->draft)->getTupleLength(),
+            );
+        }
+
+        foreach ($this->getBranchValidatorsOfType(ArrayTupleValidator::class) as $tupleValidator) {
+            $tupleItemsCount = max($tupleItemsCount, count($tupleValidator->getTupleProperties()));
+        }
+
+        return $tupleItemsCount;
     }
 
     /**
-     * True when the branch's trailing-entry keyword (`additionalItems` behind a tuple `items`,
-     * `items` behind a `prefixItems` tuple) evaluates every index at or past the tuple length.
-     * That requires a tuple to sit in front of it: the keyword has no effect at all without one,
-     * so a branch declaring it alone claims nothing rather than claiming the whole array. The
-     * `false` value rejects tail indices instead of evaluating them, so it does not count either.
+     * True when the branch has a `contains` whose matched items count as evaluated (Draft 2020-12 on, see
+     * ArrayContainsValidator::evaluatesItems()). The actual matched indices are collected at runtime by the contains
+     * validator into a local accumulator; the composition template unions that accumulator into the branch's
+     * evaluated set on success.
      *
-     * Deliberately not "does the branch declare a non-false trailing keyword" — that phrasing drops
-     * the tuple precondition and makes a lone `{additionalItems: {...}}` branch credit every index
-     * of the value. The sibling-applicator path applies the same precondition through the same
-     * reading (see {@see ArrayItemsCoverage}); the two must agree, because the same JSON means the
-     * same thing whether it sits on the property or inside one of its composition branches.
-     */
-    public function branchAdditionalItemsCoversTail(): bool
-    {
-        return $this->getItemsCoverage()->tailIsClaimed();
-    }
-
-    private function getItemsCoverage(): ArrayItemsCoverage
-    {
-        return $this->itemsCoverage ??= ArrayItemsCoverage::fromJson($this->jsonSchema->getJson(), $this->draft);
-    }
-
-    /**
-     * True when the branch declares the `contains` keyword. The actual matched indices are
-     * collected at runtime by the contains validator into a local accumulator; the composition
-     * template unions that accumulator into the branch's evaluated set on success.
+     * Asks the validators only, not the JSON of the branch: whether the keyword evaluates items depends on the draft,
+     * which the validator knows. Every `contains` of the branch or of a definition it references has a validator, but
+     * `contains: false`, which matches nothing.
      */
     public function branchHasContains(): bool
     {
-        return array_key_exists('contains', $this->jsonSchema->getJson());
+        foreach ($this->getBranchValidatorsOfType(ArrayContainsValidator::class) as $containsValidator) {
+            if ($containsValidator->evaluatesItems()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
      * True when the branch carries at least one array-side applicator (`items`, `prefixItems`
-     * where the draft registers it, `additionalItems`, `contains`, or an `unevaluatedItems: true`
-     * annotation) and no object-side applicators (`properties`, `additionalProperties`,
+     * where the draft registers it, `additionalItems` behind a tuple `items`, `contains`, or an
+     * `unevaluatedItems: true` annotation) and no object-side applicators (`properties`, `additionalProperties`,
      * `patternProperties`). Drives whether the composition template writes the branch's slot into
      * `_compositionAnnotated`.
      */
     public function branchIsArrayKind(): bool
     {
-        $branchJson = $this->jsonSchema->getJson();
+        $hasArrayApplicator = $this->getBranchTupleItemsCount() > 0
+            || $this->branchClaimsAllIndices()
+            || $this->branchHasContains();
+        $hasObjectApplicator = false;
 
-        $hasArrayApplicator = array_key_exists('contains', $branchJson)
-            || ($branchJson['unevaluatedItems'] ?? null) === true
-            || array_intersect(ArrayItemsCoverage::positionalKeywords($this->draft), array_keys($branchJson)) !== [];
+        foreach ($this->getBranchSchemas() as $branchSchema) {
+            $positionalKeywords = ArrayItemsCoverage::positionalKeywords($branchSchema->draft);
 
-        $hasObjectApplicator = array_key_exists('properties', $branchJson)
-            || array_key_exists('additionalProperties', $branchJson)
-            || array_key_exists('patternProperties', $branchJson);
+            $hasArrayApplicator = $hasArrayApplicator
+                || array_intersect($positionalKeywords, array_keys($branchSchema->json)) !== [];
+
+            $hasObjectApplicator = $hasObjectApplicator
+                || array_key_exists('properties', $branchSchema->json)
+                || array_key_exists('additionalProperties', $branchSchema->json)
+                || array_key_exists('patternProperties', $branchSchema->json);
+        }
 
         return $hasArrayApplicator && !$hasObjectApplicator;
+    }
+
+    /**
+     * The JSON of the branch and, if the branch references a definition, the JSON of the definition (of every
+     * definition along a chain of references), each with its own draft: the JSON of the branch is the reference with
+     * the keywords next to it.
+     *
+     * Reading the keywords of a referenced definition from the validators of the wrapped property only was rejected: a
+     * keyword which accepts every item (`items: true`, `additionalItems: true`) creates no validator, a branch
+     * referencing such a definition credited none of the items it evaluates. Reading the JSON of the wrapped property
+     * was rejected as well: a reference next to other keywords (the type a branch inherits) is merged into a property
+     * built from those keywords, whose JSON doesn't show the definition.
+     *
+     * @return SchemaInDraft[]
+     */
+    private function getBranchSchemas(): array
+    {
+        return [
+            new SchemaInDraft($this->jsonSchema->getJson(), $this->draft, $this->jsonSchema->getLocation()),
+            ...$this->referencedSchemas,
+        ];
+    }
+
+    /**
+     * The validators of the wrapped property of the given type. A branch which references a definition carries the
+     * array keywords of the definition (contains, items, ...) as validators of its property. They complement the JSON
+     * of the definitions (see getBranchSchemas()) for keywords which reach the definition through a composition of it.
+     *
+     * @template T of PropertyValidatorInterface
+     *
+     * @param class-string<T> $validatorClass
+     *
+     * @return T[]
+     */
+    private function getBranchValidatorsOfType(string $validatorClass): array
+    {
+        $validators = [];
+
+        foreach ($this->getWrappedProperty()->getValidators() as $propertyValidator) {
+            if ($propertyValidator->getValidator() instanceof $validatorClass) {
+                $validators[] = $propertyValidator->getValidator();
+            }
+        }
+
+        return $validators;
     }
 
     /**
@@ -377,15 +513,53 @@ class CompositionPropertyDecorator extends PropertyProxy
     }
 
     /**
+     * The PHP literal of the key under which the unevaluatedItems keyword of this branch records the indices it
+     * evaluated, null if the branch has no unevaluatedItems validator of its own (the keyword may as well be declared
+     * by the definition the branch references). The key is the name of the array property the validator was created
+     * for.
+     */
+    public function getEvaluatedItemsKey(): ?string
+    {
+        foreach ($this->getWrappedProperty()->getValidators() as $propertyValidator) {
+            $validator = $propertyValidator->getValidator();
+
+            if ($validator instanceof AbstractUnevaluatedItemsValidator) {
+                return RenderHelper::exportScalar($validator->getArrayPropertyName());
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether the validation of the branch reads or records evaluated indices: the branch, a definition it references
+     * or a composition nested in it carries an unevaluatedItems keyword.
+     *
+     * Such a branch is validated in an evaluation scope of its own, see ComposedItem.phptpl: it starts without any
+     * evaluated index, and the indices it recorded are only handed to the enclosing array if the branch succeeds, also
+     * if the composition as a whole fails. Scoping only a branch with an unevaluatedItems keyword of its own was
+     * rejected: a composition nested in a branch hands the indices of its succeeding branches over, a branch which
+     * fails afterwards (another keyword of the branch rejects the value) would leave them behind for the enclosing
+     * array.
+     */
+    public function tracksEvaluatedItems(): bool
+    {
+        return EvaluatedItemsScope::isTracked($this->getWrappedProperty());
+    }
+
+    /**
      * True when the composition template must build an evaluated-index set for this branch —
-     * either from the branch's own direct array applicators ({@see branchIsArrayKind()}) or
-     * from a composition nested inside the branch ({@see getNestedCompositionSlotKeys()}).
-     * Combines both into one boolean because the template engine's conditional expressions do
-     * not support parenthesised boolean grouping.
+     * either from the branch's own direct array applicators ({@see branchIsArrayKind()}), from
+     * a composition nested inside the branch ({@see getNestedCompositionSlotKeys()}) or from the
+     * unevaluatedItems keyword of the branch itself ({@see getEvaluatedItemsKey()}).
+     * Combines all of them into one boolean because the template engine's conditional expressions
+     * do not support parenthesised boolean grouping.
      */
     public function needsEvaluatedIndexAggregation(): bool
     {
-        return $this->branchIsArrayKind() || $this->getNestedCompositionSlotKeys() !== [];
+        return $this->branchIsArrayKind()
+            || $this->getNestedCompositionSlotKeys() !== []
+            || $this->getEvaluatedItemsKey() !== null;
     }
 
     /**

@@ -1,0 +1,32 @@
+{
+  "type": "object",
+  "$defs": {
+    "idScoped": {
+      "$id": "%s",
+      "type": "object",
+      "properties": {
+        "target": {
+          "$ref": "../ReferencePropertyTest_external/idScopeCollisionTarget.json",
+          "properties": {
+            "note": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    }
+  },
+  "properties": {
+    "target": {
+      "$ref": "../ReferencePropertyTest_external/idScopeCollisionTarget.json",
+      "properties": {
+        "note": {
+          "type": "string"
+        }
+      }
+    },
+    "idScoped": {
+      "$ref": "#/$defs/idScoped"
+    }
+  }
+}

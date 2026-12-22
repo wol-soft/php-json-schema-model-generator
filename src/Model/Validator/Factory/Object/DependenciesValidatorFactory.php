@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator\Factory\Object;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\DeniedPropertyValidator;
@@ -16,6 +17,7 @@ use PHPModelGenerator\Model\Validator\SchemaDependencyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\PcrePattern;
 
 class DependenciesValidatorFactory extends AbstractValidatorFactory
 {
@@ -232,10 +234,18 @@ class DependenciesValidatorFactory extends AbstractValidatorFactory
             $dependencyJsonSchema = $dependencyJsonSchema->withJson(['type' => 'object'] + $dependencyJson);
         }
 
+        // The property name becomes part of a PHP class name, so every character PHP doesn't allow in an identifier
+        // is dropped (credit-card => creditcard). Normalising the name like the property accessors (CreditCard) was
+        // rejected: it would also rename the dependency classes of names which are valid identifiers already
+        // (credit_card), whereas dropping the invalid characters only changes names which can't be rendered today.
         $dependencySchema = $schemaProcessor->processSchema(
             $dependencyJsonSchema,
             $schema->getClassPath(),
-            "{$schema->getClassName()}_{$triggerName}_Dependency",
+            sprintf(
+                '%s_%s_Dependency',
+                $schema->getClassName(),
+                preg_replace('/[^a-zA-Z0-9_\x80-\xff]/', '', $triggerName),
+            ),
             $schema->getSchemaDictionary(),
         );
 
@@ -364,7 +374,7 @@ class DependenciesValidatorFactory extends AbstractValidatorFactory
 
         // A key matching a patternProperties regex is not an additional property.
         foreach (array_keys($json['patternProperties'] ?? []) as $pattern) {
-            if (preg_match('/' . addcslashes((string) $pattern, '/') . '/', $triggerName) === 1) {
+            if (preg_match(PcrePattern::fromSchemaPattern((string) $pattern), $triggerName) === 1) {
                 return null;
             }
         }
@@ -417,6 +427,13 @@ class DependenciesValidatorFactory extends AbstractValidatorFactory
      * A declaration of the dependency schema with a type disjoint from the base declaration is NOT rejected as a
      * contradictory schema (unlike disjoint allOf branches): the dependency schema only applies while the trigger is
      * present, so such a schema is satisfiable and only rejects data containing the trigger and the property.
+     *
+     * A property referencing a definition is detached from the definition first: the transferred property is changed
+     * and a change of the shared property would show up in every property referencing the definition. The reference
+     * may belong to a definition which is still being created (the dependency schema refers to the definition owning
+     * the dependency): the transferred property is registered at once and changed as soon as the reference is
+     * resolved. Registering the transferred property when the reference is resolved was rejected: the property would
+     * be missing from the schema until then.
      */
     private function transferDependencySchemaPropertiesToBaseSchema(Schema $dependencySchema, Schema $schema): void
     {
@@ -425,12 +442,23 @@ class DependenciesValidatorFactory extends AbstractValidatorFactory
                 continue;
             }
 
-            $schema->addProperty(
-                (clone $dependencyProperty)
-                    ->setRequired(false)
-                    ->setType(null)
-                    ->filterValidators(static fn(): bool => false),
-            );
+            $transferredProperty = $dependencyProperty instanceof PropertyProxy
+                ? $dependencyProperty->detach()
+                : clone $dependencyProperty;
+
+            $removeValidation = static fn(): PropertyInterface => $transferredProperty
+                ->setRequired(false)
+                ->setType(null)
+                ->filterValidators(static fn(): bool => false);
+
+            // Registered before the property is added to the schema: the callbacks of the schema (which count the
+            // resolved properties) must see the changed property.
+            $dependencyProperty instanceof PropertyProxy
+                ? $transferredProperty->onResolve($removeValidation)
+                : $removeValidation();
+
+            // Registered as a transferred property (not as a property of the base schema), see PropertyMerger::merge()
+            $schema->addProperty($transferredProperty, SchemaDependencyValidator::class);
         }
     }
 }

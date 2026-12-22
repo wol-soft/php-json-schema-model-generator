@@ -9,6 +9,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ObjectUpdateDependency;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
 use PHPModelGenerator\Utils\RenderHelper;
 
@@ -53,7 +54,7 @@ class SetterValidationRenderer
             return $initialisation . $addedKeyCode;
         }
 
-        $key = var_export($property->getName(), true);
+        $key = RenderHelper::exportScalar($property->getName());
         $addedKeyCode = RenderHelper::indent($addedKeyCode, 1);
         $presentKeyCode = RenderHelper::indent($presentKeyCode, 1);
 
@@ -96,6 +97,20 @@ class SetterValidationRenderer
             && $this->getObjectValidation($property, true)[1] !== '';
     }
 
+    /**
+     * A null provided to the setter of an array which defaults to the empty array becomes the empty array without being
+     * validated, like a null provided to the constructor (see RenderHelper::getEmptyArrayFallbackCondition()). The
+     * object validation of the update still validates the provided null like the constructor does.
+     */
+    private function renderPropertyValidation(PropertyInterface $property): string
+    {
+        $validation = sprintf('$this->_validate%s($value, $modelData)', ucfirst($property->getAttribute()));
+
+        return DefaultArrayToEmptyArrayDecorator::isAppliedTo($property)
+            ? "\$value = \$value === null ? [] : $validation;"
+            : "\$value = $validation;";
+    }
+
     private function renderUpdateValidation(PropertyInterface $property, string $hookCode, bool $keyAdded): string
     {
         [$objectCode, $compositionCode, $dependencyCode, $postCompositionCode] = $this->getObjectValidation(
@@ -110,7 +125,7 @@ class SetterValidationRenderer
             $compositionCode,
             $hookCode,
             $dependencyCode,
-            sprintf('$value = $this->_validate%s($value, $modelData);', ucfirst($property->getAttribute())),
+            $this->renderPropertyValidation($property),
             $postCompositionCode,
             $this->generatorConfiguration->collectErrors()
                 ? "if (\$this->_errorRegistry->getErrors()) {\n    throw \$this->_errorRegistry;\n}"
@@ -162,16 +177,19 @@ class SetterValidationRenderer
         // update), they are applied once the update succeeded (see renderBranchFilteredValueApplication()).
         if ($compositionCalls !== [] && $this->schema->hasMethod('_prepareBranchFilteredValues')) {
             array_unshift($compositionCalls, '$this->_stagedBranchFilteredValues = [];');
+            // array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names
             $compositionCalls[] = sprintf(
                 '$preparedBranchFilteredValues = $this->_prepareBranchFilteredValues(%s, %s);',
                 RenderHelper::varExportArray([$property->getAttribute(true)]),
-                'array_merge($this->_rawModelDataInput, $modelData)',
+                'array_replace($this->_rawModelDataInput, $modelData)',
             );
         }
 
         $dependency = ObjectUpdateDependency::None;
         foreach ($this->schema->getDependencyValidators() as $propertyName => $validators) {
-            if ($propertyName !== $key) {
+            // A numeric property name ("1000") is an integer key of the map: without the cast the dependencies of the
+            // updated property itself are counted as dependencies of another property.
+            if ((string) $propertyName !== $key) {
                 $dependency = $dependency->strongest(ObjectUpdateDependency::ofValidators($validators, $key));
             }
         }
@@ -181,8 +199,8 @@ class SetterValidationRenderer
             $this->dependencyValidation->addMethod($this->schema);
 
             $dependencyCode = sprintf(
-                '$this->_executeDependencyValidators(array_merge($this->_rawModelDataInput, $modelData), [%s]);',
-                var_export($key, true),
+                '$this->_executeDependencyValidators(array_replace($this->_rawModelDataInput, $modelData), [%s]);',
+                RenderHelper::exportScalar($key),
             );
         }
 
@@ -210,7 +228,7 @@ class SetterValidationRenderer
             "\$candidateRawModelDataInput = \$this->_rawModelDataInput;\n"
                 . "\$candidateRawModelDataInput[%s] = \$%s;\n"
                 . '$this->_executePostCompositionValidators($candidateRawModelDataInput);',
-            var_export($property->getName(), true),
+            RenderHelper::exportScalar($property->getName()),
             $property->getAttribute(true),
         );
     }

@@ -11,6 +11,8 @@ use PHPModelGenerator\Exception\Object\MinPropertiesException;
 use PHPModelGenerator\Exception\Object\RegularPropertyAsUnevaluatedPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\BaseProperty;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -240,7 +242,7 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
             new JsonSchema(__FILE__, []),
             'Collect all unevaluated properties provided to the schema',
         ))
-            ->setDefaultValue([])
+            ->setDefaultValue(DefaultValue::fromValue([]))
             ->setInternal(true);
 
         if ($validationProperty->getType()) {
@@ -262,7 +264,7 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
                 $schema->getJsonSchema(),
                 'Cached accessor instance for unevaluated properties',
             ))
-                ->setDefaultValue('null', true)
+                ->setDefaultValue(DefaultValue::fromCode('null'))
                 ->setInternal(true),
         );
         $schema->addAccessorCacheProperty('_unevaluatedPropertiesAccessor');
@@ -388,7 +390,7 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
         $json = $schema->getJsonSchema()->getJson();
         if (isset($json['minProperties'])) {
             $minPropertyValidator = (new PropertyValidator(
-                new Property($schema->getClassName(), null, $schema->getJsonSchema()),
+                new BaseProperty($schema->getClassName(), null, $schema->getJsonSchema()),
                 sprintf(
                     '($updatedPropertiesCount = count($this->_rawModelDataInput) - 1) < %d',
                     $json['minProperties'],

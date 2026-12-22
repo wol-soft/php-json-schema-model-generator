@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
 use JsonSerializable;
+use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Filter\TransformingFilterInterface;
 use PHPModelGenerator\Interfaces\SerializationInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Property\PropertyType;
@@ -25,6 +27,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\RenderedMethod;
 use PHPModelGenerator\Traits\SerializableTrait;
 use PHPModelGenerator\Utils\ArrayItemFilterScope;
+use PHPModelGenerator\Utils\EvaluatedItemsScope;
 use PHPModelGenerator\Utils\FilterReflection;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
@@ -42,6 +45,7 @@ class SerializationPostProcessor extends PostProcessor
             ->addInterface(JsonSerializable::class)
             ->addInterface(SerializationInterface::class);
 
+        $this->assertNestedUnevaluatedItemsAreNotFiltered($schema);
         $this->addSerializeFunctionsForTransformingFilters($schema, $generatorConfiguration);
         $this->addSerializationHookMethod($schema, $generatorConfiguration);
         $this->addSkipNotProvidedPropertiesMap($schema, $generatorConfiguration);
@@ -54,6 +58,27 @@ class SerializationPostProcessor extends PostProcessor
 
         if (isset($json['unevaluatedProperties']) && $json['unevaluatedProperties'] !== false) {
             $this->addUnevaluatedPropertiesTransformingFilterSerializer($schema, $generatorConfiguration);
+        }
+    }
+
+    /**
+     * The unevaluatedItems of an array which is not a property of the model (the elements of the arrays of the
+     * properties, the values of additional and pattern properties) are evaluated per element. The serializer can't
+     * know which indices they evaluated, a filter in there can't be serialized.
+     *
+     * @throws SchemaException
+     */
+    private function assertNestedUnevaluatedItemsAreNotFiltered(Schema $schema): void
+    {
+        $valueProperties = EvaluatedItemsScope::valuePropertiesOf($schema);
+        $nestedArrayProperties = $valueProperties;
+
+        foreach ([...$schema->getProperties(), ...$valueProperties] as $rootProperty) {
+            array_push($nestedArrayProperties, ...EvaluatedItemsScope::elementPropertiesOf($rootProperty));
+        }
+
+        foreach ($nestedArrayProperties as $nestedArrayProperty) {
+            ArrayItemFilterScope::assertUnevaluatedItemsAreNotFiltered($nestedArrayProperty);
         }
     }
 
@@ -78,13 +103,13 @@ class SerializationPostProcessor extends PostProcessor
         if (FilterValidator::requiresSourceTracking($property)) {
             $code[] = sprintf(
                 'switch ($this->_branchFilteredSources[%s] ?? null) {',
-                var_export($property->getName(), true),
+                RenderHelper::exportScalar($property->getName()),
             );
 
             foreach (FilterValidator::branchTransformingFiltersOf($property) as $filterValidator) {
                 array_push(
                     $code,
-                    '    case ' . var_export($filterValidator->getIdentifier(), true) . ':',
+                    '    case ' . RenderHelper::exportScalar($filterValidator->getIdentifier()) . ':',
                     '        ' . $this->renderSerialization($filterValidator),
                 );
             }
@@ -300,9 +325,10 @@ class SerializationPostProcessor extends PostProcessor
      * method of the nested level (see createSlot()). Several declarations may contribute to one slot (the branches of
      * an anyOf): see finishSlot().
      *
-     * The unevaluatedItems of a nested level are not visited. Their indices are tracked per property name
-     * (_evaluatedItemIndices), the nested arrays of all elements would share one entry and the serializer could not
-     * tell which indices the keyword evaluated in which nested array.
+     * The unevaluatedItems of a nested level are not visited. The indices are only kept for the array property of the
+     * model (_evaluatedItemIndices), the evaluation of a nested array hands them back when its element is validated
+     * and the serializer could not tell which indices the keyword evaluated in which nested array. A filter in there
+     * is rejected (see ArrayItemFilterScope::assertUnevaluatedItemsAreNotFiltered()).
      *
      * The indices which have a serializer of their own (`serializedIndices`) are skipped by the serializer of the
      * schema-form items: the slots overlap and may reach the very same filter declaration, the serializer must run
@@ -778,8 +804,12 @@ class SerializationPostProcessor extends PostProcessor
             static fn(PropertyInterface $property): string => $property->getName(),
             array_filter(
                 $schema->getProperties(),
+                // Every stated default is serialized, the null default as well: the schema states the value of a
+                // property which isn't provided. Skipping the null default like a missing one (it isn't assigned by
+                // the class, see DefaultValue::assignedTo()) was rejected: its property was left out of the output
+                // while the property of every other default is serialized.
                 static fn(PropertyInterface $property): bool =>
-                    !$property->isRequired() && !$property->getDefaultValue(),
+                    !$property->isRequired() && $property->getDefaultValue() === null,
             )
         );
 
@@ -790,7 +820,7 @@ class SerializationPostProcessor extends PostProcessor
                 new JsonSchema(__FILE__, []),
                 'Values which might be skipped for serialization if not provided',
             ))
-                ->setDefaultValue($skipNotProvidedValues)
+                ->setDefaultValue(DefaultValue::fromValue($skipNotProvidedValues))
                 ->setInternal(true),
         );
     }

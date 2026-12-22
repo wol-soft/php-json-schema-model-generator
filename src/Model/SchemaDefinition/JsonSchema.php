@@ -8,6 +8,7 @@ use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Utils\ArrayHash;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\SchemaSignatureNormalizer;
 
 class JsonSchema
@@ -59,6 +60,20 @@ class JsonSchema
         'unevaluatedItems',
     ];
 
+    /**
+     * The keywords whose value is a non-negative integer, see normalizeCounts()
+     */
+    private const array COUNT_KEYWORDS = [
+        'minLength',
+        'maxLength',
+        'minItems',
+        'maxItems',
+        'minContains',
+        'maxContains',
+        'minProperties',
+        'maxProperties',
+    ];
+
     protected array $json;
 
     /**
@@ -73,7 +88,8 @@ class JsonSchema
      * Set when an enclosing schema already asserts that the value of this schema is an object: the branches of a
      * composition of an object validate that very value, the schema of a dependency is only ever applied to the object
      * which holds the property, and the target of a class-defining reference is the object of the class. Nothing is
-     * implied by a missing `type` there, so an object-describing schema doesn't need a warning.
+     * implied by a missing `type` there, so an object-describing schema doesn't need a warning, and the untyped
+     * branches of its compositions get the object type handed down (see BranchTypeInheritance).
      *
      * It is carried by the schema instead of being derived from the JSON: the type which the generator hands to a
      * branch is lost next to a `$ref` in the drafts which ignore the siblings of a reference, and the definition behind
@@ -81,6 +97,27 @@ class JsonSchema
      * item, ...) is no such site, navigate() resets the marker.
      */
     private bool $objectAssertedByContext = false;
+
+    /**
+     * Whether the schema was reached through a `$ref`: a definition which can never be valid is rejected wherever it is
+     * referenced, so it is reported with its own pointer instead of the property referencing it. A value below the
+     * schema isn't reached through the reference itself, navigate() resets the marker.
+     */
+    private bool $referenced = false;
+
+    /**
+     * The branches of the compositions of this schema which got the `type` of this schema handed down, as pointers
+     * relative to this schema. navigate() hands the information over to the branch, see $typeInherited.
+     *
+     * @var string[]
+     */
+    private array $branchesInheritingTheType = [];
+
+    /**
+     * Whether the `type` in the JSON was handed down by the schema which owns the composition: the source doesn't
+     * contain it, so no schema pointer may lead to it.
+     */
+    private bool $typeInherited = false;
 
     /**
      * The nearest enclosing $id, normalized to always start with '#' (matching
@@ -122,7 +159,7 @@ class JsonSchema
         private string $pointer = '',
         private ?string $rawSource = null,
     ) {
-        $json = $this->normalizeTypeDeclaration($json);
+        $json = $this->normalizeKeywords($json);
 
         $this->schemaUri = $this->deriveSchemaUri($json);
         $this->json = $json;
@@ -132,6 +169,34 @@ class JsonSchema
         if ($declaredId !== null) {
             $this->baseId = self::normalizeId($declaredId);
         }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function normalizeKeywords(array $json): array
+    {
+        return $this->normalizeTypeDeclaration($this->normalizeCounts($json));
+    }
+
+    /**
+     * JSON Schema decides by the value whether a number is an integer, so `"maxItems": 2.0` is the same limit as
+     * `"maxItems": 2`. The limits are counts in the generated code and integers of the exceptions, thus the float is
+     * replaced by the integer. Converting the value in the validator factories was rejected: post processors read the
+     * limits as well. Any other value is kept, the factories reject it.
+     *
+     * Only the keywords of this node are normalized, for the reason given for the `type`: the same key inside of a
+     * `const`, an `enum` or a `default` is data.
+     */
+    private function normalizeCounts(array $json): array
+    {
+        foreach (self::COUNT_KEYWORDS as $keyword) {
+            if (is_float($json[$keyword] ?? null)) {
+                $json[$keyword] = NumericLiteral::toInteger($json[$keyword]) ?? $json[$keyword];
+            }
+        }
+
+        return $json;
     }
 
     /**
@@ -232,6 +297,38 @@ class JsonSchema
         return $jsonSchema;
     }
 
+    public function isReferenced(): bool
+    {
+        return $this->referenced;
+    }
+
+    public function withReferenced(): JsonSchema
+    {
+        $jsonSchema = clone $this;
+        $jsonSchema->referenced = true;
+
+        return $jsonSchema;
+    }
+
+    /**
+     * @param string[] $branchPointers
+     */
+    public function withBranchesInheritingTheType(array $branchPointers): JsonSchema
+    {
+        $jsonSchema = clone $this;
+        $jsonSchema->branchesInheritingTheType = $branchPointers;
+
+        return $jsonSchema;
+    }
+
+    /**
+     * Whether the schema itself declares a `type`, rather than none or one the owner of the composition handed down
+     */
+    public function declaresType(): bool
+    {
+        return isset($this->json['type']) && !$this->typeInherited;
+    }
+
     /**
      * Whether every value this schema is applied to is known to be an object: the schema declares the object type
      * itself (a list holding only "object" is the same declaration), or an enclosing schema asserts it.
@@ -299,11 +396,19 @@ class JsonSchema
     public function withJson(array $json): JsonSchema
     {
         $jsonSchema = clone $this;
-        $jsonSchema->json = $jsonSchema->normalizeTypeDeclaration($json);
+        $jsonSchema->json = $jsonSchema->normalizeKeywords($json);
         $jsonSchema->booleanValue = null;
         $jsonSchema->schemaUri = $jsonSchema->deriveSchemaUri($json);
 
         return $jsonSchema;
+    }
+
+    /**
+     * Identifies the schema object: the file and the JSON pointer inside of the file
+     */
+    public function getLocation(): string
+    {
+        return $this->file . '#' . $this->pointer;
     }
 
     /**
@@ -327,20 +432,36 @@ class JsonSchema
      * other value below this schema; a caller which navigates to a branch of a composition of an object passes the
      * assertion on explicitly.
      *
+     * A string pointer is trimmed of its surrounding slashes, so the empty string and a lone slash both stay at this
+     * schema. A list of reference tokens is walked as it is instead: an empty token selects the member with the empty
+     * key (RFC 6901), so `['$defs', '']` leads to the schema below the empty key of `$defs`. A caller which holds the
+     * tokens of a pointer (a `$ref` split at its slashes, the key of a member) must pass the list: joining the tokens
+     * into a string would lose every empty token at the start or the end of the pointer.
+     *
+     * @param string | int | string[] $pointer a string pointer or a list of encoded reference tokens
+     *
      * @throws SchemaException
      */
-    public function navigate(string | int $pointer): JsonSchema
+    public function navigate(string | int | array $pointer): JsonSchema
     {
-        $trimmed = trim((string) $pointer, '/');
+        if (is_array($pointer)) {
+            $pathSegments = $pointer;
+        } else {
+            $trimmed = trim((string) $pointer, '/');
+            $pathSegments = $trimmed === '' ? [] : explode('/', $trimmed);
+        }
 
-        if ($trimmed === '') {
+        if ($pathSegments === []) {
             return $this;
         }
 
         $jsonSchema = clone $this;
         $jsonSchema->objectAssertedByContext = false;
+        $jsonSchema->referenced = false;
+        $jsonSchema->typeInherited = in_array(implode('/', $pathSegments), $this->branchesInheritingTheType, true);
+        $jsonSchema->branchesInheritingTheType = [];
 
-        foreach (explode('/', $trimmed) as $pathSegment) {
+        foreach ($pathSegments as $pathSegment) {
             $jsonSchema->pointer .= "/$pathSegment";
             $decodedPathSegment = JsonSchemaUtil::decodePointer($pathSegment);
 
@@ -378,7 +499,7 @@ class JsonSchema
             }
         }
 
-        $jsonSchema->json = $jsonSchema->normalizeTypeDeclaration($jsonSchema->json);
+        $jsonSchema->json = $jsonSchema->normalizeKeywords($jsonSchema->json);
         $jsonSchema->schemaUri = $jsonSchema->deriveSchemaUri($jsonSchema->json);
 
         return $jsonSchema;

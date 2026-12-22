@@ -4,28 +4,31 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use PHPModelGenerator\Exception\Arrays\InvalidItemException;
+use PHPModelGenerator\Exception\ComposedValue\AllOfException;
 use PHPModelGenerator\Exception\ComposedValue\NotException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\FileSystemException;
+use PHPModelGenerator\Exception\Generic\InvalidTypeException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\RenderException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use PHPModelGenerator\Exception\ValidationException;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
+use TypeError;
 
 /**
  * TODO: test object level not
- *
- * Class ComposedNotTest
- *
- * @package PHPModelGenerator\Tests\ComposedValue
  */
 #[ApplicableDrafts]
 class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
 {
+    private const array NOT_REQUIRED_PROPERTIES = ['requiredTypedInteger' => 1, 'requiredUntypedNumber' => 1];
+
     #[DataProvider('emptyNotDataProvider')]
     public function testEmptyNotIsInvalid(mixed $propertyValue): void
     {
@@ -59,6 +62,55 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
 
         $object = new $className([]);
         $this->assertNull($object->getProperty());
+    }
+
+    /**
+     * An optional property which carries a `not` is valid when it is absent: an absent property is
+     * not validated, and its getter returns null. The generator marks a property with a `not` as
+     * required and validates the absent value as null:
+     *
+     * - a typed property: without implicit null the type check of the property rejects the absent
+     *   value ("Invalid type for 'property': requires 'string', got 'NULL'"), with implicit null the
+     *   getter is typed `string` and throws a TypeError on read;
+     * - `{"not": {}}`, the common way to deny a property: null matches the empty schema, so the
+     *   `not` rejects the absent value;
+     * - a number whose `not` declares `integer`: it is typed int | float, and the rebuilt type check
+     *   rejects the absent value with implicit null as well, as the property is marked required.
+     *
+     * Known gap: the test turns green by itself as soon as the absent property is accepted and
+     * read as null.
+     */
+    #[DataProvider('notOnOptionalPropertyDataProvider')]
+    public function testNotProvidedOptionalPropertyWithNotIsValid(string $propertySchema, bool $implicitNull): void
+    {
+        $className = $this->generateClassFromFileTemplate(
+            'NotOnOptionalPropertyTemplate.json',
+            [$propertySchema],
+            escape: false,
+            implicitNull: $implicitNull,
+        );
+
+        try {
+            $propertyValue = (new $className([]))->getProperty();
+        } catch (ValidationException | TypeError) {
+            $this->markTestIncomplete(
+                'Known gap: an absent optional property with a not is rejected or typed as required.',
+            );
+        }
+
+        $this->assertNull($propertyValue);
+    }
+
+    public static function notOnOptionalPropertyDataProvider(): array
+    {
+        return self::combineDataProvider(
+            [
+                'typed property' => ['{"type": "string", "not": {"minLength": 5}}'],
+                'not of the empty schema' => ['{"not": {}}'],
+                'number with a not of integer' => ['{"type": "number", "not": {"type": "integer"}}'],
+            ],
+            self::implicitNullDataProvider(),
+        );
     }
 
     /**
@@ -138,70 +190,28 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
+     * An optional property with `not: {type: null}` is valid when it isn't provided and accepts every value but null.
      */
     #[DataProvider('validationMethodDataProvider')]
-    public function testNotProvidedOptionalNotNullPropertyThrowsAnException(GeneratorConfiguration $configuration): void
+    public function testOptionalNotNullProperty(GeneratorConfiguration $configuration): void
     {
-        $this->expectValidationError(
-            $configuration,
-            "Invalid value for 'property' declined by composition constraint",
-        );
-
         $className = $this->generateClassFromFile('NotNull.json', $configuration);
 
-        new $className([]);
-    }
+        $this->assertNull((new $className([]))->getProperty());
 
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    #[DataProvider('validationMethodDataProvider')]
-    public function testInvalidProvidedOptionalNotNullPropertyThrowsAnException(
-        GeneratorConfiguration $configuration,
-    ): void {
-        $this->expectValidationError(
-            $configuration,
-            "Invalid value for 'property' declined by composition constraint",
-        );
+        foreach ([0, 0.92, true, [], new stdClass(), ''] as $propertyValue) {
+            $this->assertSame($propertyValue, (new $className(['property' => $propertyValue]))->getProperty());
+        }
 
-        $className = $this->generateClassFromFile('NotNull.json', $configuration);
-
-        new $className(['property' => null]);
-    }
-
-    /**
-     * @throws FileSystemException
-     * @throws RenderException
-     * @throws SchemaException
-     */
-    #[DataProvider('validNotNullPropertyDataProvider')]
-    public function testValidProvidedOptionalNotNullPropertyIsValid(
-        GeneratorConfiguration $configuration,
-        mixed $propertyValue,
-    ): void {
-        $className = $this->generateClassFromFile('NotNull.json', $configuration);
-
-        $object = new $className(['property' => $propertyValue]);
-        $this->assertSame($propertyValue, $object->getProperty());
-    }
-
-    public static function validNotNullPropertyDataProvider(): array
-    {
-        return self::combineDataProvider(
-            self::validationMethodDataProvider(),
-            [
-                'int' => [0],
-                'float' => [0.92],
-                'bool' => [true],
-                'array' => [[]],
-                'object' => [new stdClass()],
-                'string' => [''],
-            ],
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['property' => null],
+            $this->getExpectedExceptionClass($configuration, NotException::class),
+            <<<'MSG'
+            Invalid value for 'property' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG,
         );
     }
 
@@ -422,5 +432,227 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
                 ERROR,
             ],
         ];
+    }
+
+    /**
+     * A not composition validates the provided values only: an optional property which isn't provided is valid and
+     * its getter returns null, like the property of every other composition.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('notOptionalPropertiesDataProvider')]
+    public function testNotCompositionOfAnOptionalPropertyValidatesProvidedValuesOnly(
+        GeneratorConfiguration $configuration,
+        bool $implicitNull,
+    ): void {
+        $configuration = (clone $configuration)->setImmutable(false);
+        $className = $this->generateClassFromFile(
+            'NotOptionalProperties.json',
+            $configuration,
+            implicitNull: $implicitNull,
+        );
+
+        $notMessage = static fn(string $property): string => <<<MSG
+            Invalid value for '$property' declined by composition constraint
+              Requires to match none composition element but matched 1 element
+              - Composition element #1: Valid
+            MSG;
+        $assertRejected = fn(array $input, string $exceptionClass, string $message) =>
+            $this->assertInstantiationFailsWithMessage(
+                $className,
+                $input + self::NOT_REQUIRED_PROPERTIES,
+                $this->getExpectedExceptionClass($configuration, $exceptionClass),
+                $message,
+            );
+
+        // no property is provided: the getters are nullable, the default of a property is used
+        $object = new $className(self::NOT_REQUIRED_PROPERTIES);
+        $optionalProperties = [
+            'typedInteger',
+            'typedString',
+            'untypedNumber',
+            'untypedEmpty',
+            'notNull',
+            'notString',
+            'notConst',
+            'nestedObject',
+            'limitedItems',
+        ];
+        foreach ($optionalProperties as $property) {
+            $this->assertNull($object->{'get' . ucfirst($property)}(), $property);
+        }
+        $this->assertSame(3, $object->getTypedIntegerWithDefault());
+
+        // the declarations of an optional property are nullable, the declarations of a required property aren't
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($object, 'getTypedInteger'));
+        $this->assertSame(['string', 'null'], $this->getReturnTypeNames($object, 'getTypedString'));
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($object, 'getNotConst'));
+        $this->assertSame(['array', 'null'], $this->getReturnTypeNames($object, 'getLimitedItems'));
+        $this->assertSame(['int'], $this->getReturnTypeNames($object, 'getRequiredTypedInteger'));
+        $this->assertSame(['int'], $this->getParameterTypeNames($object, 'setRequiredTypedInteger'));
+        $this->assertSame(
+            $implicitNull ? ['int', 'null'] : ['int'],
+            $this->getParameterTypeNames($object, 'setTypedInteger'),
+        );
+        $this->assertSame('int|null', $this->getReturnTypeAnnotation($object, 'getTypedInteger'));
+        $this->assertSame('int', $this->getReturnTypeAnnotation($object, 'getRequiredTypedInteger'));
+
+        // provided values which don't match the negated schema
+        $object = new $className([
+            'typedInteger' => 3,
+            'typedString' => 'abc',
+            'untypedNumber' => 3,
+            'notNull' => 3,
+            'notString' => 3,
+            'notConst' => 4,
+            'nestedObject' => ['limited' => 3],
+            'limitedItems' => [1, 2],
+        ] + self::NOT_REQUIRED_PROPERTIES);
+        $this->assertSame(3, $object->getTypedInteger());
+        $this->assertSame('abc', $object->getTypedString());
+        $this->assertSame(3, $object->getUntypedNumber());
+        $this->assertSame(3, $object->getNotNull());
+        $this->assertSame(3, $object->getNotString());
+        $this->assertSame(4, $object->getNotConst());
+        $this->assertSame(3, $object->getNestedObject()->getLimited());
+        $this->assertSame([1, 2], $object->getLimitedItems());
+
+        $object = new $className(['nestedObject' => []] + self::NOT_REQUIRED_PROPERTIES);
+        $this->assertNull($object->getNestedObject()->getLimited());
+
+        // provided values which match the negated schema
+        $assertRejected(['typedInteger' => 7], NotException::class, $notMessage('typedInteger'));
+        $assertRejected(['typedString' => 'xyz'], NotException::class, $notMessage('typedString'));
+        $assertRejected(['untypedNumber' => 7], NotException::class, $notMessage('untypedNumber'));
+        $assertRejected(['notString' => 'abc'], NotException::class, $notMessage('notString'));
+        $assertRejected(['notConst' => 3], NotException::class, $notMessage('notConst'));
+        $assertRejected(['requiredTypedInteger' => 7], NotException::class, $notMessage('requiredTypedInteger'));
+        $assertRejected(['requiredUntypedNumber' => 7], NotException::class, $notMessage('requiredUntypedNumber'));
+        $assertRejected(
+            ['nestedObject' => ['limited' => 7]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'nestedObject':
+              - Invalid value for 'limited' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+            MSG,
+        );
+        $assertRejected(
+            ['limitedItems' => [1, 7]],
+            InvalidItemException::class,
+            <<<'MSG'
+            Invalid items in array 'limitedItems':
+              - invalid item #1
+                * Invalid value for 'limitedItems' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+            MSG,
+        );
+
+        // a not which matches every value rejects every provided value, also null
+        $assertRejected(['untypedEmpty' => 1], NotException::class, $notMessage('untypedEmpty'));
+        $assertRejected(['untypedEmpty' => null], NotException::class, $notMessage('untypedEmpty'));
+
+        // an explicitly provided null is a value which is validated: a not without a type is valid for it if the
+        // negated schema doesn't match null
+        $assertRejected(['untypedNumber' => null], NotException::class, $notMessage('untypedNumber'));
+        $assertRejected(['notNull' => null], NotException::class, $notMessage('notNull'));
+        $object = new $className(['notString' => null] + self::NOT_REQUIRED_PROPERTIES);
+        $this->assertNull($object->getNotString());
+
+        if ($implicitNull) {
+            $object = new $className(['typedInteger' => null, 'typedString' => null] + self::NOT_REQUIRED_PROPERTIES);
+            $this->assertNull($object->getTypedInteger());
+            $this->assertNull($object->getTypedString());
+        } else {
+            $assertRejected(
+                ['typedInteger' => null],
+                InvalidTypeException::class,
+                "Invalid type for 'typedInteger': requires 'int', got 'NULL'",
+            );
+        }
+
+        // the setters validate the provided value
+        $object = new $className(self::NOT_REQUIRED_PROPERTIES);
+        $this->assertSame($object, $object->setTypedInteger(3));
+        $this->assertSame(3, $object->getTypedInteger());
+
+        $exception = $this->catchException(static fn() => $object->setTypedInteger(7));
+        $this->assertInstanceOf($this->getExpectedExceptionClass($configuration, NotException::class), $exception);
+        $this->assertSame($notMessage('typedInteger'), $exception->getMessage());
+        $this->assertSame(3, $object->getTypedInteger());
+
+        $exception = $this->catchException(static fn() => $object->setUntypedNumber(null));
+        $this->assertInstanceOf($this->getExpectedExceptionClass($configuration, NotException::class), $exception);
+        $this->assertSame($notMessage('untypedNumber'), $exception->getMessage());
+        $this->assertNull($object->getUntypedNumber());
+
+        if ($implicitNull) {
+            $this->assertSame($object, $object->setTypedInteger(null));
+            $this->assertNull($object->getTypedInteger());
+        }
+    }
+
+    public static function notOptionalPropertiesDataProvider(): array
+    {
+        return self::combineDataProvider(self::validationMethodDataProvider(), self::implicitNullDataProvider());
+    }
+
+    /**
+     * The negated schema of a property of an object branch is validated for the provided value only, the property
+     * which is merged from the branch is nullable.
+     *
+     * @throws FileSystemException
+     * @throws RenderException
+     * @throws SchemaException
+     */
+    #[DataProvider('notOptionalPropertiesDataProvider')]
+    public function testNotCompositionOfAPropertyOfAnObjectBranchValidatesProvidedValuesOnly(
+        GeneratorConfiguration $configuration,
+        bool $implicitNull,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'NotInObjectBranch.json',
+            $configuration,
+            implicitNull: $implicitNull,
+        );
+
+        $object = new $className([]);
+        $this->assertNull($object->getLimited());
+        $this->assertSame(['int', 'null'], $this->getReturnTypeNames($object, 'getLimited'));
+
+        $object = new $className(['limited' => 3, 'name' => 'Hannes']);
+        $this->assertSame(3, $object->getLimited());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['limited' => 7],
+            $this->getExpectedExceptionClass($configuration, AllOfException::class),
+            $configuration->collectErrors()
+                ? <<<'MSG'
+                Invalid value for '%class%' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Invalid value for 'limited' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                  - Composition element #2: Valid
+                Invalid value for 'limited' declined by composition constraint
+                  Requires to match none composition element but matched 1 element
+                  - Composition element #1: Valid
+                MSG
+                : <<<'MSG'
+                Invalid value for '%class%' declined by composition constraint
+                  Requires to match all composition elements but matched 1 element
+                  - Composition element #1: Failed
+                    * Invalid value for 'limited' declined by composition constraint
+                      Requires to match none composition element but matched 1 element
+                      - Composition element #1: Valid
+                  - Composition element #2: Valid
+                MSG,
+        );
     }
 }

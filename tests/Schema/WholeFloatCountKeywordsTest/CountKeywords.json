@@ -1,0 +1,57 @@
+{
+  "type": "object",
+  "properties": {
+    "string": {
+      "type": "string",
+      "minLength": 2.0,
+      "maxLength": 3.0
+    },
+    "array": {
+      "type": "array",
+      "minItems": 2.0,
+      "maxItems": 3.0
+    },
+    "contains": {
+      "type": "array",
+      "contains": {
+        "type": "integer"
+      },
+      "minContains": 2.0,
+      "maxContains": 3.0
+    },
+    "optionalContains": {
+      "type": "array",
+      "contains": {
+        "type": "integer"
+      },
+      "minContains": 0.0
+    },
+    "noMatch": {
+      "type": "array",
+      "contains": false,
+      "minContains": 0.0
+    },
+    "object": {
+      "type": "object",
+      "minProperties": 1.0,
+      "maxProperties": 2.0
+    },
+    "branch": {
+      "anyOf": [
+        {
+          "type": "string",
+          "minLength": 2.0
+        },
+        {
+          "type": "array",
+          "maxItems": 1.0
+        }
+      ]
+    },
+    "constant": {
+      "const": {
+        "maxLength": 2.0
+      }
+    }
+  }
+}

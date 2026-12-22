@@ -1,0 +1,101 @@
+{
+  "type": "object",
+  "definitions": {
+    "reachable": {
+      "anyOf": [
+        {
+          "required": [
+            "mail"
+          ]
+        },
+        {
+          "required": [
+            "phone"
+          ]
+        }
+      ]
+    },
+    "allowed": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/reachable"
+        },
+        {
+          "not": {
+            "required": [
+              "blocked"
+            ]
+          }
+        }
+      ]
+    },
+    "named": {
+      "anyOf": [
+        {
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      ]
+    }
+  },
+  "properties": {
+    "typed": {
+      "$ref": "#/definitions/reachable",
+      "type": "object"
+    },
+    "nested": {
+      "$ref": "#/definitions/allowed",
+      "type": "object",
+      "description": "The definition references a composition itself"
+    },
+    "structural": {
+      "$ref": "#/definitions/reachable",
+      "type": "object",
+      "properties": {
+        "age": {
+          "type": "integer"
+        }
+      }
+    },
+    "closed": {
+      "$ref": "#/definitions/named",
+      "type": "object",
+      "unevaluatedProperties": false
+    },
+    "members": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/reachable",
+        "type": "object"
+      }
+    },
+    "conditional": {
+      "type": "object",
+      "if": {
+        "required": [
+          "person"
+        ]
+      },
+      "then": {
+        "$ref": "#/definitions/reachable"
+      },
+      "else": {
+        "$ref": "#/definitions/allowed"
+      }
+    }
+  },
+  "if": {
+    "required": [
+      "contact"
+    ]
+  },
+  "then": {
+    "$ref": "#/definitions/reachable"
+  }
+}

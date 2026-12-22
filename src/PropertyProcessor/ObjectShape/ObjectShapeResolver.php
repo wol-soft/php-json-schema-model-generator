@@ -7,6 +7,7 @@ namespace PHPModelGenerator\PropertyProcessor\ObjectShape;
 use Closure;
 use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
@@ -63,9 +64,16 @@ class ObjectShapeResolver
      *                                                             Without a resolver every
      *                                                             `$ref`-bearing schema
      *                                                             classifies as Undecidable.
+     * @param Closure(string, string): ?JsonSchema|null $referenceSchemaResolver Resolves a `$ref`
+     *        string against a base (the nearest enclosing $id) to its target with its schema
+     *        pointer, for locateObjectAssertion(). Without it no assertion behind a reference is
+     *        located.
      */
-    public function __construct(Draft $draft, private readonly ?Closure $refResolver = null)
-    {
+    public function __construct(
+        Draft $draft,
+        private readonly ?Closure $refResolver = null,
+        private readonly ?Closure $referenceSchemaResolver = null,
+    ) {
         $objectType = $draft->hasType('object') ? $draft->getTypes()['object'] : null;
         $registeredKeywords = $objectType !== null ? array_keys($objectType->getModifiers()) : [];
 
@@ -94,6 +102,8 @@ class ObjectShapeResolver
         return new self(
             $draft,
             static fn(string $reference): array|bool|null => $dictionary->peekReference($reference, $schemaProcessor),
+            static fn(string $reference, string $baseId): ?JsonSchema =>
+                $dictionary->peekReferenceSchema($reference, $schemaProcessor, $baseId),
         );
     }
 
@@ -105,6 +115,99 @@ class ObjectShapeResolver
             BranchObjectShape::Blocking, BranchObjectShape::Neutral => ObjectShape::NotObject,
             BranchObjectShape::Undecidable => ObjectShape::Undecidable,
         };
+    }
+
+    /**
+     * The schema pointer of a `type` which makes $schema assert an object (see resolve()), null if
+     * $schema asserts none. The generator handles a schema which asserts an object through its
+     * compositions (e.g. an allOf with a branch declaring the object type) like one which declares
+     * the type itself, so it rejects every other value with a type error. The error belongs to the
+     * `type` which asserts the object: the schema itself contains none. Of several `type` keywords
+     * asserting the object the first one is chosen (an allOf branch before a later one, the first
+     * branch of an anyOf or a oneOf whose every branch asserts the object, the `then` of a
+     * conditional whose `then` and `else` assert it), as a value which is no object violates each
+     * of them. Locating the type error at the allOf itself was rejected: the allOf reports the
+     * violations of its branches with an exception of its own, the type error is raised by the
+     * type check of the property, which the `type` of the branch caused.
+     *
+     * The search follows the rules of classify(), so it only descends into a component which
+     * asserts the object by itself: the first branch of an anyOf declaring the object type is no
+     * location if another branch of the anyOf accepts a string.
+     */
+    public function locateObjectAssertion(JsonSchema $schema): ?string
+    {
+        return $this->locate($schema, []);
+    }
+
+    /**
+     * @param string[] $visitedReferences see classify()
+     */
+    private function locate(JsonSchema $schema, array $visitedReferences): ?string
+    {
+        $json = $schema->isBooleanSchema() ? $schema->getBooleanValue() : $schema->getJson();
+
+        // An asserting schema is a JSON object without a filter, see classify()
+        if ($this->classify($json, $visitedReferences) !== BranchObjectShape::Asserting) {
+            return null;
+        }
+
+        if (array_key_exists('$ref', $json)) {
+            return $this->locateBehindReference($schema, $visitedReferences);
+        }
+
+        if (array_key_exists('type', $json)) {
+            return $schema->getPointer() . '/type';
+        }
+
+        foreach (self::COMPOSITION_KEYWORDS as $compositionKeyword) {
+            if (
+                !isset($json[$compositionKeyword])
+                || !is_array($json[$compositionKeyword])
+                || $this->classify([$compositionKeyword => $json[$compositionKeyword]], $visitedReferences)
+                    !== BranchObjectShape::Asserting
+            ) {
+                continue;
+            }
+
+            foreach (array_keys($json[$compositionKeyword]) as $index) {
+                $location = $this->locate($schema->navigate("$compositionKeyword/$index"), $visitedReferences);
+
+                if ($location !== null) {
+                    return $location;
+                }
+            }
+        }
+
+        // A conditional asserts the object only if its `then` and its `else` do
+        if (
+            isset($json['if'])
+            && $this->classifyIfThenElse($json, $visitedReferences) === BranchObjectShape::Asserting
+        ) {
+            return $this->locate($schema->navigate('then'), $visitedReferences);
+        }
+
+        return null;
+    }
+
+    /**
+     * The target of the reference is searched first. The keywords next to the reference are searched
+     * only in the drafts which apply them alongside the reference, like classifyReference() does.
+     *
+     * @param string[] $visitedReferences see classify()
+     */
+    private function locateBehindReference(JsonSchema $schema, array $visitedReferences): ?string
+    {
+        $json = $schema->getJson();
+        $target = $this->referenceSchemaResolver === null
+            ? null
+            : ($this->referenceSchemaResolver)($json['$ref'], $schema->getBaseId());
+        $location = $target === null ? null : $this->locate($target, [...$visitedReferences, $json['$ref']]);
+
+        if ($location !== null || $this->referenceSuppressesSiblings) {
+            return $location;
+        }
+
+        return $this->locate($schema->withJson(array_diff_key($json, ['$ref' => null])), $visitedReferences);
     }
 
     /**

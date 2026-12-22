@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "definitions": {
+    "node": {
+      "type": "number",
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "$ref": "#/definitions/node"
+        }
+      ]
+    }
+  },
+  "properties": {
+    "value": {
+      "$ref": "#/definitions/node"
+    }
+  }
+}

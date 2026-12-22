@@ -1,3 +1,4 @@
 // The values which are part of an update (setter, populate) don't contain the stored values of the model.
-$value = array_merge($this->_rawModelDataInput, $modelData);
+{# array_replace, not array_merge: array_merge renumbers the integer keys of numeric property names #}
+$value = array_replace($this->_rawModelDataInput, $modelData);
 {{ viewHelper.resolvePropertyDecorator(nestedProperty, false, 0) }}

@@ -8,6 +8,7 @@ use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Draft\Draft_07;
 use PHPModelGenerator\Draft\Draft_2019_09;
 use PHPModelGenerator\Draft\DraftInterface;
+use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -478,5 +479,107 @@ class ObjectShapeResolverTest extends TestCase
                 ObjectShape::NotObject,
             ],
         ];
+    }
+
+    /**
+     * locateObjectAssertion() leads to the first `type` which makes the schema assert an object. It descends only into
+     * a component which asserts the object by itself, follows a reference into its target and, in the drafts which
+     * apply them, into the keywords next to the reference. A schema which asserts no object has no location.
+     */
+    #[DataProvider('objectAssertionLocationDataProvider')]
+    public function testLocateObjectAssertion(DraftInterface $draft, array $json, ?string $expectedPointer): void
+    {
+        $document = [
+            'definitions' => [
+                'person' => self::PERSON_OBJECT,
+                'bare' => self::BARE_VALIDATORS,
+                'alias' => ['$ref' => '#/definitions/person'],
+            ],
+            'properties' => [
+                'value' => $json,
+            ],
+        ];
+        $documentSchema = new JsonSchema('/path/to/schema.json', $document);
+
+        $resolver = new ObjectShapeResolver(
+            $draft->getDefinition()->build(),
+            static fn(string $reference): array => $documentSchema->navigate(ltrim($reference, '#'))->getJson(),
+            static fn(string $reference): JsonSchema => $documentSchema->navigate(ltrim($reference, '#')),
+        );
+
+        $this->assertSame(
+            $expectedPointer,
+            $resolver->locateObjectAssertion($documentSchema->navigate('properties/value')),
+        );
+    }
+
+    public static function objectAssertionLocationDataProvider(): array
+    {
+        return [
+            // the type of the schema itself
+            'declared type' => [new Draft_07(), ['type' => 'object'], '/properties/value/type'],
+            // a branch which describes an object only (no type) is skipped
+            'second allOf branch' => [
+                new Draft_07(),
+                ['allOf' => [self::BARE_VALIDATORS, ['type' => 'object']]],
+                '/properties/value/allOf/1/type',
+            ],
+            // every branch of the oneOf asserts the object, the first one is chosen. The anyOf is searched before, but
+            // doesn't assert an object (its second branch accepts every value which is no object): its first branch is
+            // no location although it declares the type
+            'oneOf of objects next to an anyOf describing an object' => [
+                new Draft_07(),
+                [
+                    'anyOf' => [['type' => 'object'], self::BARE_VALIDATORS],
+                    'oneOf' => [['type' => 'object', 'required' => ['a']], ['type' => 'object']],
+                ],
+                '/properties/value/oneOf/0/type',
+            ],
+            // then and else assert the object, the then is chosen
+            'conditional' => [
+                new Draft_07(),
+                ['if' => ['required' => ['a']], 'then' => ['type' => 'object'], 'else' => ['type' => 'object']],
+                '/properties/value/then/type',
+            ],
+            // the type of the definition behind a chain of references
+            'reference chain' => [
+                new Draft_07(),
+                ['allOf' => [['$ref' => '#/definitions/alias']]],
+                '/definitions/person/type',
+            ],
+            // the target describes an object only, the type next to the reference asserts it
+            'type next to a reference to a describing definition' => [
+                new Draft_2019_09(),
+                ['$ref' => '#/definitions/bare', 'type' => 'object'],
+                '/properties/value/type',
+            ],
+            // Draft 07 ignores the type next to the reference, the schema describes an object only
+            'type next to a reference ignored by draft 07' => [
+                new Draft_07(),
+                ['$ref' => '#/definitions/bare', 'type' => 'object'],
+                null,
+            ],
+            // a describing schema asserts no object
+            'describing schema' => [new Draft_07(), self::BARE_VALIDATORS, null],
+        ];
+    }
+
+    /**
+     * Without a resolver of the targets of references, no assertion behind a reference is located: the resolver of the
+     * raw JSON classifies the reference, but can't tell where the target is.
+     */
+    public function testObjectAssertionBehindAReferenceIsNotLocatedWithoutASchemaResolver(): void
+    {
+        $documentSchema = new JsonSchema(
+            '/path/to/schema.json',
+            ['properties' => ['value' => ['allOf' => [['$ref' => '#/definitions/person']]]]],
+        );
+
+        $resolver = new ObjectShapeResolver(
+            self::draft(),
+            static fn(string $reference): array => self::PERSON_OBJECT,
+        );
+
+        $this->assertNull($resolver->locateObjectAssertion($documentSchema->navigate('properties/value')));
     }
 }

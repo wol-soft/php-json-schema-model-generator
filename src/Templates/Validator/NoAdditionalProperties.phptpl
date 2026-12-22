@@ -6,7 +6,7 @@ $additionalProperties =  (static function () use ($modelData): array {
         $additionalProperties = array_filter(
             $additionalProperties,
             static function (string $property): bool {
-                return preg_match('/{{ pattern }}/', $property) !== 1;
+                return preg_match({{ pattern }}, $property) !== 1;
             }
         );
     {% endif %}

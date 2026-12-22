@@ -13,18 +13,11 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDe
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class SchemaDependencyValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class SchemaDependencyValidator extends PropertyTemplateValidator implements
     DependencyValidatorInterface,
     ObjectUpdateDependentValidatorInterface
 {
     /**
-     * SchemaDependencyValidator constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(SchemaProcessor $schemaProcessor, PropertyInterface $property, Schema $schema)

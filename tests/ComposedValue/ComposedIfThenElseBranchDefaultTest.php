@@ -98,8 +98,8 @@ class ComposedIfThenElseBranchDefaultTest extends AbstractPHPModelGeneratorTestC
     {
         $this->expectException(SchemaException::class);
         $this->expectExceptionMessageMatches(
-            "#Conflicting default values for property 'value' under if/then/else composition"
-                . " in file .+: root='root-default', else='else-default'\\.#",
+            "#^Conflicting default values for property 'value' under if/then/else composition"
+                . ' in file .+\\.json: root="root-default", else="else-default" at line \\d+, column \\d+$#',
         );
 
         $this->generateClassFromFile('IfElseOnlyRootDefaultConflict.json', new GeneratorConfiguration());

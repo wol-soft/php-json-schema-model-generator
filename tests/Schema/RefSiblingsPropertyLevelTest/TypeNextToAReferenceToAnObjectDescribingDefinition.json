@@ -1,0 +1,43 @@
+{
+  "type": "object",
+  "$defs": {
+    "named": {
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "atLeastTwo": {
+      "minProperties": 2
+    }
+  },
+  "properties": {
+    "string": {
+      "$ref": "#/$defs/named",
+      "type": "string",
+      "minLength": 2
+    },
+    "nullableString": {
+      "$ref": "#/$defs/named",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "objectOrString": {
+      "$ref": "#/$defs/named",
+      "type": [
+        "object",
+        "string"
+      ]
+    },
+    "arrayOrObject": {
+      "$ref": "#/$defs/atLeastTwo",
+      "type": [
+        "array",
+        "object"
+      ]
+    }
+  }
+}

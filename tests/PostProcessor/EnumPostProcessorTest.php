@@ -15,12 +15,12 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\EnumPostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\DraftRunContext;
+use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionEnum;
 use TypeError;
 use UnitEnum;
-use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-use PHPUnit\Framework\Attributes\DataProvider;
 
 #[ApplicableDrafts]
 class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
@@ -168,7 +168,7 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public function testUnmappedEnumThrowsAnException(string $enumValues): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("Unmapped enum property in file");
+        $this->expectExceptionMessageMatches('/^Unmapped enum property in file .+\.json at line 1, column 43$/');
 
         $this->addPostProcessor();
 
@@ -203,7 +203,7 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public function testInvalidEnumMapThrowsAnException(string $enumValues, string $enumMap): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("invalid enum map property in file");
+        $this->expectExceptionMessageMatches('/^invalid enum map property in file .+\.json at line 1, column 43$/');
 
         $this->addPostProcessor();
 
@@ -213,15 +213,102 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public static function invalidEnumMapThrowsAnExceptionDataProvider(): array
     {
         return [
-            'invalid map (int)'                 => ['[0, 1, 2]',       '100'],
-            'invalid map (array)'               => ['[0, 1, 2]',       '[0, 1, 2]'],
-            'missing mapped elements (int)'     => ['[0, 1, 2]',       '{"a": 0, "b": 1}'],
-            'too many mapped elements (int)'    => ['[0, 1]',          '{"a": 0, "b": 1, "c": 2}'],
-            'wrong elements mapped (int)'       => ['[0, 1]',          '{"a": 0, "c": 2}'],
-            'missing mapped elements (string)'  => ['["a", "b", "c"]', '{"x": "a", "y": "b"}'],
-            'too many mapped elements (string)' => ['["a", "b"]',      '{"x": "a", "y": "b", "z": "c"}'],
-            'wrong elements mapped (string)'    => ['["a", "b"]',      '{"x": "a", "y": "c"}'],
+            // the map is no object with the case names as keys
+            'invalid map (int)'                  => ['[0, 1, 2]',       '100'],
+            'invalid map (array)'                => ['[0, 1, 2]',       '[0, 1, 2]'],
+            // a value of the enum has no entry
+            'missing mapped elements (int)'      => ['[0, 1, 2]',       '{"a": 0, "b": 1}'],
+            'missing mapped elements (string)'   => ['["a", "b", "c"]', '{"x": "a", "y": "b"}'],
+            'missing mapped elements (mixed)'    => ['["a", 1, true]',  '{"Yes": true, "Alpha": "a"}'],
+            // an entry maps a value which is no value of the enum
+            'too many mapped elements (int)'     => ['[0, 1]',          '{"a": 0, "b": 1, "c": 2}'],
+            'too many mapped elements (string)'  => ['["a", "b"]',      '{"x": "a", "y": "b", "z": "c"}'],
+            'wrong elements mapped (int)'        => ['[0, 1]',          '{"a": 0, "c": 2}'],
+            'wrong elements mapped (string)'     => ['["a", "b"]',      '{"x": "a", "y": "c"}'],
+            // the string '1' equals the enum value 1 in a loose comparison only
+            'loosely equal value mapped (mixed)' => ['["a", 1]',        '{"One": "1", "Alpha": "a"}'],
+            // every value is mapped, but one of them by two entries
+            'value mapped twice (int)'           => ['[0, 1]',          '{"a": 0, "b": 0, "c": 1}'],
         ];
+    }
+
+    /**
+     * The enum-map is valid if it maps every value of the enum exactly once, whatever the order of its entries.
+     *
+     * @param array<string, mixed> $expectedCases The name of each case and the value it maps
+     */
+    #[DataProvider('validEnumMapInAnyOrderDataProvider')]
+    public function testValidEnumMapIsAcceptedInAnyOrder(
+        string $enumValues,
+        string $enumMap,
+        array $expectedCases,
+    ): void {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFileTemplate(
+            'EnumPropertyMapped.json',
+            [$enumValues, $enumMap],
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            false,
+        );
+
+        foreach ($expectedCases as $caseName => $value) {
+            $enumCase = (new $className(['property' => $value]))->getProperty();
+
+            $this->assertSame($caseName, $enumCase->name);
+            $this->assertSame($value, $enumCase->value());
+        }
+    }
+
+    public static function validEnumMapInAnyOrderDataProvider(): array
+    {
+        return [
+            // the entries of the map in the order of the enum values
+            'mixed values in the order of the enum' => [
+                '["a", 1, true]',
+                '{"Alpha": "a", "One": 1, "Yes": true}',
+                ['Alpha' => 'a', 'One' => 1, 'Yes' => true],
+            ],
+            // the reverse order: a check which depends on the order of the entries rejects it
+            'mixed values in reverse order' => [
+                '["a", 1, true]',
+                '{"Yes": true, "One": 1, "Alpha": "a"}',
+                ['Yes' => true, 'One' => 1, 'Alpha' => 'a'],
+            ],
+            // values which are equal in a loose comparison are mapped to cases of their own
+            'loosely equal values in another order' => [
+                '[1, "1", true, 0]',
+                '{"Yes": true, "Text": "1", "Zero": 0, "One": 1}',
+                ['Yes' => true, 'Text' => '1', 'Zero' => 0, 'One' => 1],
+            ],
+        ];
+    }
+
+    /**
+     * The integer 1 can't be a value of the string property: it is left out of the enum, its entry in the enum-map is
+     * never used. The map is valid, as it maps every value of the enum once. A check which compares the number of
+     * entries with the number of remaining values rejects it.
+     */
+    public function testEnumMapEntryOfAValueLeftOutForItsTypeIsAccepted(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'EnumPropertyMappedWithType.json',
+            (new GeneratorConfiguration())->setCollectErrors(false)->setGenerationTimeValueValidation(false),
+        );
+
+        $enumCase = (new $className(['property' => 'a']))->getProperty();
+        $this->assertSame('Alpha', $enumCase->name);
+        $this->assertSame(['Alpha'], array_map(fn(UnitEnum $case): string => $case->name, $enumCase::cases()));
+
+        $this->expectException(InvalidTypeException::class);
+        $this->expectExceptionMessageMatches(
+            "/^Invalid type for 'property': requires \['EnumPostProcessorTest_\w+Property', 'string'\], "
+                . "got 'integer'$/",
+        );
+
+        new $className(['property' => 1]);
     }
 
     public function testIntOnlyEnum(): void
@@ -287,6 +374,156 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->expectException(EnumException::class);
         $this->expectExceptionMessage("Value for 'property' must be one of [10,100,null], got 1");
         $object->setProperty(1);
+    }
+
+    /**
+     * The numbers of an enum and its default are mapped to the cases by their value, like JSON Schema compares them:
+     * - 1.0 is the JSON number 1, which an integer property accepts, so it is the case backed by the int 1
+     *   (integerWithIntegralFloat). Leaving it out of the enum as a value which can't be an integer was rejected: the
+     *   generated class rejected the input 1 as no valid backing value, and nothing reported the dropped value. The
+     *   default 1.0 is the case of the value 1 too.
+     * - The default 2 is the enum value 2.0 of a number enum (numberWithIntegerDefault). Looking the case of the
+     *   default up by the value as written in the schema was rejected: the int 2 isn't strictly the float 2.0 of the
+     *   enum map, and the generation crashed.
+     * - A null default isn't mapped to a case (stringWithNullDefault): the class doesn't assign it, so a property which
+     *   isn't provided stays null like a property without a default. Mapping it was rejected: null names no case, and
+     *   the generation crashed.
+     * - An enum listing an int and a float of the same value (equalNumbers) keeps both as cases and is reported with a
+     *   warning, as JSON Schema counts them as one value. A provided number is the case of the identical value.
+     * - A number without an identical enum value is the case of the enum value of the same number, in the constructor
+     *   and in the setter: 1.0 of an int | float property for the enum value 1 (mixedNumbers,
+     *   intOrNumberWithIntegerValues), the float 1.0 a number property casts the input 1 to (numberWithIntegerValue,
+     *   numberWithIntegerValues). An enum of ints stays backed by int also for a property which holds floats. Matching
+     *   the numbers by value in the from() of the enum was rejected: the from() of an int-backed enum rejects a float.
+     * - A default applied by a matching pattern property is mapped to its case like a default of the property itself
+     *   (stringWithPatternPropertyDefault). Looking the default up in the schema of the property was rejected: the
+     *   property declares none, so the default was reported as violating the enum.
+     */
+    public function testEnumNumbersAndDefaultsAreMappedToTheCasesByTheirValue(): void
+    {
+        $this->addPostProcessor();
+
+        $recordingLogger = new RecordingLogger();
+        $className = $this->generateClassFromFile(
+            'EnumNumbersAndDefaults.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false)->setLogger($recordingLogger),
+        );
+
+        $defaultObject = new $className();
+
+        // integerWithIntegralFloat
+        $this->assertSame('One', $defaultObject->getIntegerWithIntegralFloat()->name);
+        foreach ([[1, 1], [1.0, 1], [2, 2]] as [$providedValue, $caseValue]) {
+            $this->assertSame(
+                $caseValue,
+                (new $className(['integerWithIntegralFloat' => $providedValue]))->getIntegerWithIntegralFloat()->value,
+            );
+        }
+        $this->assertSame(
+            ['One' => 1, 'Two' => 2],
+            $this->getEnumCases($this->getReturnType($className, 'getIntegerWithIntegralFloat')->getName()),
+        );
+
+        // numberWithIntegerDefault
+        $this->assertSame('High', $defaultObject->getNumberWithIntegerDefault()->name);
+        $this->assertSame(
+            'Low',
+            (new $className(['numberWithIntegerDefault' => 1.5]))->getNumberWithIntegerDefault()->name,
+        );
+        $this->assertSame(
+            'High',
+            (new $className(['numberWithIntegerDefault' => 2]))->getNumberWithIntegerDefault()->name,
+        );
+
+        // stringWithNullDefault
+        $this->assertNull($defaultObject->getStringWithNullDefault());
+        $this->assertSame(
+            'second',
+            (new $className(['stringWithNullDefault' => 'second']))->getStringWithNullDefault()->value,
+        );
+
+        // stringWithPatternPropertyDefault
+        $this->assertSame('Second', $defaultObject->getStringWithPatternPropertyDefault()->name);
+        $patternPropertyObject = new $className(['stringWithPatternPropertyDefault' => 'first']);
+        $this->assertSame('First', $patternPropertyObject->getStringWithPatternPropertyDefault()->name);
+
+        // equalNumbers: the property holds ints and floats, so a number is the case of the identical value
+        $this->assertSame('One', (new $className(['equalNumbers' => 1]))->getEqualNumbers()->name);
+        $this->assertSame('OneFloat', (new $className(['equalNumbers' => 1.0]))->getEqualNumbers()->name);
+        $this->assertSame(
+            ['One' => 1, 'OneFloat' => 1.0, 'Two' => 2],
+            $this->getEnumCases($this->getReturnType($className, 'getEqualNumbers')->getName()),
+        );
+        $this->assertTrue($this->hasLogEntry(
+            $recordingLogger->getEntries(),
+            'warning',
+            "Enum values {integer} and {float} of property '{property}' in file {file} are the same number in JSON"
+                . ' Schema: both are kept',
+            ['integer' => '1', 'float' => '1.0', 'property' => 'equalNumbers'],
+        ));
+        $this->assertCount(
+            1,
+            array_filter(
+                $recordingLogger->getEntries(),
+                static fn(array $entry): bool => $entry['level'] === 'warning',
+            ),
+        );
+
+        // mixedNumbers and numberWithIntegerValue: a number without an identical case value is the case of the equal
+        // number of the other PHP type
+        foreach (['mixedNumbers', 'numberWithIntegerValue'] as $property) {
+            foreach ([1, 1.0] as $providedValue) {
+                $this->assertSame(
+                    'One',
+                    (new $className([$property => $providedValue]))->{'get' . ucfirst($property)}()->name,
+                );
+            }
+
+            $this->assertSame(
+                'TwoAndAHalf',
+                (new $className([$property => 2.5]))->{'get' . ucfirst($property)}()->name,
+            );
+        }
+
+        // numberWithIntegerValues and intOrNumberWithIntegerValues: an enum of ints is backed by int, so a property
+        // which holds a float hands the int of the same value to the enum
+        foreach (['numberWithIntegerValues', 'intOrNumberWithIntegerValues'] as $property) {
+            foreach ([1, 1.0] as $providedValue) {
+                $enumCase = (new $className([$property => $providedValue]))->{'get' . ucfirst($property)}();
+
+                $this->assertSame('One', $enumCase->name);
+                $this->assertSame(1, $enumCase->value);
+            }
+        }
+
+        // a setter hands the enum value of the same number to the enum like the constructor
+        $updatedObject = new $className();
+        $updatedObject->setMixedNumbers(1.0);
+        $updatedObject->setNumberWithIntegerValues(1);
+        $updatedObject->setIntOrNumberWithIntegerValues(1.0);
+        $updatedObject->setEqualNumbers(2.0);
+
+        $this->assertSame('One', $updatedObject->getMixedNumbers()->name);
+        $this->assertSame(1, $updatedObject->getNumberWithIntegerValues()->value);
+        $this->assertSame(1, $updatedObject->getIntOrNumberWithIntegerValues()->value);
+        $this->assertSame('Two', $updatedObject->getEqualNumbers()->name);
+    }
+
+    /**
+     * @param class-string<UnitEnum> $enum
+     *
+     * @return array<string, mixed> the values of the cases of $enum by their names: the backing value of a backed enum,
+     *                              the value() of an enum of mixed values, which can't be backed
+     */
+    private function getEnumCases(string $enum): array
+    {
+        return array_combine(
+            array_map(static fn(UnitEnum $case): string => $case->name, $enum::cases()),
+            array_map(
+                static fn(UnitEnum $case): mixed => $case instanceof BackedEnum ? $case->value : $case->value(),
+                $enum::cases(),
+            ),
+        );
     }
 
     public function testMixedEnum(): void
@@ -356,7 +593,10 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
     public function testEnumPropertyWithTransformingFilterThrowsAnException(): void
     {
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("Can't apply enum filter to an already transformed value");
+        $this->expectExceptionMessageMatches(
+            "/^Can't apply enum filter to an already transformed value on property property in file .+\.json "
+                . 'at line 1, column 43$/',
+        );
 
         $this->addPostProcessor();
         $this->generateClassFromFile('EnumPropertyWithTransformingFilter.json');
@@ -405,6 +645,36 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Dieter', $object->getProperty2()->value);
 
         $this->assertSame($object->getProperty1()::class, $object->getProperty2()::class);
+    }
+
+    /**
+     * The properties referencing the definition are no copies of each other: the enum of the definition is generated
+     * once and the properties share it without a notice about a duplicated signature.
+     */
+    public function testEnumDefinitionReferencedByDifferentlyNamedPropertiesIsMappedToOneEnum(): void
+    {
+        $this->addPostProcessor();
+
+        $recordingLogger = new RecordingLogger();
+
+        $className = $this->generateClassFromFile(
+            'EnumDefinitionReferencedTwice.json',
+            (new GeneratorConfiguration())->setLogger($recordingLogger),
+        );
+
+        $this->assertGeneratedEnums(1);
+
+        $duplicateEntries = array_filter(
+            $recordingLogger->getEntries(),
+            static fn(array $entry): bool => str_starts_with($entry['message'], 'Duplicated signature'),
+        );
+        $this->assertSame([], $duplicateEntries);
+
+        $object = new $className(['first' => 'active', 'second' => 'inactive']);
+
+        $this->assertSame('active', $object->getFirst()->value);
+        $this->assertSame('inactive', $object->getSecond()->value);
+        $this->assertSame($object->getFirst()::class, $object->getSecond()::class);
     }
 
     public static function identicalEnumsDataProvider(): array
@@ -491,6 +761,44 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('_2Value', $object->getProperty()->name);
     }
 
+    /**
+     * A default which is no value of the enum has no case to be rendered with. It is rejected by the generation-time
+     * value validation, and by the post processor itself with the value validation disabled, with the same message.
+     * Resolving the case after the enum is rendered was rejected: the failed generation left the enum file behind.
+     */
+    #[DataProvider('generationTimeValueValidationDataProvider')]
+    public function testDefaultValueWhichIsNoValueOfTheEnumThrowsAnException(bool $generationTimeValueValidation): void
+    {
+        $this->addPostProcessor();
+
+        try {
+            $this->generateClassFromFile(
+                'EnumPropertyDefaultValueNotInEnum.json',
+                (new GeneratorConfiguration())->setGenerationTimeValueValidation($generationTimeValueValidation),
+            );
+            $this->fail('The default which is no value of the enum was not rejected');
+        } catch (SchemaException $exception) {
+            $this->assertMatchesRegularExpression(
+                '/^' . preg_quote('Invalid default value "third_value" for property \'property\' in file ', '/')
+                    . '\S+\.json'
+                    . preg_quote(': it violates \'enum\' ["first_value","2_value"]', '/')
+                    . ' at line \d+, column \d+$/',
+                $exception->getMessage(),
+            );
+        }
+
+        // The default is resolved before the enum is rendered, so no enum file is left behind.
+        $this->assertGeneratedEnums(0);
+    }
+
+    public static function generationTimeValueValidationDataProvider(): array
+    {
+        return [
+            'value validation enabled' => [true],
+            'value validation disabled' => [false],
+        ];
+    }
+
     public function testNotProvidedRequiredEnumThrowsAnException(): void
     {
         $this->addPostProcessor();
@@ -546,7 +854,9 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         $this->addPostProcessor();
 
         $this->expectException(SchemaException::class);
-        $this->expectExceptionMessage("Name '__ -- __' results in an empty name");
+        $this->expectExceptionMessageMatches(
+            "/^Name '__ -- __' results in an empty name in file .+\.json at line 1, column 43$/",
+        );
 
         $this->generateClassFromFileTemplate('EnumProperty.json', ['["__ -- __"]'], null, false);
     }
@@ -659,6 +969,35 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         // Generation must succeed and valid enum values must be accepted.
         $object = new $className(['state' => 'active']);
         $this->assertNotNull($object->getState());
+    }
+
+    /**
+     * Enum branches of a composition on a property which declares `type: string` are converted to
+     * enum classes, and the type of the property is derived from the branches again afterwards.
+     * The property returns an enum object, so the type hint has to name the enum classes next to
+     * the string. Narrowing the branch types to the declared string would drop the classes and
+     * leave a getter which returns an enum under a `?string` type hint (a TypeError on read).
+     */
+    public function testEnumBranchesUnderDeclaredStringTypeKeepTheEnumClassesInTheTypeHint(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'EnumAnyOfBranchesUnderDeclaredStringType.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertGeneratedEnums(2);
+
+        $returnTypeNames = $this->getReturnTypeNames($className, 'getState');
+        $this->assertCount(4, $returnTypeNames);
+        $this->assertContains('string', $returnTypeNames);
+        $this->assertContains('null', $returnTypeNames);
+        $this->assertCount(2, preg_grep('/State(_1)?$/', $returnTypeNames));
+
+        foreach (['active', 'inactive', 'pending'] as $state) {
+            $this->assertNotNull((new $className(['state' => $state]))->getState());
+        }
     }
 
     private function draftAwareEnumConfig(): array

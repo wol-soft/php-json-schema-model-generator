@@ -11,18 +11,29 @@ use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class ObjectInstantiationDecorator
- *
- * @package PHPModelGenerator\PropertyProcessor\Decorator\Property
- */
 class ObjectInstantiationDecorator implements PropertyDecoratorInterface
 {
-    /**
-     * ObjectInstantiationDecorator constructor.
-     */
     public function __construct(protected string $className, protected GeneratorConfiguration $generatorConfiguration)
     {
+    }
+
+    /**
+     * Whether the property holds the model of a nested class instead of the provided data: the property itself
+     * instantiates the model, or a variant whose decorators the property took over does (the object variant of a
+     * multi-type property holds the model without owning the nested schema).
+     */
+    public static function isAppliedTo(PropertyInterface $property): bool
+    {
+        foreach ($property->getDecorators() as $decorator) {
+            if (
+                $decorator instanceof self
+                || ($decorator instanceof PropertyTransferDecorator && self::isAppliedTo($decorator->getProperty()))
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

@@ -46,12 +46,12 @@ An example for properties referring to a definition inside the same schema (Draf
                 }
             }
         },
-        "$id": "team",
+        "$id": "https://example.com/schemas/team",
         "type": "object",
         "properties": {
             "leader": {
                 "$ref": "#person"
-            }
+            },
             "members": {
                 "type": "array",
                 "items": {
@@ -78,7 +78,7 @@ Draft 2019-09 introduced ``$defs`` as the standard replacement for ``definitions
                 }
             }
         },
-        "$id": "team",
+        "$id": "https://example.com/schemas/team",
         "type": "object",
         "properties": {
             "leader": {
@@ -92,6 +92,44 @@ Draft 2019-09 introduced ``$defs`` as the standard replacement for ``definitions
             }
         }
     }
+
+Several properties referencing a definition
+-------------------------------------------
+
+Any number of properties may reference the same definition. Each property is validated with the keywords of the
+definition and reports its own name in the validation errors:
+
+.. code-block:: json
+
+    {
+        "definitions": {
+            "tags": {
+                "type": "array",
+                "items": {
+                    "type": "string"
+                }
+            }
+        },
+        "type": "object",
+        "properties": {
+            "tags": {
+                "$ref": "#/definitions/tags"
+            },
+            "keywords": {
+                "$ref": "#/definitions/tags"
+            }
+        }
+    }
+
+An invalid value for ``keywords`` results in an error which names the property ``keywords``:
+
+.. code-block:: none
+
+    Invalid items in array 'keywords':
+      - invalid item #0
+        * Invalid type for 'keywords': requires 'string', got 'integer'
+
+The class of an object definition is generated once and shared by all properties referencing the definition. The keywords of the definition which constrain the value as a whole instead of its properties (``const``, ``enum``, ``filter``, ``default``) are validated by each referencing property on its own: a ``const`` of the definition rejects an invalid value of every referencing property and names the property in the error.
 
 Boolean schema reference
 ------------------------
@@ -161,6 +199,51 @@ scope's own id (``"$ref": "#person"`` above), just without needing to name it.
 Using an empty (or ``"#"``) ``$ref`` at a schema's own base level (see `Base Reference`_ below)
 is rejected instead: it would ask the schema to be merged with itself, which has no fixed point
 to compute.
+
+A recursion has to descend into the value
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A recursive reference validates a smaller value in each step: the items of an array (``items``,
+``additionalItems``, ``contains``, ...) or the properties of an object (``properties``,
+``additionalProperties``, ...). A schema which leads back to itself through references and compositions
+(``allOf``, ``anyOf``, ``oneOf``, ``not``, ``if`` / ``then`` / ``else``) alone asks the very same value to satisfy
+the schema again. The validation of such a schema could never finish, as every composition validates all of its
+branches. If the way back leads through a composition, the generator rejects the schema with a ``SchemaException``
+instead of generating a model which exhausts the memory:
+
+.. code-block:: json
+
+    {
+        "type": "object",
+        "definitions": {
+            "node": {
+                "type": "array",
+                "allOf": [
+                    {
+                        "$ref": "#/definitions/node"
+                    }
+                ]
+            }
+        },
+        "properties": {
+            "example": {
+                "$ref": "#/definitions/node"
+            }
+        }
+    }
+
+The exception message names the schemas of the cycle (the schema which is composed and the targets of the
+references on the way back to it):
+
+.. code-block:: none
+
+    Composition of property 'example' in file /path/to/schema.json references itself without descending into the value: '#/definitions/node' -> '#/definitions/node'
+
+The same applies if the way back leads through several definitions, files or compositions (``'#/definitions/first' -> '#/definitions/second' -> '#/definitions/first'``). A reference inside of ``items``, ``properties`` or ``contains`` is no cycle. The exception is thrown as it is, also if the composition is reached through a reference to a definition.
+
+.. warning::
+
+    A cycle of references without any composition (a definition ``first`` which is ``{"$ref": "#/definitions/second"}``, and ``second`` which is ``{"$ref": "#/definitions/first"}``) is not detected yet: the generation exhausts the memory.
 
 Base Reference
 --------------
@@ -235,7 +318,10 @@ depends on the active JSON Schema draft.
     ``properties`` and ``required`` are merged with the referenced object's own properties —
     constraints from both sides apply (type intersection, required union).  At the property
     level, sibling constraints (``type``, ``minLength``, ``enum``, etc.) narrow the referenced
-    type.
+    type. A referenced definition without a ``type`` has nothing to narrow: the siblings apply
+    as they would without the reference (typed by their own ``type``, self-gating per type
+    without one) and the keywords of the definition apply alongside. An ``unevaluatedItems``
+    next to the ``$ref`` sees the items the referenced definition evaluates.
 
 **Draft 7 (siblings silently ignored)**
     Sibling keywords are discarded.  Only the ``$ref`` is effective.  This matches the Draft 7
@@ -292,7 +378,15 @@ intersection (for example, ``number`` ∩ ``integer`` → ``int``), narrowing ne
 ``$ref``'d side's own constraints (e.g. ``minimum``) — they're re-applied against the narrowed
 type — and conflicting default values cause a generation-time ``SchemaException``. This merge
 behavior is uniform across every ``$ref``+sibling position: base level, a property-level
-``$ref`` to an object, and a property-level ``$ref`` to a scalar all merge the same way.
+``$ref`` to an object, and a property-level ``$ref`` to a scalar all merge the same way. A
+sibling ``type`` which shares no type with the definition (``{"$ref": "#/$defs/person", "type":
+"string"}`` with an object definition) is rejected with a ``SchemaException``, also inside a
+branch of a composition: no value satisfies both.
+
+A composition next to the ``$ref`` which names a property of the definition again behaves as if the definition was
+written inline: the property keeps the type and the constraints of the definition, the composition validates its
+branches in addition. ``{"$ref": "#/$defs/person", "allOf": [{"properties": {"name": {"maxLength": 3}}}]}`` accepts
+strings with at most three characters as ``name``.
 
 **Example — property-level $ref + sibling constraint (Draft 2019-09+)**
 
@@ -320,14 +414,41 @@ A property schema with ``$ref`` pointing to a string definition and a sibling ``
 Both constraints are enforced: the effective minimum length is ``5`` (the sibling tightens
 the ref's ``minLength: 1``).
 
+A reference to a definition without a ``type`` (an empty definition, a definition which only carries annotations or
+keywords like ``minLength``, or a boolean schema) adds no type. The siblings build the property like a schema without
+the reference - a ``type`` or a list of types, ``minLength``, ``default``, ... - and the constraints of the definition
+apply on top: ``{"$ref": "#/$defs/notEmpty", "type": "string", "maxLength": 10}`` with ``"notEmpty": {"minLength": 1}``
+accepts strings of 1 to 10 characters only. A ``default`` of the definition is applied like a ``default`` of the
+siblings. A definition whose object keywords describe its object values (``"named": {"properties": {...}}``) validates
+the objects by its class next to any sibling as well, every other value passes unless a sibling excludes it:
+``{"$ref": "#/$defs/named", "description": "..."}`` accepts ``5``, ``{"$ref": "#/$defs/named", "type": "object"}``
+rejects it. A sibling ``type`` is checked like the ``type`` of a schema without the reference: ``"type": "string"``
+accepts strings only (the object keywords of the definition never apply), ``"type": ["object", "string"]`` accepts the
+objects the class validates and strings.
+
+The same applies to a definition which consists of an ``enum``, a ``const`` or a composition: the generated accessors are
+typed by its values or branches, but the definition doesn't exclude a value it accepts itself. ``{"$ref":
+"#/$defs/status", "title": "Status"}`` with ``"status": {"enum": ["on", "off", null]}`` accepts ``null``. Next to a
+sibling ``type`` list with ``object`` an object value is an instance of a class which validates the composition of the
+definition, the composition validates the other values: ``{"$ref": "#/$defs/aOrB", "type": ["object", "null"]}``. A
+**SchemaException** is thrown if the definition accepts no value of a sibling ``type``. If the reference is a branch of
+an ``anyOf``, ``oneOf``, ``not`` or ``if`` only this branch never matches: ``{"type": "string", "not": {"$ref":
+"#/$defs/numbers"}}`` with ``"numbers": {"enum": [1, 2]}`` accepts every string.
+
+A reference to a definition with a list of types (``"type": ["string", "integer"]``) leaves the types both sides allow:
+without a sibling ``type`` the list of the definition, next to ``"type": ["integer", "boolean"]`` only ``integer``. Every
+keyword of both sides applies to the values of its type: a sibling ``maxLength`` restricts the strings, a sibling
+``minimum`` the numbers. If the list contains ``object``, an object value is an instance of the class of the definition. A
+**SchemaException** is thrown if no type is left.
+
 .. note::
 
-    The siblings are merged with a referenced definition which declares a ``type``. For a reference to a definition
-    without a ``type`` (an empty definition, a definition which only carries annotations, or a boolean schema) the
-    siblings which depend on a type (``type`` itself, ``minLength``, ...) and a sibling ``default`` are currently not
-    applied in Draft 2019-09+. Sibling ``properties`` and ``required`` are rejected with a **SchemaException** during
-    the generation, as the reference doesn't resolve to an object. Declare the constraints in the definition itself or
-    combine the reference with the constraints in an ``allOf``.
+    Sibling ``properties`` and ``required`` next to a reference to a definition without a ``type`` describe the object
+    values of the property: with a sibling ``"type": "object"`` the property holds the model of the generated class;
+    without a sibling ``type`` an object is validated by the generated class, every other value passes, and a warning is
+    logged during the generation, as for the same keywords without the reference. Next to a reference to a definition
+    of another type (e.g. ``"type": "string"``) they are rejected with a **SchemaException**. Next to a reference to a
+    definition with a list of types which contains ``object`` they require a sibling ``"type": "object"``.
 
 Property and item evaluation propagation
 ----------------------------------------

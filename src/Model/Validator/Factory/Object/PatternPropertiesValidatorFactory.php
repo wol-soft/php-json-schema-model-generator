@@ -13,6 +13,7 @@ use PHPModelGenerator\Model\Validator\ForbiddenPatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
+use PHPModelGenerator\Utils\PcrePattern;
 
 class PatternPropertiesValidatorFactory extends AbstractValidatorFactory
 {
@@ -32,9 +33,10 @@ class PatternPropertiesValidatorFactory extends AbstractValidatorFactory
         }
 
         foreach ($json[$this->key] as $pattern => $patternSchema) {
-            $escapedPattern = addcslashes((string) $pattern, '/');
+            // a numeric pattern ("1") is an integer key of the decoded JSON
+            $pattern = (string) $pattern;
 
-            if (@preg_match("/$escapedPattern/", '') === false) {
+            if (@preg_match(PcrePattern::fromSchemaPattern($pattern), '') === false) {
                 throw new SchemaException(
                     "Invalid pattern '$pattern' for pattern property in file {$propertySchema->getFile()}",
                     $propertySchema,
@@ -64,7 +66,9 @@ class PatternPropertiesValidatorFactory extends AbstractValidatorFactory
                     $schemaProcessor,
                     $schema,
                     $pattern,
-                    $propertySchema->navigate("$this->key/" . JsonSchemaUtil::encodePointer($pattern)),
+                    // Navigated by segments: the string form "patternProperties/" would trim the empty token of
+                    // the empty pattern and resolve to the patternProperties object instead of its "" entry.
+                    $propertySchema->navigate([$this->key, JsonSchemaUtil::encodePointer((string) $pattern)]),
                 ))->withJsonPointer(
                     $propertySchema->getPointer() . '/' . $this->key . '/' . JsonSchemaUtil::encodePointer($pattern),
                 ),

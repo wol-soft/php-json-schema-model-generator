@@ -7,6 +7,8 @@ namespace PHPModelGenerator\Tests\ComposedValue;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -151,22 +153,23 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
             // property name — they disagree, so generation must throw SchemaException.
             'pattern default conflicts with branch default' => [
                 'PatternPropertyBranchDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' under oneOf composition"
-                . " in file .+: pattern '\\^retry_'=5, oneOf/1=3\\.#",
+                "#^Conflicting default values for property 'retry_count' under oneOf composition"
+                . " in file .+\\.json: pattern '\\^retry_'=5, oneOf/1=3 at line \\d+, column \\d+$#",
             ],
             // The root property declares default=10; the pattern declares default=3 — they
             // disagree, so generation must throw SchemaException.
             'pattern default conflicts with root property default' => [
                 'PatternPropertyRootDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' from patternProperties"
-                . " in file .+: root='10', pattern '\\^retry_'='3'\\.#",
+                "#^Conflicting default values for property 'retry_count' from patternProperties"
+                . " in file .+\\.json: root=10, pattern '\\^retry_'=3 at line \\d+, column \\d+$#",
             ],
             // Two patternProperties patterns both match retry_count with different defaults
             // ('^retry_'=3 and '^retry_c'=5) — the conflict is unresolvable.
             'multiple patterns with conflicting defaults for same property' => [
                 'PatternPropertyMultiplePatternDefaultConflict.json',
-                "#Conflicting default values for property 'retry_count' from multiple"
-                . " patternProperties patterns in file .+: '\\^retry_'='3', '\\^retry_c'='5'\\.#",
+                "#^Conflicting default values for property 'retry_count' from multiple"
+                . " patternProperties patterns in file .+\\.json: '\\^retry_'=3, '\\^retry_c'=5"
+                . ' at line \\d+, column \\d+$#',
             ],
         ];
     }
@@ -174,8 +177,6 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
     /**
      * When a branch property and the matching patternProperties entry declare the same default
      * value, no SchemaException must be thrown — the defaults agree and there is no conflict.
-     * Internally both sides are compared as var_export strings, so '3' (from getDefaultValue)
-     * and var_export(3, true)='3' compare equal.
      */
     public function testPatternDefaultAgreesWithBranchDefaultNoConflict(): void
     {
@@ -196,8 +197,119 @@ class ComposedPatternPropertyBranchDefaultTest extends AbstractPHPModelGenerator
         $this->assertNull($branchA->getRetryCount());
     }
 
+    /**
+     * Pattern defaults which agree with the other defaults of a property are no conflict:
+     * - A pattern default states the same number as the default of a property (p_root, a `number` holding the float
+     *   5.0), of another matching pattern (5.0 and 5 for p_int) or of a branch (p_branch). Comparing the code of the
+     *   defaults was rejected: it reported the same number of an int and a float as conflicting defaults. The pattern
+     *   default is fitted to the property: the integers p_int and p_items (declared by a branch) hold the int 5 for the
+     *   stated 5.0, which an int property rejected as the float 5.0, the number p_float holds the float 5.0 for the
+     *   stated 5.
+     * - A null default of the root property (retry_count): the class doesn't assign the null default, so the pattern
+     *   default is propagated like to a property without a default.
+     */
+    public function testPatternDefaultsAgreeingWithTheOtherDefaultsArePropagated(): void
+    {
+        $className = $this->generateClassFromFile(
+            'PatternPropertyAgreeingDefaults.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $branchA = new $className(['kind' => 'A']);
+        $this->assertSame(5.0, $branchA->getPRoot());
+        $this->assertSame(5, $branchA->getPInt());
+        $this->assertSame(5.0, $branchA->getPFloat());
+        $this->assertNull($branchA->getPBranch());
+        $this->assertNull($branchA->getPItems());
+
+        $branchB = new $className(['kind' => 'B']);
+        $this->assertSame(5.0, $branchB->getPBranch());
+        $this->assertSame(5, $branchB->getPItems());
+
+        $this->assertSame(3, $branchA->getRetryCount());
+        $this->assertNull((new $className(['kind' => 'A', 'retry_count' => null]))->getRetryCount());
+    }
+
     #[DataProvider('patternDefaultConflictProvider')]
     public function testPatternDefaultConflictsThrowSchemaException(
+        string $schemaFile,
+        string $expectedMessagePattern,
+    ): void {
+        $this->expectException(SchemaException::class);
+        $this->expectExceptionMessageMatches($expectedMessagePattern);
+
+        $this->generateClassFromFile(
+            $schemaFile,
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+    }
+
+    /**
+     * From Draft 2019-09 on the patterns and the properties of a referenced definition apply next to the keywords of
+     * the schema holding the reference: a pattern default is propagated like in a schema declaring both itself. The
+     * schema holds the reference only, so neither the pattern nor the property may be looked up in its JSON alone (the
+     * default was dropped).
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testPatternDefaultIsPropagatedAcrossAReference(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ReferencedPatternDefault.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        // the pattern of the definition applies to the property next to the reference and to the one of the definition
+        $branchA = new $className(['kind' => 'A', 'nested' => [], 'labels' => []]);
+        $this->assertSame(3, $branchA->getRetryCount());
+        $this->assertSame(3, $branchA->getRetryLimit());
+        // the property of a branch gets the default with its branch only
+        $this->assertNull($branchA->getRetryDelay());
+
+        // the reference of a property
+        $this->assertSame(3, $branchA->getNested()->getRetryCount());
+        $this->assertSame(3, $branchA->getNested()->getRetryLimit());
+
+        // the pattern next to the reference applies to the property of the definition
+        $this->assertSame('none', $branchA->getLabels()->getLabelMain());
+
+        $branchB = new $className(['kind' => 'B']);
+        $this->assertSame(3, $branchB->getRetryDelay());
+        $this->assertSame(['kind' => 'B'], $branchB->meta()->rawInput());
+
+        $this->assertSame(7, (new $className(['kind' => 'A', 'retry_count' => 7]))->getRetryCount());
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function referencedPatternDefaultConflictProvider(): array
+    {
+        return [
+            // the pattern of the definition states 3, the property next to the reference 5
+            'property next to the reference' => [
+                'ReferencedPatternDefaultConflict.json',
+                "#^Conflicting default values for property 'retry_count' from patternProperties"
+                . " in file .+\\.json: root=5, pattern '\\^retry_'=3 at line \\d+, column \\d+$#",
+            ],
+            // the pattern of the definition states 3, the property of the branch next to the reference 5
+            'property of a branch next to the reference' => [
+                'ReferencedPatternBranchDefaultConflict.json',
+                "#^Conflicting default values for property 'retry_count' under anyOf composition"
+                . " in file .+\\.json: pattern '\\^retry_'=3, anyOf/0=5 at line \\d+, column \\d+$#",
+            ],
+            // Both sides declare the same pattern: a map of the defaults by their pattern would hold one of them only.
+            'same pattern on both sides of the reference' => [
+                'ReferencedPatternDefaultOfSamePatternConflict.json',
+                "#^Conflicting default values for property 'retry_count' from multiple"
+                . " patternProperties patterns in file .+\\.json: '\\^retry_'=5, '\\^retry_'=3"
+                . ' at line \\d+, column \\d+$#',
+            ],
+        ];
+    }
+
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09)]
+    #[DataProvider('referencedPatternDefaultConflictProvider')]
+    public function testPatternDefaultConflictsAcrossAReferenceThrowSchemaException(
         string $schemaFile,
         string $expectedMessagePattern,
     ): void {

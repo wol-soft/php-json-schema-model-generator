@@ -8,32 +8,27 @@ use PHPModelGenerator\Exception\Object\InvalidPatternPropertiesException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\RenderHelper;
 
-/**
- * Class PatternPropertiesValidator
- *
- * @package PHPModelGenerator\Model\Validator
- */
 class PatternPropertiesValidator extends PropertyTemplateValidator implements ObjectUpdateDependentValidatorInterface
 {
     private readonly PropertyInterface $validationProperty;
     private readonly string $key;
 
     /**
-     * PatternPropertiesValidator constructor.
-     *
      * @throws SchemaException
      */
     public function __construct(
-        SchemaProcessor $schemaProcessor,
+        private readonly SchemaProcessor $schemaProcessor,
         Schema $schema,
         private readonly string $pattern,
-        JsonSchema $propertyStructure,
+        private readonly JsonSchema $propertyStructure,
     ) {
         $this->key = md5($propertyStructure->getJson()['key'] ?? $this->pattern);
 
@@ -56,7 +51,7 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
             DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'PatternProperties.phptpl',
             [
                 'patternHash' => $this->key,
-                'pattern' => base64_encode('/' . addcslashes($this->pattern, '/') . '/'),
+                'pattern' => base64_encode(PcrePattern::fromSchemaPattern($this->pattern)),
                 'validationProperty' => $this->validationProperty,
                 'schema' => $schema,
                 'generatorConfiguration' => $schemaProcessor->getGeneratorConfiguration(),
@@ -64,6 +59,11 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
             ],
             InvalidPatternPropertiesException::class,
             [$this->pattern, '&$invalidProperties'],
+        );
+
+        $this->templateValues['validationMethod'] = ReservedMethodName::reserve(
+            $schema,
+            RenderHelper::extractedMethodNameCandidate($this->property, 'PatternProperty'),
         );
     }
 
@@ -75,6 +75,24 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
         $this->removeRequiredPropertyValidator($this->validationProperty);
 
         return parent::getCheck();
+    }
+
+    /**
+     * The processor which built the pattern property: a declared property matching the pattern is narrowed to the type
+     * of the pattern property after the schema is processed, which may rebuild its validators from the draft.
+     */
+    public function getSchemaProcessor(): SchemaProcessor
+    {
+        return $this->schemaProcessor;
+    }
+
+    /**
+     * The schema of the pattern. The schema of the object doesn't necessarily contain the pattern, it may only refer to
+     * the definition declaring it.
+     */
+    public function getPatternSchema(): JsonSchema
+    {
+        return $this->propertyStructure;
     }
 
     public function getPattern(): string
@@ -93,7 +111,8 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
     }
 
     /**
-     * Initialize all variables which are required to execute a property names validator
+     * The values are validated by a closure which reads them as `$properties` and reports the invalid ones by
+     * `$invalidProperties`
      */
     public function getValidatorSetUp(): string
     {
@@ -108,7 +127,7 @@ class PatternPropertiesValidator extends PropertyTemplateValidator implements Ob
      */
     public function getObjectUpdateDependency(string $key): ObjectUpdateDependency
     {
-        return preg_match('/' . addcslashes($this->pattern, '/') . '/', $key) === 1
+        return preg_match(PcrePattern::fromSchemaPattern($this->pattern), $key) === 1
             ? ObjectUpdateDependency::Value
             : ObjectUpdateDependency::None;
     }

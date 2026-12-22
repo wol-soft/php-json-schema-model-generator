@@ -4,20 +4,18 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use PHPModelGenerator\Exception\Arrays\InvalidUnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
+use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
-use stdClass;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
+use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
-/**
- * Class ComposedOneOfTest
- *
- * @package PHPModelGenerator\Tests\ComposedValue
- */
 #[ApplicableDrafts]
 class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
 {
@@ -626,5 +624,180 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('array', $parameterType->getName());
         // as implicit null is enabled the default value may be overwritten by a null value
         $this->assertTrue($parameterType->allowsNull());
+    }
+
+    /**
+     * A property declared by one branch only is validated by that branch: `contains`, `uniqueItems` and
+     * `unevaluatedItems: false` of the branch must not reject the data of another branch. Values which belong to the
+     * branch are still validated.
+     *
+     * evaluated: the copy of the property on the schema converts the unevaluated items, so it still has to know the
+     * items the `contains` evaluates.
+     *
+     * The items matched by `contains` count as evaluated from Draft 2020-12 on.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    #[DataProvider('validationMethodDataProvider')]
+    public function testArrayConstraintsOfOneBranchDontApplyToDataOfAnotherBranch(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('ArrayConstraintsOfOneBranch.json', $configuration);
+
+        $object = new $className(['kind' => 'b', 'containing' => [1], 'closed' => [1], 'unique' => [1, 1]]);
+        $this->assertSame([1], $object->getContaining());
+        $this->assertSame([1], $object->getClosed());
+        $this->assertSame([1, 1], $object->getUnique());
+
+        $object = new $className([
+            'kind' => 'a',
+            'containing' => [1, 'x'],
+            'closed' => ['x'],
+            'unique' => [1, 2],
+            'evaluated' => ['x', 1],
+        ]);
+        $this->assertSame([1, 2], $object->getUnique());
+        $this->assertSame([1, 'x'], $object->getContaining());
+        $this->assertSame(['x'], $object->getClosed());
+        $this->assertSame(['x', 1], $object->getEvaluated());
+
+        $rejections = [
+            [['containing' => [1]], "No item in array 'containing' matches the 'contains' constraint"],
+            [['closed' => ['x', 1]], "Provided JSON for 'closed' contains not allowed unevaluated items [#1]"],
+            [['unique' => [1, 1]], "Items of array 'unique' are not unique"],
+        ];
+
+        foreach ($rejections as [$input, $message]) {
+            $exception = $this->catchException(static fn(): mixed => new $className(['kind' => 'a'] + $input));
+
+            $this->assertSame(
+                <<<MSG
+                Invalid value for '$className' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * $message
+                  - Composition element #2: Failed
+                    * Value for 'kind' must be "b", got "a"
+                MSG,
+                $exception?->getMessage(),
+            );
+        }
+    }
+
+    /**
+     * Two branches declare different items for an array with `uniqueItems`, or for an array of such arrays: the data of
+     * each branch is valid. The class taking over a property of the first branch together with its items would reject
+     * the data of the second branch.
+     */
+    public function testUniqueItemsWithDifferentItemsPerBranch(): void
+    {
+        $className = $this->generateClassFromFile(
+            'UniqueItemsWithDifferentItemsPerBranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        foreach (
+            [
+                ['kind' => 'a', 'tags' => ['x', 'y']],
+                ['kind' => 'b', 'tags' => [1, 2]],
+            ] as $value
+        ) {
+            $this->assertSame($value, (new $className(['flat' => $value]))->getFlat()->meta()->rawInput());
+        }
+
+        foreach (
+            [
+                ['kind' => 'a', 'rows' => [['x', 'y'], ['x']]],
+                ['kind' => 'b', 'rows' => [[1, 2], [1]]],
+            ] as $value
+        ) {
+            $this->assertSame($value, (new $className(['nested' => $value]))->getNested()->meta()->rawInput());
+        }
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['flat' => ['kind' => 'a', 'tags' => ['x', 'x']]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'flat':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Items of array 'tags' are not unique
+                  - Composition element #2: Failed
+                    * Value for 'kind' must be "b", got "a"
+            MSG,
+        );
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['nested' => ['kind' => 'a', 'rows' => [['x', 'x']]]],
+            NestedObjectException::class,
+            <<<'MSG'
+            Invalid nested object for property 'nested':
+              - Invalid value for '%class%' declined by composition constraint
+                  Requires to match one composition element but matched 0 elements
+                  - Composition element #1: Failed
+                    * Invalid items in array 'rows':
+                      - invalid item #0
+                        * Items of array 'rows' are not unique
+                  - Composition element #2: Failed
+                    * Value for 'kind' must be "b", got "a"
+            MSG,
+        );
+    }
+
+    /**
+     * A branch holding back its properties because of a `uniqueItems` (see
+     * testUniqueItemsWithDifferentItemsPerBranch()) must not hold back more than necessary: the class takes over the
+     * properties of a branch with a type list or with a further reference to an already used definition.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testAccessorsOfABranchWithUniqueItemsInATypeListOrAReference(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('AccessorsOfBranchesWithUniqueItems.json', $configuration);
+
+        $object = new $className(['kind' => 'b', 'shared' => [1, 2], 'listOrName' => 'abc']);
+        $this->assertSame([1, 2], $object->getShared());
+        $this->assertSame('abc', $object->getListOrName());
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['kind' => 'b', 'shared' => [1, 2], 'listOrName' => [1, 1]],
+            $this->getExpectedExceptionClass($configuration, OneOfException::class),
+            <<<'MSG'
+            Invalid value for '%class%' declined by composition constraint
+              Requires to match one composition element but matched 0 elements
+              - Composition element #1: Failed
+                * Value for 'kind' must be "a", got "b"
+              - Composition element #2: Failed
+                * Items of array 'listOrName' are not unique
+            MSG,
+        );
+    }
+
+    /**
+     * Known gap: an unevaluatedItems with a schema may convert the items, so the property on the schema keeps it (like
+     * the items of an array) and applies it to the data of every branch. The second branch doesn't declare the
+     * property, so any value should be accepted. The test pins the current behaviour; it must be updated together
+     * with the fix.
+     */
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testKnownGapUnevaluatedItemsSchemaOfOneBranchIsAppliedToDataOfAnotherBranch(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayConstraintsOfOneBranch.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['kind' => 'b', 'evaluated' => ['x', true]],
+            InvalidUnevaluatedItemsException::class,
+            <<<'MSG'
+            Invalid unevaluated items in array 'evaluated':
+              - invalid unevaluated item #1
+                * Invalid type for 'unevaluated item': requires 'int', got 'boolean'
+            MSG,
+        );
     }
 }

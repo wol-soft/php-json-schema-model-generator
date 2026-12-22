@@ -1,0 +1,24 @@
+{
+  "type": "object",
+  "properties": {
+    "it's": {
+      "type": "array",
+      "contains": {
+        "type": "integer"
+      },
+      "unevaluatedItems": false
+    },
+    "tuple's": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ],
+      "unevaluatedItems": {
+        "type": "string",
+        "filter": "dateTime"
+      }
+    }
+  }
+}

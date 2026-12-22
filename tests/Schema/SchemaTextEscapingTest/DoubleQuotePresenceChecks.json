@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "con\"st": {
+      "const": "fixed"
+    },
+    "den\"ied": false,
+    "no\"t": {
+      "not": {
+        "type": "string"
+      }
+    },
+    "any\"Of": {
+      "anyOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    }
+  }
+}

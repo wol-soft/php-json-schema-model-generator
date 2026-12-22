@@ -1,4 +1,4 @@
-array_key_exists('{{ property.getName() }}', $modelData) && (function () use ($modelData, &$dependencyException) {
+array_key_exists({{ propertyNameLiteral }}, $modelData) && (function () use ($modelData, &$dependencyException) {
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
         $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
@@ -13,8 +13,8 @@ array_key_exists('{{ property.getName() }}', $modelData) && (function () use ($m
     {% else %}
         try {
             {{ viewHelper.indent(renderSchemaDependencyBody(), 2) }}
-        } catch (\Exception $e) {
-            $dependencyException = $e;
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
+            $dependencyException = $exception;
         }
     {% endif %}
 

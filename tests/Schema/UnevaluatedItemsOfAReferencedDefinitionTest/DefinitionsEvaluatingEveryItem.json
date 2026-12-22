@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "definitions": {
+    "everyItem": {
+      "type": "array",
+      "unevaluatedItems": true
+    },
+    "everyItemWithoutType": {
+      "unevaluatedItems": true
+    },
+    "chain": {
+      "$ref": "#/definitions/everyItem",
+      "maxItems": 2
+    }
+  },
+  "properties": {
+    "denied": {
+      "$ref": "#/definitions/everyItem",
+      "unevaluatedItems": false
+    },
+    "deniedWithoutType": {
+      "$ref": "#/definitions/everyItemWithoutType",
+      "unevaluatedItems": false
+    },
+    "deniedChain": {
+      "$ref": "#/definitions/chain",
+      "unevaluatedItems": false
+    },
+    "integers": {
+      "$ref": "#/definitions/everyItem",
+      "unevaluatedItems": {
+        "type": "integer"
+      }
+    },
+    "deniedNextToABranch": {
+      "type": "array",
+      "allOf": [
+        {
+          "$ref": "#/definitions/everyItem"
+        }
+      ],
+      "unevaluatedItems": false
+    }
+  }
+}
