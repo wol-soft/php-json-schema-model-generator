@@ -60,7 +60,8 @@ The annotations name the types of the property only:
 * A branch type the declared type excludes is left out, see `Declared type and branch types`_ below.
 * The branch of a ``not`` describes the values the property rejects, so it doesn't annotate the property:
   ``{"not": {"type": "string"}}`` is annotated ``mixed``, not ``string``.
-* A ``true`` branch accepts every type of the property, so the annotation names all of them.
+* A ``true`` branch accepts every type of the property, so the annotation names all of them: ``mixed`` for a
+  property without a type (``{"anyOf": [true, {"type": "string"}]}`` is annotated ``string|mixed``).
 * A branch without a ``type`` which carries object keywords only (``{"required": ["name"]}``) accepts every value
   which isn't an object as well: next to the `merged class <mergedProperty.html>`__ the annotation names ``mixed``.
 
