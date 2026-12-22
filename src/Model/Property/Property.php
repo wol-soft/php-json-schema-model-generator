@@ -14,6 +14,7 @@ use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecoratorInterface;
 use PHPModelGenerator\Utils\ResolvableInterface;
+use PHPModelGenerator\Utils\TypeCheck;
 
 class Property extends AbstractProperty
 {
@@ -139,13 +140,60 @@ class Property extends AbstractProperty
                     $typeHint = $decorator->decorate($typeHint, $outputType);
                 }
 
-                return $typeHint;
+                // Each type separately: the output type of a transforming filter, which the setter accepts next to the
+                // input type, keeps its own members although the decorators describe the input type only
+                return $input ? $this->restrictToType($typeHint, $input) : $typeHint;
             }, $input)),
         );
 
         $skipDec = array_diff($skipDec, $additionalSkips);
 
-        return $this->renderedTypeHints[$outputType] = $input ?: 'mixed';
+        // The members which name no specific type come last, each once: null, which each type part may name (a type
+        // list declaring null), and mixed, which an untyped composition branch adds before the merged class of its
+        // composition (`Merged|mixed`, like the class of the object keywords of an untyped property)
+        $members = array_unique(explode('|', $input ?: 'mixed'));
+        $trailingMembers = array_intersect(['mixed', 'null'], $members);
+
+        return $this->renderedTypeHints[$outputType] = implode(
+            '|',
+            [...array_diff($members, $trailingMembers), ...$trailingMembers],
+        );
+    }
+
+    /**
+     * The type hint refines the type of the property (an array by its items, an object by its class), it never names a
+     * type the type of the property excludes, e.g. the type of a composition branch the declared type rules out. The
+     * type hint decorators assemble the hint from the declarations of the property, which needn't agree with its final
+     * type: a composition, a type list or a merge may narrow the type after a declaration was taken over. A hint which
+     * names none of the types falls back to the types.
+     *
+     * Rejected: restricting the hint in each decorator (every source of a hint would need the same rules); adding the
+     * types the hint omits (the type may be wider than the values: a getter shares the union of a composition with its
+     * setter, while its hint names the converted values only).
+     */
+    private function restrictToType(string $typeHint, PropertyType $type): string
+    {
+        $typeNames = $type->getNames();
+
+        $members = array_filter(
+            explode('|', $typeHint),
+            static fn(string $member): bool => match (true) {
+                // null is a flag of a nullable type, not one of its names: it is left to the nullability of the
+                // annotation
+                $member === 'null' => true,
+                // an untyped branch of a typed property accepts the types of the property only
+                $member === 'mixed' => false,
+                str_ends_with($member, '[]') => in_array('array', $typeNames, true),
+                TypeCheck::isPrimitive($member) => in_array($member, $typeNames, true),
+                default => in_array($member, $typeNames, true) || in_array('object', $typeNames, true),
+            },
+        );
+
+        if (array_diff($members, ['null']) || in_array('null', $typeNames, true)) {
+            return implode('|', $members);
+        }
+
+        return implode('|', array_unique([...$typeNames, ...$members]));
     }
 
     /**
@@ -157,14 +205,6 @@ class Property extends AbstractProperty
         $this->renderedTypeHints = [];
 
         return $this;
-    }
-
-    /**
-     * @inheritdoc
-     */
-    public function getTypeHintDecorators(): array
-    {
-        return $this->typeHintDecorators;
     }
 
     /**

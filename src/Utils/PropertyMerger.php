@@ -18,7 +18,7 @@ use PHPModelGenerator\Model\Validator\Factory\AbstractValidatorFactory;
 use PHPModelGenerator\Model\Validator\MultiTypeCheckValidator;
 use PHPModelGenerator\Model\Validator\TypeCheckInterface;
 use PHPModelGenerator\Model\Validator\TypeCheckValidator;
-use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ArrayTypeHintDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\UnionMemberTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
@@ -870,18 +870,16 @@ class PropertyMerger
                 !($validator->getValidator() instanceof TypeCheckInterface),
         );
 
-        // The incoming declaration contributes the array member of the union: the annotation announces the items
-        // which it declares instead of a plain array ("string|int[]", not "string|array"). Only if the existing
-        // declaration isn't an array itself, otherwise the items of the existing declaration would be replaced.
-        if (
-            in_array('array', $incomingOutput->getNames(), true)
-            && !in_array('array', $existingOutput->getNames(), true)
-        ) {
-            foreach ($incoming->getTypeHintDecorators() as $typeHintDecorator) {
-                if ($typeHintDecorator instanceof ArrayTypeHintDecorator) {
-                    $existing->addTypeHintDecorator($typeHintDecorator);
-                }
-            }
+        // The members which the incoming declaration contributes are annotated by the incoming declaration, e.g. an
+        // array by its items ("string|int[]", not "string|array"), whether it declares one type or a type list.
+        // Transferring the ArrayTypeHintDecorator of the incoming declaration was rejected: a type list carries none,
+        // its items were dropped ("bool|array|string").
+        $contributedMembers = array_diff($incomingOutput->getNames(), $existingOutput->getNames());
+
+        if ($contributedMembers) {
+            $existing->addTypeHintDecorator(
+                new UnionMemberTypeHintDecorator($existing, array_fill_keys($contributedMembers, $incoming)),
+            );
         }
     }
 

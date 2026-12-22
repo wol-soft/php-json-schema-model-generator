@@ -598,6 +598,10 @@ class Issue72Test extends AbstractIssueTestCase
         $nonObjectValue = new $className(['p' => 42]);
         $this->assertSame(42, $nonObjectValue->getP());
 
+        // the annotations name the merged class of the branches for an object and mixed for every other value (they
+        // named the merged class only, the getter returned 42)
+        $this->assertSame($person::class . '|mixed', $this->getReturnTypeAnnotation($className, 'getP'));
+
         // an object matching no branch is rejected
         try {
             new $className(['p' => []]);

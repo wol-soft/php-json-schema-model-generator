@@ -560,4 +560,31 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($expectedAnnotation, $this->getReturnTypeAnnotation($className, 'getValue'));
         $this->assertSame($expectedAnnotation, $this->getParameterTypeAnnotation($className, 'setValue'));
     }
+
+    /**
+     * A branch declaring the property with a type list contributes every type of the list, the items of a listed
+     * array included, and keeps the types the other branch contributes, independent of the order of the branches.
+     * Annotating a type list with the hints its types had when the list was built was rejected: the union the
+     * branches merge afterwards lost the types of the other branch, or collapsed to the items of an array branch.
+     */
+    public function testTypeListAndArrayBranchesAnnotateEveryType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'TypeListAndArrayBranchesOneOf.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $expectations = [
+            'ScalarListThenArray' => [['string', 'int', 'array'], 'string|int|int[]'],
+            'ArrayThenScalarList' => [['array', 'string', 'int'], 'int[]|string|int'],
+            'ArrayListThenScalar' => [['array', 'string', 'bool'], 'int[]|string|bool'],
+            'ScalarThenArrayList' => [['bool', 'array', 'string'], 'bool|int[]|string'],
+        ];
+
+        foreach ($expectations as $name => [$typeNames, $annotation]) {
+            $this->assertEqualsCanonicalizing($typeNames, $this->getReturnTypeNames($className, "get$name"));
+            $this->assertSame($annotation, $this->getReturnTypeAnnotation($className, "get$name"));
+            $this->assertSame($annotation, $this->getParameterTypeAnnotation($className, "set$name"));
+        }
+    }
 }
