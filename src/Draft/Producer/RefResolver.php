@@ -6,12 +6,17 @@ namespace PHPModelGenerator\Draft\Producer;
 
 use Exception;
 use PHPModelGenerator\Attributes\JsonPointer;
+use PHPModelGenerator\Draft\Modifier\ConstModifier;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Attributes\PhpAttribute;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyProxy;
+use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\Factory\Any\EnumValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
@@ -42,7 +47,6 @@ class RefResolver implements PropertyProducerInterface
                 $schema,
                 $propertyName,
                 $propertySchema,
-                $required,
                 $isArrayItem,
             );
         }
@@ -150,7 +154,6 @@ class RefResolver implements PropertyProducerInterface
         Schema $schema,
         string $propertyName,
         JsonSchema $propertySchema,
-        bool $required,
         bool $isArrayItem = false,
     ): PropertyInterface {
         $reference = $propertySchema->getJson()['$ref'];
@@ -172,13 +175,16 @@ class RefResolver implements PropertyProducerInterface
 
         $schema->getSchemaDictionary()->setUpDefinitionDictionary($schemaProcessor, $schema);
 
-        // The referenced schema becomes (the base of) the class of this schema, so it describes an object.
+        // The referenced schema becomes (the base of) the class of this schema, so it describes an object. The object
+        // is always provided, so the reference is resolved as required: as an optional property the compositions of the
+        // definition looked for a key named like the class to find out whether there is a value to validate, a `not`
+        // never rejected anything.
         $property = $this->resolveReference(
             $schemaProcessor,
             $schema,
             $propertyName,
             $propertySchema->withObjectAssertedByContext(),
-            $required,
+            true,
             $isArrayItem,
         );
 
@@ -194,6 +200,7 @@ class RefResolver implements PropertyProducerInterface
             // though the same composition written inline generates fine.
             if ($this->hasComposedPropertyValidator($property)) {
                 $schemaProcessor->transferComposedPropertiesToSchema($property, $schema);
+                $this->applyValueKeywordsToTheClass($schemaProcessor, $schema, $propertyName, $propertySchema);
 
                 return $property;
             }
@@ -207,6 +214,26 @@ class RefResolver implements PropertyProducerInterface
             );
         }
 
+        $schema->takeOver(
+            $property->getNestedSchema(),
+            fn() => $this->transferReferencedSchema($schemaProcessor, $schema, $property->getNestedSchema()),
+        );
+
+        $this->applyValueKeywordsToTheClass($schemaProcessor, $schema, $propertyName, $propertySchema);
+
+        return $property;
+    }
+
+    /**
+     * Copy the properties and the object-level constraints of the schema a reference at the root of a class leads to
+     *
+     * @throws SchemaException
+     */
+    private function transferReferencedSchema(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        Schema $referencedSchema,
+    ): void {
         // A referenced schema that is itself a composition (e.g. an allOf of further $refs, as
         // built by the object-shape re-routing) enforces requiredness and cross-branch constraints
         // via its OWN base validator, not via validators attached to the individual transferred
@@ -215,28 +242,78 @@ class RefResolver implements PropertyProducerInterface
         // which live on the referenced schema's base validators rather than on any property.
         // Without transferring them here, a base-level $ref silently drops every constraint that
         // is not attached to an individual property.
-        foreach ($property->getNestedSchema()->getBaseValidators() as $baseValidator) {
+        foreach ($referencedSchema->getBaseValidators() as $baseValidator) {
             $schema->addBaseValidator($baseValidator);
         }
 
-        foreach ($property->getNestedSchema()->getProperties() as $refProperty) {
+        foreach ($referencedSchema->getProperties() as $refProperty) {
             // Use allOf semantics when a sibling has already registered this property name so
             // that type-intersection narrowing and default-conflict detection apply, and pass
             // the ref property's own JsonSchema as the constraint-reapplication source (see
             // PropertyMerger::merge()) so narrowing doesn't silently drop the ref's type-specific
             // constraints (minimum, maximum, …). For properties that only the ref defines, plain
             // registration (null compositionProcessor) is correct — they become root-registered
-            // with no merge needed.
+            // with no merge needed. The class gets copies: the compositions next to the reference change the
+            // properties they name afterwards (type, required, attributes), the class of the definition must not
+            // change with them.
             $existingProperty     = $schema->getProperty($refProperty->getName());
             $compositionProcessor = $existingProperty !== null
                 ? AllOfValidatorFactory::class
                 : null;
-            $schema->addProperty($refProperty, $compositionProcessor, $refProperty->getJsonSchema(), $schemaProcessor);
+            $schema->addProperty(
+                PropertyProxy::copy($refProperty),
+                $compositionProcessor,
+                $refProperty->getJsonSchema(),
+                $schemaProcessor,
+            );
         }
 
-        $schema->adoptEvaluatedPropertiesOfReferencedSchema($property->getNestedSchema());
+        $schema->adoptEvaluatedPropertiesOfReferencedSchema($referencedSchema);
+    }
 
-        return $property;
+    /**
+     * The enum and the const of the definition a reference at the root of a class leads to (an object schema or a
+     * composition) constrain the object of the class, exactly as written inline at the root: EnumValidatorFactory and
+     * ConstModifier build them as validators of the object for the property of a class root. The property built for
+     * the definition carries them as validators of a property, which the transfer of the properties, the object
+     * keywords or the composition doesn't take over. Transferring those validators was rejected: they compare the
+     * value of a property instead of the data of the object and wouldn't validate an update of the object. The
+     * keywords of other types (minLength, ...) never apply to the object of a class.
+     *
+     * The keywords are read from every definition of a chain of references. Reading them from the JSON of the property
+     * built for the definition was rejected: from Draft 2019-09 on the property of a definition which is a reference
+     * next to other keywords is built from the keywords next to its reference, the enum and the const of the
+     * definition it references were dropped. Draft 07 ignores the keywords next to a reference.
+     *
+     * @throws SchemaException
+     */
+    private function applyValueKeywordsToTheClass(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        string $propertyName,
+        JsonSchema $referenceSchema,
+    ): void {
+        $configuration = $schemaProcessor->getGeneratorConfiguration();
+        $referencedSchemas = $schema->getSchemaDictionary()->getReferencedSchemas($referenceSchema, $schemaProcessor);
+
+        foreach ($referencedSchemas as $referencedSchema) {
+            $builtDraft = $configuration->getBuiltDraft($referencedSchema);
+
+            if (
+                isset($referencedSchema->getJson()['$ref'])
+                && $builtDraft->getProducerForKeyword('$ref') instanceof ExclusiveProducer
+            ) {
+                continue;
+            }
+
+            $rootProperty = new BaseProperty($propertyName, new PropertyType('object'), $referencedSchema);
+
+            foreach ($builtDraft->getTypes()['any']->getModifiers() as $modifier) {
+                if ($modifier instanceof EnumValidatorFactory || $modifier instanceof ConstModifier) {
+                    $modifier->modify($schemaProcessor, $schema, $rootProperty, $referencedSchema);
+                }
+            }
+        }
     }
 
     /**

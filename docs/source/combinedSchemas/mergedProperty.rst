@@ -53,6 +53,8 @@ As the subschemas don't contain IDs they will be named with a hash of their cont
 
 The classes Company_Ceo91970cbb844ec1beb624eaa26295bd8d and Company_Ceoc51f76a84e24113bdb256d8bab180156 are only used for internal validation and can't be accessed via the generated interface of Company.
 
+A merged class is named after its property or its definition. If two merged classes of different schemas get the same name (e.g. a property ``x`` and a definition ``x``), the second one gets a hash of its schema appended to the name. Identical schemas (e.g. a property which is declared on the root and once more in a composition branch) share one merged class.
+
 Generated interface:
 
 .. code-block:: php
@@ -148,7 +150,11 @@ composition branch receive synthesised attributes:
 
 - **JSON_POINTER**: one ``#[JsonPointer]`` attribute is emitted per branch that defines the
   property. When the property is also declared in the root ``properties`` block, the root
-  pointer is prepended.
+  pointer is prepended. A property defined by the branches of several compositions (e.g. an
+  ``allOf`` and a ``oneOf``) receives the pointers of all of them. A branch which defines the
+  property by a ``$ref`` contributes the pointer of the reference, not the pointer of the
+  referenced definition. Identical branches share one generated class, each of them still
+  contributes the pointer into the branch itself.
 
 - **JSON_SCHEMA**: a single ``#[JsonSchema]`` attribute is emitted whose value is a synthesised
   JSON object containing the composition keyword (``allOf``, ``anyOf``, ``oneOf``, or

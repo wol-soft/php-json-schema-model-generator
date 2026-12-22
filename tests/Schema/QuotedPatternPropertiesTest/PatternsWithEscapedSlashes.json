@@ -1,0 +1,87 @@
+{
+  "type": "object",
+  "properties": {
+    "escaped": {
+      "type": "string",
+      "pattern": "^https?:\\/\\/"
+    },
+    "escapedAndPlain": {
+      "type": "string",
+      "pattern": "^a\\/b/c$"
+    },
+    "escapedBackslash": {
+      "type": "string",
+      "pattern": "^\\\\/$"
+    },
+    "patterns": {
+      "type": "object",
+      "patternProperties": {
+        "^\\/i": {
+          "type": "integer"
+        }
+      }
+    },
+    "denied": {
+      "type": "object",
+      "patternProperties": {
+        "^\\/i": false
+      }
+    },
+    "closed": {
+      "type": "object",
+      "patternProperties": {
+        "^\\/i": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "strings": {
+      "type": "object",
+      "patternProperties": {
+        "^\\/i": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "unevaluated": {
+      "type": "object",
+      "patternProperties": {
+        "^\\/i": {
+          "type": "integer"
+        }
+      },
+      "unevaluatedProperties": false
+    },
+    "branch": {
+      "type": "object",
+      "allOf": [
+        {
+          "patternProperties": {
+            "^\\/i": {
+              "type": "integer"
+            }
+          }
+        }
+      ],
+      "unevaluatedProperties": false
+    },
+    "declared": {
+      "type": "object",
+      "properties": {
+        "/id": {
+          "type": "integer"
+        }
+      },
+      "patternProperties": {
+        "^\\/i": {
+          "minimum": 2,
+          "default": 5
+        }
+      }
+    }
+  }
+}

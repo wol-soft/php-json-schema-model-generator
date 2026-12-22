@@ -6,6 +6,7 @@ namespace PHPModelGenerator\SchemaProcessor;
 
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\DefaultValue;
 use PHPModelGenerator\Model\Property\Property;
@@ -18,6 +19,8 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
+use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
@@ -25,7 +28,11 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\ComposedPropertiesValidatorFactoryInterface;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
+use PHPModelGenerator\Model\Validator\NoUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
+use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
+use PHPModelGenerator\PropertyProcessor\Composition\CompositionCycleDetector;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
@@ -49,10 +56,37 @@ class SchemaProcessor
 
     private BranchFilterScope $branchFilterScope;
 
+    private CompositionCycleDetector $compositionCycleDetector;
+
     /** @var Schema[] Collect processed schemas to avoid duplicated classes */
     protected array $processedSchema = [];
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
+    /**
+     * The merged classes of the keywords next to a reference by their target file, see
+     * createObjectRefSiblingMergedSchema()
+     *
+     * @var array<string, Schema>
+     */
+    private array $referenceSiblingSchemas = [];
+    /**
+     * The target files of the merged classes which are complete, see completeObjectRefSiblingMergedSchema()
+     *
+     * @var array<string, true>
+     */
+    private array $completedReferenceSiblingSchemas = [];
+    /**
+     * The base properties of the merged classes by their target file, which hold the compositions next to the reference
+     *
+     * @var array<string, PropertyInterface>
+     */
+    private array $referenceSiblingProperties = [];
+    /**
+     * The completion of the merged classes by their target file, which is requested before their base property exists
+     *
+     * @var array<string, callable(): void>
+     */
+    private array $pendingReferenceSiblingCompletions = [];
     /**
      * Global index of schemas keyed by the canonical file path or URL returned by
      * SchemaProviderInterface::getRef(). Used to deduplicate external $ref resolutions across
@@ -71,20 +105,14 @@ class SchemaProcessor
      * @var Schema[]
      */
     protected array $processedFileSchemas = [];
-    /**
-     * The merged classes of a $ref with object keywords beside it, keyed by the document the reference resolves against
-     * (file and base $id) and the signature of the property schema: identical merges share one class.
-     *
-     * @var Schema[]
-     */
-    private array $processedObjectRefSiblingMergedSchemas = [];
     /** @var string[] */
     protected array $generatedFiles = [];
     /**
-     * The target files of all classes created in this run. A class claims its file when it is created, not when it is
-     * rendered, as the nested classes of a class are completed before the class itself.
+     * The target files of all classes created in this run with the signature of the schema which claimed the file, see
+     * claimClassName(). A class claims its file when it is created, not when it is rendered, as the nested classes of a
+     * class are completed before the class itself.
      *
-     * @var array<string, true>
+     * @var array<string, string>
      */
     private array $claimedClassFiles = [];
     /**
@@ -103,6 +131,7 @@ class SchemaProcessor
     ) {
         $this->propertyAttributeSynthesizer = new PropertyAttributeSynthesizer($generatorConfiguration);
         $this->branchFilterScope = new BranchFilterScope($generatorConfiguration);
+        $this->compositionCycleDetector = new CompositionCycleDetector($this);
     }
 
     /**
@@ -234,14 +263,23 @@ class SchemaProcessor
         $schemaSignature = $jsonSchema->getSignature();
 
         if (!$initialClass && isset($this->processedSchema[$schemaSignature])) {
-            $this->generatorConfiguration->getLogger()->notice(
-                'Duplicated signature {signature} for class {class}. Redirecting to {redirectClass}',
-                [
-                    'signature' => $schemaSignature,
-                    'class' => $className,
-                    'redirectClass' => $this->processedSchema[$schemaSignature]->getClassName(),
-                ],
-            );
+            $processedJsonSchema = $this->processedSchema[$schemaSignature]->getJsonSchema();
+
+            // The very same location is processed again when a definition is created for several differently named
+            // references (see SchemaDefinition::resolveReference()). That is no duplicate worth a notice.
+            if (
+                $processedJsonSchema->getFile() !== $jsonSchema->getFile()
+                || $processedJsonSchema->getPointer() !== $jsonSchema->getPointer()
+            ) {
+                $this->generatorConfiguration->getLogger()->notice(
+                    'Duplicated signature {signature} for class {class}. Redirecting to {redirectClass}',
+                    [
+                        'signature' => $schemaSignature,
+                        'class' => $className,
+                        'redirectClass' => $this->processedSchema[$schemaSignature]->getClassName(),
+                    ],
+                );
+            }
 
             return $this->processedSchema[$schemaSignature];
         }
@@ -304,12 +342,16 @@ class SchemaProcessor
         $json = $jsonSchema->getJson();
         $json['type'] = 'base';
 
+        $schema->startCreation();
+
         (new PropertyFactory())->create(
             $this,
             $schema,
             $className,
             $jsonSchema->withJson($json),
         );
+
+        $schema->finishCreation();
 
         $this->generateClassFile($schema);
 
@@ -418,9 +460,11 @@ class SchemaProcessor
      * Processes the sibling structural keywords (properties, required, additionalProperties, …)
      * directly into the merged Schema via a base-property pass. The caller is responsible for
      * transferring the $ref's nested Schema's properties into the merged Schema (with allOf
-     * semantics for name collisions) inside an onResolve callback, and for calling
-     * generateClassFile() once the ref has resolved. An identical merge is created once only: the
-     * caller looks it up with getProcessedObjectRefSiblingMergedSchema() first and reuses it as it is.
+     * semantics for name collisions) by completeObjectRefSiblingMergedSchema() once the ref has
+     * resolved.
+     *
+     * The same keywords next to the same reference share one merged Schema (e.g. a property declared
+     * identically on the root and in a composition branch), see getReferenceSiblingSignature().
      *
      * @throws SchemaException
      */
@@ -430,30 +474,30 @@ class SchemaProcessor
         JsonSchema $propertySchema,
         array $siblingJson,
     ): Schema {
-        $mergeKey = $this->getObjectRefSiblingMergeKey($propertySchema);
-        $mergedClassName = $this->claimClassName(
-            $parentSchema->getClassPath(),
-            $this->generatorConfiguration->getClassNameGenerator()->getClassName(
-                $propertyName,
-                $propertySchema,
-                true,
-                $this->currentClassName,
-            ),
+        $mergedClassName = $this->getMergedClassName(
+            $propertyName,
             $propertySchema,
-            $mergeKey,
+            $parentSchema->getClassPath(),
+            $this->getReferenceSiblingSignature($propertySchema),
+            $this->currentClassName,
         );
+        $targetFile = $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName);
+
+        // Two schemas only get the same class name if their signatures are equal, see getMergedClassName().
+        if (isset($this->referenceSiblingSchemas[$targetFile])) {
+            return $this->referenceSiblingSchemas[$targetFile];
+        }
 
         // Exclude keywords that belong to the outer property (not the merged class body).
         // Mirrors the exclusions that createObjectProperty() applies before passing the schema
         // to processSchema().
-        $mergedBaseJson = $siblingJson;
-        unset($mergedBaseJson['filter'], $mergedBaseJson['enum'], $mergedBaseJson['default']);
+        $mergedBaseJson = array_diff_key($siblingJson, array_flip(PropertyFactory::OUTER_PROPERTY_KEYWORDS));
         $mergedBaseJson['type'] = 'base';
 
         $mergedSchemaJson = $propertySchema->withJson($mergedBaseJson);
 
         $mergedSchema = new Schema(
-            $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName),
+            $targetFile,
             $parentSchema->getClassPath(),
             $mergedClassName,
             $mergedSchemaJson,
@@ -462,70 +506,68 @@ class SchemaProcessor
             $this->generatorConfiguration,
         );
 
-        $this->processedObjectRefSiblingMergedSchemas[$mergeKey] = $mergedSchema;
+        // Registered before the siblings are processed: they may lead back to the same property.
+        $this->referenceSiblingSchemas[$targetFile] = $mergedSchema;
+        // Finished by completeObjectRefSiblingMergedSchema()
+        $mergedSchema->startCreation();
 
         // Process the sibling structural keywords directly into the merged Schema as a base
         // property. This registers sibling-defined properties (via PropertiesValidatorFactory,
         // RequiredPropertyValidator, etc.) on the merged Schema before the $ref's properties
-        // are wired in with allOf semantics.
-        (new PropertyFactory())->create(
+        // are wired in with allOf semantics. The properties of the compositions next to the $ref
+        // follow the $ref's properties, see completeObjectRefSiblingMergedSchema().
+        $this->referenceSiblingProperties[$targetFile] = (new PropertyFactory())->createBaseProperty(
             $this,
             $mergedSchema,
             $mergedClassName,
             $mergedSchemaJson,
         );
 
+        if (isset($this->pendingReferenceSiblingCompletions[$targetFile])) {
+            $this->pendingReferenceSiblingCompletions[$targetFile]();
+            unset($this->pendingReferenceSiblingCompletions[$targetFile]);
+        }
+
         return $mergedSchema;
-    }
-
-    public function getProcessedObjectRefSiblingMergedSchema(JsonSchema $propertySchema): ?Schema
-    {
-        return $this->processedObjectRefSiblingMergedSchemas[$this->getObjectRefSiblingMergeKey($propertySchema)]
-            ?? null;
-    }
-
-    /**
-     * The signature contains the reference as it is written, so the document it resolves against is part of the key:
-     * the same reference in another file or below another $id points to another schema. The signature alone (like the
-     * deduplication of generateModel()) would hand such a merge the class of the other document.
-     */
-    private function getObjectRefSiblingMergeKey(JsonSchema $propertySchema): string
-    {
-        return md5(
-            join("\n", [$propertySchema->getFile(), $propertySchema->getBaseId(), $propertySchema->getSignature()]),
-        );
     }
 
     /**
      * Several schemas of one class may declare the same property with different objects (the branches of a
      * composition, the schemas of schema dependencies), and a class name which is derived from the property name is
-     * the same for all of them. A derived name which is already taken by another class gets the given hash appended,
-     * so the class processed first keeps the name it always had. The hash identifies the schema the same way the
-     * deduplication of the calling site does, so two classes which are not deduplicated never get the same name.
+     * the same for all of them. A name which is already taken by the class of another schema gets the signature of the
+     * schema appended, so the class processed first keeps the name it always had. The signature identifies the schema
+     * the same way the deduplication of the calling site does: a schema with the signature of the class which took the
+     * name is the same schema and keeps the name, the calling site shares the class (see getMergedClassName()).
      *
-     * A name chosen by the schema author (see hasExplicitClassName()) and the name of an initial class are never
-     * changed: the author addresses the class by its name. Their collision fails when the class is rendered, as
-     * before. Making ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable,
-     * so a custom generator would keep producing the colliding names. Appending the hash to every name derived inside
-     * a composition branch or a schema dependency was rejected as well: it would rename every such class, including
-     * all which never collide.
+     * A name chosen by the schema author (see hasExplicitClassName()) and the name of an initial class are kept unless
+     * $keepExplicitName is false: the author addresses the class by its name. Their collision fails when the class is
+     * rendered, as before. A merged class gets the signature appended in any case: its name is derived from the
+     * property or the definition it is built for, the author never chose it for the merged class. Making
+     * ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable, so a custom
+     * generator would keep producing the colliding names. Appending the signature to every name derived inside a
+     * composition branch or a schema dependency was rejected as well: it would rename every such class, including all
+     * which never collide. Numbering the classes was rejected: a number depends on how many classes collided before,
+     * so adding a property could renumber the others.
      */
     private function claimClassName(
         string $classPath,
         string $className,
         JsonSchema $namingSchema,
-        string $hash,
+        string $signature,
         bool $initialClass = false,
+        bool $keepExplicitName = true,
     ): string {
+        $claimingSignature = $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] ?? $signature;
+
         if (
             !$initialClass
-            && isset($this->claimedClassFiles[$this->getTargetFileName($classPath, $className)])
-            && !$this->hasExplicitClassName($namingSchema)
+            && $claimingSignature !== $signature
+            && !($keepExplicitName && $this->hasExplicitClassName($namingSchema))
         ) {
-            $className .= $hash;
+            $className .= $signature;
         }
 
-        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = true;
+        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = $signature;
 
         return $className;
     }
@@ -546,6 +588,69 @@ class SchemaProcessor
         $segments = explode('/', $jsonSchema->getPointer());
 
         return count($segments) >= 2 && in_array($segments[count($segments) - 2], ['definitions', '$defs'], true);
+    }
+
+    /**
+     * The signature of a reference and the keywords next to it. Equal JSON isn't enough: the same reference leads to
+     * another definition in another file or below another $id, sharing a class would validate the object against the
+     * wrong definition. The file is relative to the directory of the schemas, the signature may become a part of the
+     * class name and must not depend on the location of the project.
+     */
+    private function getReferenceSiblingSignature(JsonSchema $propertySchema): string
+    {
+        $file = str_replace(
+            $this->normaliseFileKey($this->schemaProvider->getBaseDirectory()),
+            '',
+            $this->normaliseFileKey($propertySchema->getFile()),
+        );
+
+        return md5(join(' ', [$propertySchema->getSignature(), $propertySchema->getBaseId(), $file]));
+    }
+
+    /**
+     * Transfer the referenced schema into a merged Schema created by createObjectRefSiblingMergedSchema() and generate
+     * its class. The first property sharing the merged Schema completes it: a second transfer would validate the
+     * referenced schema twice, a second render job fails ("already exists").
+     *
+     * The keywords next to the reference may lead back to the property (`"node": {"$ref": ..., "properties":
+     * {"children": {"items": {"$ref": <node>}}}}`), which requests the completion while they are still being processed.
+     * It waits for them: the properties of their compositions follow the ones of the referenced schema.
+     *
+     * @param (callable(): void)|null $transferReferencedSchema
+     */
+    public function completeObjectRefSiblingMergedSchema(
+        Schema $mergedSchema,
+        ?callable $transferReferencedSchema = null,
+    ): void {
+        $targetFile = $mergedSchema->getTargetFileName();
+
+        if (isset($this->completedReferenceSiblingSchemas[$targetFile])) {
+            return;
+        }
+
+        if (!isset($this->referenceSiblingProperties[$targetFile])) {
+            $this->pendingReferenceSiblingCompletions[$targetFile] ??= fn() =>
+                $this->completeObjectRefSiblingMergedSchema($mergedSchema, $transferReferencedSchema);
+
+            return;
+        }
+
+        $this->completedReferenceSiblingSchemas[$targetFile] = true;
+
+        if ($transferReferencedSchema !== null) {
+            $transferReferencedSchema();
+        }
+
+        $mergedSchema->afterTakeOver(
+            fn() => $this->transferComposedPropertiesToSchema(
+                $this->referenceSiblingProperties[$targetFile],
+                $mergedSchema,
+            ),
+        );
+
+        $mergedSchema->finishCreation();
+
+        $this->generateClassFile($mergedSchema);
     }
 
     /**
@@ -637,16 +742,12 @@ class SchemaProcessor
         $schemaSignature = $jsonSchema->getSignature();
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
-            $mergedClassName = $this->claimClassName(
+            $mergedClassName = $this->getMergedClassName(
+                $propertyName,
+                $propertySchema,
                 $schema->getClassPath(),
-                $this->generatorConfiguration->getClassNameGenerator()->getClassName(
-                    $propertyName,
-                    $propertySchema,
-                    true,
-                    $currentClassName,
-                ),
-                $jsonSchema,
                 $schemaSignature,
+                $currentClassName,
             );
 
             $mergedPropertySchema = new Schema(
@@ -685,6 +786,36 @@ class SchemaProcessor
         );
 
         return $this->processedMergedProperties[$schemaSignature];
+    }
+
+    /**
+     * The name of a merged class: the name the class name generator derives, followed by the signature of the schema
+     * if a class of another schema took the name already (see claimClassName()). The generator names a merged class by
+     * the property or the definition only: the merged class of object keywords next to a reference on a property `x`
+     * and the one of a definition `x` consisting of a composition got the same name, as did the merged classes of a
+     * composition built for the object variant of a type list and for the property (the branches inherit the object
+     * type in the object variant only). The second class failed the generation ("already exists"). Which of the
+     * colliding schemas keeps the plain name still depends on the order in which they are processed.
+     */
+    private function getMergedClassName(
+        string $propertyName,
+        JsonSchema $propertySchema,
+        string $classPath,
+        string $signature,
+        string $currentClassName,
+    ): string {
+        return $this->claimClassName(
+            $classPath,
+            $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+                $propertyName,
+                $propertySchema,
+                true,
+                $currentClassName,
+            ),
+            $propertySchema,
+            $signature,
+            keepExplicitName: false,
+        );
     }
 
     /**
@@ -823,6 +954,15 @@ class SchemaProcessor
         return $this->generatorConfiguration;
     }
 
+    /**
+     * The detector of compositions which require their own schema, shared by the generation run so the locations
+     * found free of cycles are walked once
+     */
+    public function getCompositionCycleDetector(): CompositionCycleDetector
+    {
+        return $this->compositionCycleDetector;
+    }
+
     public function getSchemaProvider(): SchemaProviderInterface
     {
         return $this->schemaProvider;
@@ -899,7 +1039,8 @@ class SchemaProcessor
      *
      * This is an internal pipeline mechanic: not a JSON Schema keyword and therefore not
      * a Draft modifier. It is called as an explicit post-step from generateModel after all Draft
-     * modifiers have run on the root-level BaseProperty.
+     * modifiers have run on the root-level BaseProperty, and for a root which references a
+     * definition consisting of a composition (RefResolver).
      *
      * @throws SchemaException
      */
@@ -908,8 +1049,23 @@ class SchemaProcessor
         foreach ($property->getValidators() as $validator) {
             $validator = $validator->getValidator();
 
+            // Only the compositions are transferred. The property of a referenced definition also
+            // carries the validators of its value keywords: its enum and const are built for the
+            // object of the class by RefResolver, the keywords of other types never apply to it.
             if (!is_a($validator, AbstractComposedPropertyValidator::class)) {
                 continue;
+            }
+
+            // The composition of a referenced definition is bound to the property which was built for the definition.
+            // It validates the object of the class now, like a composition of the class: its exceptions name the
+            // class, which is no location (see PropertyValidatorInterface::validatesGeneratedClass()). Transferring
+            // the validator as it is was rejected: the class name became a segment of the instance pointer of each
+            // error below the composition. The name of the property doesn't name the class: a definition merged
+            // with the keywords next to a reference on a property is named like the property.
+            if (!$property instanceof BaseProperty) {
+                $validator = $validator->withProperty(
+                    new BaseProperty($schema->getClassName(), new PropertyType('object'), $property->getJsonSchema()),
+                );
             }
 
             // If the transferred validator of the composed property is also a composed property
@@ -1014,6 +1170,12 @@ class SchemaProcessor
                             &$resolvedPropertiesCallbacks,
                             &$seenBranchPropertyNames,
                         ): void {
+                            foreach ($composedProperty->getNestedSchema()->getProperties() as $branchProperty) {
+                                if ($this->declaresArrayWithUniqueItems($branchProperty)) {
+                                    return;
+                                }
+                            }
+
                             $branchLabel = $this->getCompositionBranchLabel(
                                 $validator,
                                 $composedProperty,
@@ -1084,6 +1246,39 @@ class SchemaProcessor
                 });
             }
         }
+    }
+
+    /**
+     * Known gap: the schema takes over no property of a branch which declares an array with `uniqueItems` itself, the
+     * accessors are missing. The schema validates the items of an array it takes over as well, also in the data of
+     * another branch. Taking over the properties was rejected until the branch alone validates them: two branches of a
+     * oneOf which declare different items for one array would reject each other's valid data.
+     *
+     * Type lists and references next to other keywords are taken over like an array without `uniqueItems`.
+     */
+    private function declaresArrayWithUniqueItems(PropertyInterface $property): bool
+    {
+        $json = $property->getJsonSchema()->getJson();
+
+        if ($property instanceof PropertyProxy || is_array($json['type'] ?? null)) {
+            return false;
+        }
+
+        foreach ($property->getValidators() as $validator) {
+            $validator = $validator->getValidator();
+
+            if (
+                ($validator instanceof UniqueItemsValidator && isset($json['uniqueItems']))
+                || (
+                    $validator instanceof ArrayItemValidator
+                    && $this->declaresArrayWithUniqueItems($validator->getNestedProperty())
+                )
+            ) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -1279,14 +1474,26 @@ class SchemaProcessor
     ): PropertyInterface {
         $compositionProcessor = $validator->getCompositionProcessor();
 
+        // The unevaluated items are converted on the transferred property, which has to know the items evaluated by a
+        // contains next to them
+        $convertsUnevaluatedItems = array_filter(
+            $property->getValidators(),
+            static fn(Validator $container): bool => $container->getValidator() instanceof UnevaluatedItemsValidator,
+        ) !== [];
+
         // A property referencing a definition must not change the definition, which other properties share.
         // A dependency validates the keys of the object only if the branch applies: the composition validates it.
         // Keeping it on the transferred property was rejected: the model then enforces the dependency of a
         // oneOf/anyOf branch also for data matching another branch, and reports a violation of an allOf branch twice.
-        $transferredProperty = ($property instanceof PropertyProxy ? $property->detach() : clone $property)
-            ->filterValidators(static fn(Validator $container): bool =>
-                is_a($container->getValidator(), PropertyTemplateValidator::class)
-                && !$container->getValidator() instanceof DependencyValidatorInterface)
+        // The same holds for a contains, a uniqueItems and an unevaluatedItems: false, which never convert the value.
+        $transferredProperty = PropertyProxy::copy($property)
+            ->filterValidators(static fn(Validator $container): bool => match (true) {
+                $container->getValidator() instanceof DependencyValidatorInterface,
+                $container->getValidator() instanceof UniqueItemsValidator,
+                $container->getValidator() instanceof NoUnevaluatedItemsValidator => false,
+                $container->getValidator() instanceof ArrayContainsValidator => $convertsUnevaluatedItems,
+                default => $container->getValidator() instanceof PropertyTemplateValidator,
+            })
             ->setDefaultValue(null)
             ->filterDecorators(static fn($decorator): bool =>
                 !($decorator instanceof DefaultArrayToEmptyArrayDecorator));
@@ -1435,24 +1642,13 @@ class SchemaProcessor
             }
         }
 
-        // Check patternProperties defaults declared on the outer schema. Any pattern that matches
+        // Check patternProperties defaults applying to the outer schema. Any pattern that matches
         // the branch property name either agrees with the branch default (fine) or conflicts with
         // it (SchemaException). When the branch property has no explicit default, the first
         // matching pattern default is propagated to it; subsequent patterns must agree.
-        $patternProperties = $schema->getJsonSchema()->getJson()['patternProperties'] ?? [];
         $effectiveBranchDefault = $branchDefault;
 
-        foreach ($patternProperties as $pattern => $patternSchema) {
-            if (!isset($patternSchema['default'])) {
-                continue;
-            }
-
-            if (!preg_match('/' . addcslashes($pattern, '/') . '/', $branchProperty->getName())) {
-                continue;
-            }
-
-            $patternDefault = DefaultValue::fromValue($patternSchema['default']);
-
+        foreach ($schema->getPatternDefaults($branchProperty->getName()) as [$pattern, $patternDefault]) {
             if ($effectiveBranchDefault !== null && !$effectiveBranchDefault->declaresSameValueAs($patternDefault)) {
                 throw new SchemaException(
                     sprintf(

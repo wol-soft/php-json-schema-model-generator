@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\SchemaProvider;
 
+use FilesystemIterator;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProvider\RecursiveDirectoryProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
 
 class RecursiveDirectoryProviderTest extends TestCase
 {
@@ -96,13 +99,26 @@ class RecursiveDirectoryProviderTest extends TestCase
      * warning repeats the path ("file_get_contents(/path/unreadable.sock)"), PHP 8.6 leaves it out
      * ("file_get_contents()"). Requiring the path would fail on PHP 8.6 although the generator reports the
      * failure correctly.
+     *
+     * The socket is bound by its relative path from inside the schema directory. The path of a Unix domain socket
+     * is limited (107 bytes on Linux, 103 on macOS) and PHP truncates a longer one silently: binding the absolute path
+     * put the socket outside the schema directory whenever the temporary directory has a long path (e.g. the TMPDIR of
+     * macOS), and the test failed instead of exercising the read failure. Skipping the test for a long path was
+     * rejected: it would never run on such systems.
      */
     public function testGetRefToUnreadableLocalFileThrowsSchemaException(): void
     {
         $refFilename = 'unreadable.sock';
-        $socketPath = $this->schemaDir . '/' . $refFilename;
 
-        $socket = @stream_socket_server('unix://' . $socketPath, $errno, $errstr);
+        $workingDirectory = getcwd();
+        chdir($this->schemaDir);
+
+        try {
+            $socket = @stream_socket_server('unix://' . $refFilename, $errno, $errstr);
+        } finally {
+            chdir($workingDirectory);
+        }
+
         if ($socket === false) {
             $this->markTestSkipped("Unable to set up a Unix domain socket for this test: $errstr");
         }
@@ -158,9 +174,9 @@ class RecursiveDirectoryProviderTest extends TestCase
             return;
         }
 
-        $iterator = new \RecursiveIteratorIterator(
-            new \RecursiveDirectoryIterator($path, \FilesystemIterator::SKIP_DOTS),
-            \RecursiveIteratorIterator::CHILD_FIRST,
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($path, FilesystemIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::CHILD_FIRST,
         );
 
         foreach ($iterator as $item) {

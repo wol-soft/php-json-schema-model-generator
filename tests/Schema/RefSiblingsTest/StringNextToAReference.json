@@ -1,0 +1,12 @@
+{
+  "definitions": {
+    "value": %s
+  },
+  "type": "object",
+  "properties": {
+    "value": {
+      "$ref": "#/definitions/value",
+      "type": "string"
+    }
+  }
+}

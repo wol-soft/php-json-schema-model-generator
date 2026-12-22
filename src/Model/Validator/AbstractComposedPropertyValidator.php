@@ -12,10 +12,12 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\RenderedMethod;
 use PHPModelGenerator\Utils\RenderHelper;
+use PHPModelGenerator\Utils\TypeCheck;
 
-abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidator
+abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidator implements EvaluationSlotInterface
 {
     /** @var string */
     protected $compositionProcessor;
@@ -24,6 +26,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     protected string $modifiedValuesMethod = '';
 
     private bool $evaluationTrackingEnabled = false;
+
+    private ?string $nestedClassName = null;
 
     private ?string $slotKey = null;
 
@@ -71,6 +75,38 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     public function getComposedProperties(): array
     {
         return $this->composedProperties;
+    }
+
+    /**
+     * An expression for the exceptions of the branches, for the code which handles a failed composition
+     */
+    abstract protected function getBranchExceptionsExpression(): string;
+
+    /**
+     * The code which locates the errors of the branches at the value of the composition. The exception of a composition
+     * drops the name of a branch error from its location if it equals its own name: both validate the same value. The
+     * names differ if the composition was bound to another property than the one its branches were created for
+     * (withProperty()): the position of a recursive reference, the class of the object. Empty if they are equal.
+     *
+     * Binding the branches to the other property as well was rejected: the state of a branch (its resolution, the
+     * affected properties, the evaluated items) is looked up by the identity of the branch.
+     */
+    public function getBranchErrorLocationCode(): string
+    {
+        // an empty composition (`"anyOf": []`) has no branches
+        $branchName = ($this->composedProperties[0] ?? $this->property)->getName();
+
+        if ($branchName === $this->property->getName()) {
+            return '';
+        }
+
+        return $this->getRenderer()->renderTemplate(
+            DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'BranchErrorLocation.phptpl',
+            [
+                'branchExceptions' => $this->getBranchExceptionsExpression(),
+                'branchName' => RenderHelper::exportScalar($branchName),
+            ],
+        );
     }
 
     /**
@@ -123,13 +159,31 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * The property of the composition holds the model of its nested class for an object value, and the class validates
+     * the composition on the provided data: a property without a type which describes an object (`properties`, ...)
+     * next to a composition. The composition of the property validates the values which aren't objects only, see
+     * buildEvaluationGuard().
+     *
+     * Set explicitly by the place which builds the class from the schema of the composition. Skipping the model of the
+     * nested class for every composition was rejected: a class which doesn't hold the composition would accept every
+     * object without a trace, while the model passed to the composition fails at once.
+     *
+     * The class is named explicitly: the class of a property with a type list belongs to its object variant, the
+     * property holds no nested schema itself.
+     */
+    public function leaveObjectsToTheNestedClass(string $nestedClassName): void
+    {
+        $this->nestedClassName = $nestedClassName;
+    }
+
+    /**
      * Identifier under which this validator's per-call result (the union of indices claimed
      * by successful array-side branches) is cached on the model instance. When set, the
      * composition template writes the result wholesale to `$this->_compositionAnnotated[$slotKey]`
-     * at end-of-IIFE: `[]` on whole-composition failure, the union otherwise. Null when the
-     * validator is not part of an array-side tracking chain — the template then takes its
-     * pre-existing object-side path against `$this->_compositionEvaluations[$validatorIndex]`
-     * instead.
+     * at end-of-IIFE: the union also if the composition as a whole fails (see ComposedItem.phptpl),
+     * `[]` for a not. Null when the validator is not part of an array-side tracking chain — the
+     * template then takes its pre-existing object-side path against
+     * `$this->_compositionEvaluations[$validatorIndex]` instead.
      */
     public function setSlotKey(string $slotKey): void
     {
@@ -143,6 +197,20 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * The name includes the slot: a definition which is referenced by a property and by a branch of the property adds
+     * its composition to both of them. The two validators share the name of their method, but write different slots,
+     * or only one of them writes a slot. A shared method would write the slot of the validator rendered first only.
+     *
+     * @inheritDoc
+     */
+    public function getMethodNameIn(Schema $schema): string
+    {
+        $methodName = parent::getMethodNameIn($schema);
+
+        return $this->slotKey === null ? $methodName : $methodName . '_' . substr(md5($this->slotKey), 0, 8);
+    }
+
+    /**
      * Returns true when this validator implements `not` composition semantics.
      *
      * When true, composition templates unconditionally roll back _compositionEvaluations
@@ -151,6 +219,73 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     public function isNotComposition(): bool
     {
         return $this->compositionProcessor === NotValidatorFactory::class;
+    }
+
+    /**
+     * Whether a branch of the composition reads or records evaluated indices (see
+     * CompositionPropertyDecorator::tracksEvaluatedItems()): the composition then validates such a branch in an
+     * evaluation scope of its own and hands the indices of its succeeding branches to the enclosing array, also if the
+     * composition as a whole fails (see ComposedItem.phptpl), like the slot of an array-side composition (see
+     * getSlotKey()).
+     */
+    public function tracksEvaluatedItems(): bool
+    {
+        foreach ($this->composedProperties as $composedProperty) {
+            if ($composedProperty->tracksEvaluatedItems()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * The condition a value has to fulfil to be evaluated by the composition: the type check of the property passes,
+     * and the property doesn't hold the exception of a failed instantiation of its nested class.
+     *
+     * In error collection mode a failed type check reports its error and the validation of the property goes on. Every
+     * branch of a composition inherits the type of the property, so the composition would restate the very same type
+     * error as the failure of each of its branches. Stopping the validation of the property after a failed type check
+     * was rejected: it would also hide the errors of the keywords which don't depend on the type (enum, const), the
+     * scope is the compositions.
+     *
+     * A property which holds the model of a nested class holds the exception of a failed instantiation instead (see
+     * ObjectInstantiationDecorator), whose errors are reported already. Evaluating the composition on the exception
+     * was rejected: the const or enum of a branch skips the exception (see JsonValueCheck), so the branch passed and a
+     * `not` declined every invalid nested object with a second error.
+     *
+     * In direct mode the type check and the instantiation throw before the composition is reached, these conditions
+     * are not rendered.
+     *
+     * A composition which leaves the objects to the nested class of its property (see leaveObjectsToTheNestedClass())
+     * skips the model of the class in both modes: the class validated the composition on the provided data. Passing
+     * the model to the composition was rejected: the composition validates the data of an object, the model ended in a
+     * TypeError or was rejected by every branch.
+     */
+    protected function buildEvaluationGuard(): string
+    {
+        $conditions = [];
+
+        if ($this->nestedClassName !== null) {
+            $conditions[] = sprintf('!($value instanceof %s)', $this->nestedClassName);
+        }
+
+        if (!$this->generatorConfiguration->collectErrors()) {
+            return implode(' && ', $conditions);
+        }
+
+        foreach ($this->property->getValidators() as $validator) {
+            if ($validator->getValidator() instanceof TypeCheckInterface) {
+                $conditions[] = TypeCheck::buildPassingCondition($validator->getValidator()->getCheck());
+            }
+        }
+
+        // Decided when the check is rendered, like the check of an enum or a const (see JsonValueCheck)
+        if (ObjectInstantiationDecorator::isAppliedTo($this->property)) {
+            $conditions[] = '!($value instanceof \\Exception)';
+        }
+
+        return implode(' && ', $conditions);
     }
 
     /**

@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "$defs": {
+    "typed": {
+      "type": "object",
+      "properties": {
+        "t": {
+          "type": "string"
+        }
+      }
+    },
+    "x": {
+      "anyOf": [
+        {
+          "properties": {
+            "p": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "p"
+          ]
+        },
+        {
+          "properties": {
+            "q": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "q"
+          ]
+        }
+      ]
+    }
+  },
+  "properties": {
+    "x": {
+      "$ref": "#/$defs/typed",
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      }
+    },
+    "other": {
+      "$ref": "#/$defs/x"
+    }
+  }
+}
