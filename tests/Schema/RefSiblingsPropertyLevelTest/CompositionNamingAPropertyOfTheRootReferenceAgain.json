@@ -1,0 +1,46 @@
+{
+  "definitions": {
+    "person": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 2
+        },
+        "size": {
+          "type": "string",
+          "enum": [
+            "small",
+            "large"
+          ]
+        },
+        "age": {
+          "type": "number",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "$ref": "#/definitions/person",
+  "type": "object",
+  "allOf": [
+    {
+      "properties": {
+        "name": {
+          "maxLength": 3
+        }
+      }
+    },
+    {
+      "properties": {
+        "size": {
+          "type": "string",
+          "maxLength": 5
+        },
+        "age": {
+          "type": "integer"
+        }
+      }
+    }
+  ]
+}

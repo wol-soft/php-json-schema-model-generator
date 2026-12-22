@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "element": {
+      "type": "string"
+    },
+    "containing": {
+      "type": "array",
+      "contains": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/element"
+        }
+      ]
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/element"
+      }
+    },
+    "composed": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/element"
+        }
+      ]
+    },
+    "composedList": {
+      "type": "array",
+      "allOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/element"
+          }
+        }
+      ]
+    },
+    "composedContaining": {
+      "type": "array",
+      "anyOf": [
+        {
+          "contains": {
+            "$ref": "#/$defs/element"
+          }
+        }
+      ]
+    },
+    "conditionalList": {
+      "type": "array",
+      "if": {
+        "minItems": 1
+      },
+      "then": {
+        "items": {
+          "$ref": "#/$defs/element"
+        }
+      }
+    }
+  }
+}

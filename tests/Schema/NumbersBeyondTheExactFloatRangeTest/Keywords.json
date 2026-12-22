@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "properties": {
+    "mixedEnum": {
+      "type": "number",
+      "enum": [
+        9007199254740993,
+        1.5
+      ]
+    },
+    "exclusiveMinimum": {
+      "type": "number",
+      "exclusiveMinimum": 9007199254740992
+    },
+    "maximum": {
+      "type": "number",
+      "maximum": 9007199254740992
+    },
+    "multipleOf": {
+      "type": "number",
+      "multipleOf": 2
+    },
+    "notInteger": {
+      "type": "number",
+      "not": {
+        "type": "integer"
+      }
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "properties": {
+    "alpha": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "enum": [
+        "a",
+        5
+      ]
+    },
+    "beta": {
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    }
+  },
+  "patternProperties": {
+    "^alpha$": {
+      "type": "string"
+    },
+    "^beta$": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

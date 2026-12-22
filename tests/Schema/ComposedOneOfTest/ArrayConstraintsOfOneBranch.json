@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "uniqueList": {
+      "type": "array",
+      "uniqueItems": true
+    }
+  },
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "a"
+        },
+        "containing": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          }
+        },
+        "closed": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          },
+          "unevaluatedItems": false
+        },
+        "unique": {
+          "$ref": "#/$defs/uniqueList",
+          "description": "A list"
+        },
+        "evaluated": {
+          "type": "array",
+          "contains": {
+            "type": "string"
+          },
+          "unevaluatedItems": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "b"
+        }
+      }
+    }
+  ],
+  "required": [
+    "kind"
+  ]
+}

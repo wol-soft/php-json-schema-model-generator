@@ -1,0 +1,34 @@
+{
+  "type": "object",
+  "definitions": {
+    "element": {
+      "type": "integer"
+    }
+  },
+  "properties": {
+    "list": {
+      "$ref": "../DefinitionsOfAnotherFileTest_external/lists.json#/definitions/list",
+      "maxItems": 3
+    },
+    "containing": {
+      "$ref": "../DefinitionsOfAnotherFileTest_external/lists.json#/definitions/containing",
+      "maxItems": 3
+    },
+    "tuple": {
+      "$ref": "../DefinitionsOfAnotherFileTest_external/lists.json#/definitions/tuple",
+      "maxItems": 3
+    },
+    "closedTuple": {
+      "$ref": "../DefinitionsOfAnotherFileTest_external/lists.json#/definitions/closedTuple",
+      "maxItems": 3
+    },
+    "listed": {
+      "$ref": "../DefinitionsOfAnotherFileTest_external/lists.json#/definitions/listed",
+      "properties": {
+        "list": {
+          "type": "array"
+        }
+      }
+    }
+  }
+}
