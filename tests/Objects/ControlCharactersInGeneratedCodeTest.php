@@ -121,6 +121,29 @@ class ControlCharactersInGeneratedCodeTest extends AbstractPHPModelGeneratorTest
         $this->assertSame('Town', $object->getAddrEss()->getCity());
     }
 
+    /**
+     * A schema dependency with a line break in the name of its trigger declares an object property with a line break in
+     * its name: the property is converted into the object if the dependency applies, and serialized as the object.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testDependencyObjectWithControlCharactersInTheNamesIsConverted(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'DependencyObject.json',
+            $configuration->setSerialization(true),
+            true,
+        );
+
+        $object = new $className(["trig\nger" => 1, "ob\nj" => ['x' => 's']]);
+        $this->assertSame("{$className}_Obj", $object->getObJ()::class);
+        $this->assertSame('s', $object->getObJ()->getX());
+        $this->assertSame(["trig\nger" => 1, "ob\nj" => ['x' => 's']], $object->toArray());
+
+        // Without the trigger the dependency doesn't apply: the value stays as provided
+        $this->assertSame(['x' => 1], (new $className(["ob\nj" => ['x' => 1]]))->getObJ());
+    }
+
     public function testFormatPatternWithControlCharactersIsEmbeddedAsWritten(): void
     {
         $className = $this->generateClassFromFile(
