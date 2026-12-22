@@ -51,6 +51,52 @@
         "first",
         "second"
       ]
+    },
+    "mixedNumbers": {
+      "enum": [
+        1,
+        2.5
+      ],
+      "enum-map": {
+        "one": 1,
+        "twoAndAHalf": 2.5
+      }
+    },
+    "numberWithIntegerValue": {
+      "type": "number",
+      "enum": [
+        1,
+        2.5
+      ],
+      "enum-map": {
+        "one": 1,
+        "twoAndAHalf": 2.5
+      }
+    },
+    "numberWithIntegerValues": {
+      "type": "number",
+      "enum": [
+        1,
+        2
+      ],
+      "enum-map": {
+        "one": 1,
+        "two": 2
+      }
+    },
+    "intOrNumberWithIntegerValues": {
+      "type": [
+        "integer",
+        "number"
+      ],
+      "enum": [
+        1,
+        2
+      ],
+      "enum-map": {
+        "one": 1,
+        "two": 2
+      }
     }
   },
   "patternProperties": {

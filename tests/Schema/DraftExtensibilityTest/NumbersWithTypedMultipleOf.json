@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "integerMultiple": {
+      "type": "integer",
+      "multipleOf": 3
+    },
+    "numberMultiple": {
+      "type": "number",
+      "multipleOf": 2
+    }
+  }
+}

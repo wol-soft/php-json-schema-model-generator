@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "besidePrefixItems": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "additionalItems": false
+    },
+    "besideItemsSchema": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "additionalItems": false
+    },
+    "withoutItems": {
+      "type": "array",
+      "additionalItems": {
+        "type": "string"
+      }
+    },
+    "besideUnevaluatedItemsFalse": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "integer"
+        }
+      ],
+      "additionalItems": true,
+      "unevaluatedItems": false
+    }
+  }
+}

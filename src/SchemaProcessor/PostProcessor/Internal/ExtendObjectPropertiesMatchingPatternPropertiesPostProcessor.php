@@ -18,6 +18,7 @@ use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Utils\NumericLiteral;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeNameFormatter;
 
@@ -77,9 +78,12 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
         foreach ($this->getMatchableProperties($schema) as $property) {
             /** @var ForbiddenPatternPropertiesValidator $forbiddenValidator */
             foreach ($forbiddenValidators as $forbiddenValidator) {
-                $escapedPattern = addcslashes($forbiddenValidator->getPattern(), '/');
-
-                if (!preg_match("/$escapedPattern/", $property->getName())) {
+                if (
+                    !preg_match(
+                        PcrePattern::fromSchemaPattern($forbiddenValidator->getPattern()),
+                        $property->getName(),
+                    )
+                ) {
                     continue;
                 }
 
@@ -98,9 +102,10 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
     }
 
     /**
-     * For every root-declared property (present in the schema's top-level "properties" key) whose
-     * name matches a patternProperties pattern that declares a "default", propagate that default
-     * to the property when it has none, or verify agreement when it already has one.
+     * For every root-declared property (present in the top-level "properties" key of the schema or of a
+     * definition which applies through a `$ref` next to it) whose name matches a patternProperties
+     * pattern that declares a "default", propagate that default to the property when it has none, or
+     * verify agreement when it already has one.
      *
      * Branch-exclusive properties (transferred from composition branches via cloneTransferredProperty
      * and therefore absent from the root "properties" key) are excluded here; their pattern defaults
@@ -115,50 +120,30 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
      */
     private function applyPatternPropertiesDefaults(Schema $schema): void
     {
-        $json = $schema->getJsonSchema()->getJson();
-
-        if (!isset($json['patternProperties'])) {
-            return;
-        }
-
-        // Only apply to properties explicitly declared in the root "properties" block.
+        // Only apply to properties explicitly declared in the root "properties" block or by a referenced definition.
         // Composition-transferred properties are handled by checkRootBranchDefaultConflict.
         // A numeric property name ("1000") is an integer key of the decoded JSON: cast back for the strict comparison.
-        $rootPropertyNames = array_map(strval(...), array_keys($json['properties'] ?? []));
+        $rootPropertyNames = array_map(strval(...), [
+            ...array_keys($schema->getJsonSchema()->getJson()['properties'] ?? []),
+            ...$schema->getUnconditionallyEvaluatedPropertyNames(),
+        ]);
 
         foreach ($this->getMatchableProperties($schema) as $property) {
             if (!in_array($property->getName(), $rootPropertyNames, true)) {
                 continue;
             }
 
-            // Collect the default of every matching pattern.
-            /** @var array<string, DefaultValue> $matchingPatternDefaults */
-            $matchingPatternDefaults = [];
+            $matchingPatternDefaults = $schema->getPatternDefaults($property->getName());
 
-            foreach ($json['patternProperties'] as $pattern => $patternSchema) {
-                // a numeric pattern ("1") is an integer key of the decoded JSON
-                $pattern = (string) $pattern;
-
-                if (!isset($patternSchema['default'])) {
-                    continue;
-                }
-
-                if (!preg_match('/' . addcslashes($pattern, '/') . '/', $property->getName())) {
-                    continue;
-                }
-
-                $matchingPatternDefaults[$pattern] = DefaultValue::fromValue($patternSchema['default']);
-            }
-
-            if (empty($matchingPatternDefaults)) {
+            if ($matchingPatternDefaults === []) {
                 continue;
             }
 
-            $agreedPatternDefault = reset($matchingPatternDefaults);
+            [$agreedPattern, $agreedPatternDefault] = $matchingPatternDefaults[0];
             $conflictingPatternDefaults = array_filter(
                 $matchingPatternDefaults,
-                static fn(DefaultValue $patternDefault): bool =>
-                    !$patternDefault->declaresSameValueAs($agreedPatternDefault),
+                static fn(array $patternDefault): bool =>
+                    !$patternDefault[1]->declaresSameValueAs($agreedPatternDefault),
             );
 
             if ($conflictingPatternDefaults !== []) {
@@ -169,10 +154,9 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
                         implode(', ', array_map(
-                            static fn(string $patternKey, DefaultValue $patternDefault): string =>
-                                "'" . $patternKey . "'=" . $patternDefault->format(),
-                            array_keys($matchingPatternDefaults),
-                            array_values($matchingPatternDefaults),
+                            static fn(array $patternDefault): string =>
+                                "'" . $patternDefault[0] . "'=" . $patternDefault[1]->format(),
+                            $matchingPatternDefaults,
                         )),
                     ),
                     $property->getJsonSchema(),
@@ -189,7 +173,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                         $property->getName(),
                         $schema->getJsonSchema()->getFile(),
                         $existingDefault->format(),
-                        array_key_first($matchingPatternDefaults),
+                        $agreedPattern,
                         $agreedPatternDefault->format(),
                     ),
                     $property->getJsonSchema(),
@@ -248,7 +232,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             foreach ($patternPropertiesValidators as $patternPropertiesValidator) {
                 if (
                     !preg_match(
-                        '/' . addcslashes($patternPropertiesValidator->getPattern(), '/') . '/',
+                        PcrePattern::fromSchemaPattern($patternPropertiesValidator->getPattern()),
                         $property->getName(),
                     )
                 ) {
@@ -256,11 +240,17 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                 }
 
                 $patternType = $this->resolvePatternTypeFromJson(
-                    $schema->getJsonSchema()->getJson()['patternProperties'][$patternPropertiesValidator->getPattern()],
+                    $patternPropertiesValidator->getPatternSchema()->getJson(),
                     $generatorConfiguration,
                 );
 
                 if ($patternType === null) {
+                    continue;
+                }
+
+                // The property is typed with the name of its class, which the type 'object' of the pattern doesn't
+                // match. It holds nothing but objects, so a pattern which allows objects doesn't narrow it.
+                if ($property->getNestedSchema() !== null && in_array('object', $patternType->getNames(), true)) {
                     continue;
                 }
 
@@ -278,7 +268,7 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
                             TypeNameFormatter::fromPhpTypes($patternType->getNames()),
                         ),
                         $patternPropertiesValidator->getSchemaProcessor(),
-                        $schema,
+                        $patternPropertiesValidator->getJsonPointer() . '/type',
                     ),
                 );
             }
@@ -413,27 +403,18 @@ class ExtendObjectPropertiesMatchingPatternPropertiesPostProcessor extends PostP
             foreach ($patternPropertiesValidators as $patternPropertiesValidator) {
                 if (
                     !preg_match(
-                        '/' . addcslashes($patternPropertiesValidator->getPattern(), '/') . '/',
+                        PcrePattern::fromSchemaPattern($patternPropertiesValidator->getPattern()),
                         $property->getName(),
                     )
                 ) {
                     continue;
                 }
-                if (
-                    !isset(
-                        $schema->getJsonSchema()->getJson()
-                        ['patternProperties']
-                        [$patternPropertiesValidator->getPattern()]
-                        ['filter'],
-                    )
-                ) {
+
+                $patternFilter = $patternPropertiesValidator->getPatternSchema()->getJson()['filter'] ?? null;
+
+                if ($patternFilter === null) {
                     continue;
                 }
-
-                $patternFilter = $schema->getJsonSchema()->getJson()
-                    ['patternProperties']
-                    [$patternPropertiesValidator->getPattern()]
-                    ['filter'];
 
                 // The owned property, not $property: a filter transferred by a previously matching pattern was added
                 // to the copy of a shared property, which the check must see.

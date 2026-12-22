@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "properties": {
+    "denied": {
+      "unevaluatedItems": false,
+      "anyOf": [
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "schema": {
+      "unevaluatedItems": {
+        "type": "string"
+      },
+      "oneOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "branch": {
+      "type": "string",
+      "anyOf": [
+        {
+          "if": {
+            "minLength": 3
+          },
+          "then": {
+            "type": "array",
+            "unevaluatedItems": false
+          }
+        }
+      ]
+    }
+  }
+}

@@ -162,18 +162,23 @@ class EnumPostProcessor extends PostProcessor
         $enumName = $json['title']
             ?? basename($json['$id'] ?? $schema->getClassName() . ucfirst($property->getName()));
 
+        $location = $property->getJsonSchema()->getFile() . $property->getJsonSchema()->getPointer();
+
         if (!isset($this->generatedEnums[$enumSignature])) {
             $this->generatedEnums[$enumSignature] = [
+                'location' => $location,
                 'name' => $enumName,
                 'fqcn' => $this->renderEnum(
                     $generatorConfiguration,
-                    $schema->getJsonSchema(),
+                    $property->getJsonSchema(),
                     $enumName,
                     $values,
                     $json['enum-map'] ?? null,
                 ),
             ];
-        } else {
+        } elseif ($this->generatedEnums[$enumSignature]['location'] !== $location) {
+            // The very same location is no duplicate worth a notice: each of the differently named references to a
+            // definition converts a property of its own (see SchemaDefinition::resolveReference()).
             $generatorConfiguration->getLogger()->notice(
                 'Duplicated signature {signature} for enum {enum}. Redirecting to {redirectEnum}',
                 [
@@ -198,6 +203,7 @@ class EnumPostProcessor extends PostProcessor
             // enum-backed class; conceptually it's part of the enum keyword's contract.
             $property->getJsonSchema()->getPointer() . '/enum',
         );
+        $this->convertNumbersToCaseValues($property, $values);
 
         $schema->addUsedClass($fqcn);
         $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
@@ -236,6 +242,64 @@ class EnumPostProcessor extends PostProcessor
             },
             0,
         );
+    }
+
+    /**
+     * JSON Schema compares numbers by their value, while the enum maps a value to its case strictly (the `===` of the
+     * from() of an enum without backing, the typed from() of a backed enum). A property may hold a number in the other
+     * PHP type than the enum value it equals: an `int | float` property stores the input 1.0 as provided, a `number`
+     * casts the input 1 to the float 1.0. Such a number is handed to the enum as the enum value it equals. A number
+     * identical to an enum value is handed over as it is, as an enum may hold both 1 and 1.0.
+     *
+     * Matching the numbers by value in the from() of the enum was rejected: a backed enum can't override from(), and
+     * the from() of an int-backed enum rejects a float. Backing an enum of ints only if the property holds ints only
+     * was rejected as well: the same enum values generated a backed enum for one property and an enum without backing
+     * for another. Converting the number with a decorator of the property was rejected: a setter validates the value
+     * without the decorators of the property.
+     */
+    private function convertNumbersToCaseValues(PropertyInterface $property, array $values): void
+    {
+        $arms = [];
+
+        foreach ($values as $value) {
+            foreach (NumericLiteral::withEqualNumbers([$value]) as $equalNumber) {
+                if (!in_array($equalNumber, $values, true)) {
+                    $arms[] = sprintf(
+                        '$value === %s => %s',
+                        RenderHelper::varExportArray($equalNumber),
+                        RenderHelper::varExportArray($value),
+                    );
+                }
+            }
+        }
+
+        if ($arms === []) {
+            return;
+        }
+
+        $conversion = sprintf(
+            '(static fn(mixed $value): mixed => match (true) { %s, default => $value })($value)',
+            implode(', ', array_unique($arms)),
+        );
+
+        foreach ($property->getValidators() as $wrapped) {
+            $validator = $wrapped->getValidator();
+
+            if (
+                !$validator instanceof FilterValidator
+                || $validator->getFilter()->getToken() !== $this->enumFilterToken
+            ) {
+                continue;
+            }
+
+            // every filter of a property has a priority of its own, so the converting filter keeps its position
+            $property->filterValidators(static fn(Validator $candidate): bool => $candidate !== $wrapped);
+            $property->addValidator(
+                $validator->withInputConversion($conversion),
+                $wrapped->getPriority(),
+                $wrapped->getSourceKey(),
+            );
+        }
     }
 
     /**
@@ -317,24 +381,48 @@ class EnumPostProcessor extends PostProcessor
             $throw('Unmapped enum %s in file %s');
         }
 
-        if (isset($json['enum-map'])) {
-            $sortedValues = $values;
-            asort($sortedValues);
-            $enumMap = $json['enum-map'];
-            if (is_array($enumMap)) {
-                asort($enumMap);
+        if (
+            isset($json['enum-map'])
+            && (
+                !is_array($json['enum-map'])
+                || $this->getArrayTypes(array_keys($json['enum-map'])) !== ['string']
+                || !$this->mapsEveryValueOnce($json['enum-map'], $json['enum'], $values)
+            )
+        ) {
+            $throw('invalid enum map %s in file %s');
+        }
+
+        return true;
+    }
+
+    /**
+     * The enum-map maps every value of the enum to exactly one case: each entry maps a value of the enum, no value is
+     * mapped twice and each of the $values (the values of the enum which fit the declared type) is mapped. An entry may
+     * map a value of the enum which doesn't fit the declared type: the value is removed from the enum (see
+     * filterValuesByDeclaredType()), its entry is never used. The values are compared strictly, the loosely equal 1,
+     * '1' and true are values of their own.
+     *
+     * Rejected alternatives: intersecting the map with the values by array_uintersect() with a comparator which only
+     * tells equal from unequal, as array_uintersect() sorts both arrays by the comparator, which is no ordering: the
+     * intersection missed values depending on the order of the entries, a valid map of mixed values was rejected in one
+     * order and accepted in another, a map with too many entries was rejected only by chance. Comparing the number of
+     * entries with the number of $values, as it rejected the entry of a value removed for its type.
+     */
+    private function mapsEveryValueOnce(array $enumMap, array $enumValues, array $values): bool
+    {
+        $mappedValues = [];
+
+        foreach ($enumMap as $mappedValue) {
+            if (in_array($mappedValue, $mappedValues, true) || !in_array($mappedValue, $enumValues, true)) {
+                return false;
             }
 
-            if (
-                !is_array($enumMap)
-                || $this->getArrayTypes(array_keys($enumMap)) !== ['string']
-                || count(array_uintersect(
-                    $enumMap,
-                    $sortedValues,
-                    fn($mapValue, $sortedValue): int => $mapValue === $sortedValue ? 0 : 1,
-                )) !== count($sortedValues)
-            ) {
-                $throw('invalid enum map %s in file %s');
+            $mappedValues[] = $mappedValue;
+        }
+
+        foreach ($values as $value) {
+            if (!in_array($value, $mappedValues, true)) {
+                return false;
             }
         }
 
