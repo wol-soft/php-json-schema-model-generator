@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "definitions": {
+    "text": {
+      "$ref": "../DefinitionsOfAnotherFileTest_external/texts.json#/definitions/text",
+      "contentMediaType": "text/plain"
+    }
+  },
+  "properties": {
+    "text": {
+      "$ref": "#/definitions/text"
+    }
+  }
+}

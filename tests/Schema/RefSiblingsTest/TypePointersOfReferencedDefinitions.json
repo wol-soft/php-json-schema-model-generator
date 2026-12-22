@@ -1,0 +1,64 @@
+{
+  "definitions": {
+    "text": {
+      "type": "string"
+    },
+    "nullableText": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "chained": {
+      "$ref": "#/definitions/nullableText",
+      "description": "A reference next to a description"
+    },
+    "node": {
+      "type": "object"
+    },
+    "nullableNode": {
+      "type": [
+        "object",
+        "null"
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "text": {
+      "$ref": "#/definitions/text",
+      "title": "Text"
+    },
+    "nullableText": {
+      "$ref": "#/definitions/nullableText",
+      "title": "Nullable text"
+    },
+    "chained": {
+      "$ref": "#/definitions/chained",
+      "title": "Chained text"
+    },
+    "narrowedText": {
+      "$ref": "#/definitions/nullableText",
+      "type": "string"
+    },
+    "node": {
+      "$ref": "#/definitions/node",
+      "title": "Node"
+    },
+    "extendedNode": {
+      "$ref": "#/definitions/node",
+      "minProperties": 1
+    },
+    "nullableNode": {
+      "$ref": "#/definitions/nullableNode",
+      "title": "Nullable node"
+    },
+    "texts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/nullableText",
+        "title": "Item"
+      }
+    }
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "type": "object",
+  "properties": {
+    "list": {
+      "type": "array",
+      "uniqueItems": true
+    },
+    "matrix": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "uniqueItems": true
+      }
+    },
+    "allOfFalse": {
+      "allOf": [
+        true,
+        false
+      ]
+    },
+    "anyOfFalse": {
+      "anyOf": [
+        false,
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "oneOfFalse": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        false
+      ]
+    },
+    "thenFalse": {
+      "if": true,
+      "then": false
+    },
+    "elseFalse": {
+      "if": false,
+      "else": false
+    },
+    "elseOfFalseCondition": {
+      "if": false,
+      "else": {
+        "type": "string"
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "type": "object",
+  "$defs": {
+    "objectWithoutType": {
+      "properties": {
+        "a": {
+          "type": "string"
+        }
+      },
+      "allOf": [
+        {
+          "required": [
+            "a"
+          ]
+        }
+      ],
+      "not": {
+        "required": [
+          "b"
+        ]
+      }
+    }
+  },
+  "properties": {
+    "plainReference": {
+      "$ref": "#/$defs/objectWithoutType"
+    },
+    "typedReference": {
+      "$ref": "#/$defs/objectWithoutType",
+      "type": "object"
+    },
+    "referenceNextToObjectKeyword": {
+      "$ref": "#/$defs/objectWithoutType",
+      "minProperties": 1
+    }
+  }
+}

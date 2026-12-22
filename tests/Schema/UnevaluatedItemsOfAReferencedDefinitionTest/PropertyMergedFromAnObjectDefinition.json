@@ -1,0 +1,36 @@
+{
+  "type": "object",
+  "$ref": "#/definitions/tagged",
+  "definitions": {
+    "tuple": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "tagged": {
+      "type": "object",
+      "properties": {
+        "tags": {
+          "$ref": "#/definitions/tuple",
+          "unevaluatedItems": false
+        }
+      }
+    }
+  },
+  "properties": {
+    "tags": {
+      "type": "array"
+    },
+    "nested": {
+      "$ref": "#/definitions/tagged",
+      "properties": {
+        "tags": {
+          "type": "array"
+        }
+      }
+    }
+  }
+}
