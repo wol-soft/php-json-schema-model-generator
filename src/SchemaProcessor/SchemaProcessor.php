@@ -62,7 +62,7 @@ class SchemaProcessor
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
     /**
-     * The merged classes of the keywords next to a reference by their target file, see
+     * The merged classes of the keywords next to a reference by the deduplication key of the property schema, see
      * createObjectRefSiblingMergedSchema()
      *
      * @var array<string, Schema>
@@ -462,10 +462,11 @@ class SchemaProcessor
      * semantics for name collisions) by completeObjectRefSiblingMergedSchema() once the ref has
      * resolved.
      *
-     * The same keywords next to the same reference share one merged Schema (e.g. a property declared
-     * identically on the root and in a composition branch), see getDeduplicationKey(): the same reference leads to
-     * another definition in another file or below another $id, sharing a class would validate the object against the
-     * wrong definition.
+     * The same keywords next to a reference to the same schema share one merged Schema (e.g. a property declared
+     * identically on the root and in a composition branch, or in two files which reference one shared definition), see
+     * getDeduplicationKey(). Looking the class up by its target file was rejected: the class of an identical merge in
+     * another directory has another target file, so each directory would generate a class of its own, unlike the
+     * identical nested objects of generateModel() and the merged classes of compositions.
      *
      * @throws SchemaException
      */
@@ -475,18 +476,19 @@ class SchemaProcessor
         JsonSchema $propertySchema,
         array $siblingJson,
     ): Schema {
+        $deduplicationKey = $this->getDeduplicationKey($propertySchema, $parentSchema->getSchemaDictionary());
+
+        if (isset($this->referenceSiblingSchemas[$deduplicationKey])) {
+            return $this->referenceSiblingSchemas[$deduplicationKey];
+        }
+
         $mergedClassName = $this->getMergedClassName(
             $propertyName,
             $propertySchema,
             $parentSchema->getClassPath(),
-            $this->getDeduplicationKey($propertySchema, $parentSchema->getSchemaDictionary()),
+            $deduplicationKey,
         );
         $targetFile = $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName);
-
-        // Two schemas only get the same class name if their signatures are equal, see getMergedClassName().
-        if (isset($this->referenceSiblingSchemas[$targetFile])) {
-            return $this->referenceSiblingSchemas[$targetFile];
-        }
 
         // Exclude keywords that belong to the outer property (not the merged class body).
         // Mirrors the exclusions that createObjectProperty() applies before passing the schema
@@ -507,7 +509,7 @@ class SchemaProcessor
         );
 
         // Registered before the siblings are processed: they may lead back to the same property.
-        $this->referenceSiblingSchemas[$targetFile] = $mergedSchema;
+        $this->referenceSiblingSchemas[$deduplicationKey] = $mergedSchema;
         // Finished by completeObjectRefSiblingMergedSchema()
         $mergedSchema->startCreation();
 
