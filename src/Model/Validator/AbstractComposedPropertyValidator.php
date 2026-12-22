@@ -511,7 +511,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
             );
 
             $mergedBranchProperties[] = [
-                'key' => var_export($propertyName, true),
+                'key' => RenderHelper::exportScalar($propertyName),
                 'method' => $method,
                 'property' => $mergedProperty,
                 'items' => $mergesItems,
