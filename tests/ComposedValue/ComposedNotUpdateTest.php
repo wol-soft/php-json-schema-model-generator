@@ -29,6 +29,7 @@ class ComposedNotUpdateTest extends AbstractPHPModelGeneratorTestCase
             'branch requiring two properties' => ['NotRequiredBoth.json', ['a' => 'x'], ['b', 'y'], ['a', 'z']],
             'branch with const value of a required property' => ['NotConstValue.json', [], ['b', 'x'], ['b', 'y']],
             'conditional then branch with not' => ['ConditionalNot.json', ['a' => 'x'], ['b', 'y'], ['a', 'z']],
+            'branch with unique items' => ['NotUniqueItems.json', ['a' => 'x'], ['b', [1, 2]], ['b', [1, 1]]],
         ];
 
         $cases = [];

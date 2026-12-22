@@ -106,6 +106,8 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             // an integral divisor is checked exactly, also beyond 2^53 where every float quotient is integral
             '1e20 is multiple of 4' => [4, 1e20],
             '1e20 is multiple of 4.0' => [4.0, 1e20],
+            // an integral divisor beyond the int range can't be taken by the int modulo, fmod() checks it exactly
+            '2e19 is multiple of 1e19' => [1e19, 2e19],
             // beyond a quotient of 2^53 the rounding error of a fractional divisor exceeds the divisor itself, so
             // whether the value is a multiple can't be told from the floats and the value is accepted
             '1e20 is multiple of 0.1' => [0.1, 1e20],
@@ -141,6 +143,9 @@ class NumberPropertyTest extends AbstractNumericPropertyTestCase
             // rejected: beyond 2^53 every float quotient is integral, so 1e20 was accepted.
             '1e20 is multiple of 3' => [3, 1e20],
             '1e20 is multiple of 3.0' => [3.0, 1e20],
+            // an integral divisor beyond the int range is checked with fmod(), also for a value provided as an int
+            '1.5e19 is multiple of 1e19' => [1e19, 1.5e19],
+            '5 is multiple of 1e19' => [1e19, 5],
         ];
     }
 

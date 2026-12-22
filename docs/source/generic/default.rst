@@ -139,6 +139,9 @@ key matches the pattern:
   conditionally — the same branch-default mechanism applies.
 - A numeric default is converted to the type of the property like a default declared on the
   property itself: the pattern default ``5.0`` of an ``integer`` property is the integer ``5``.
+- From Draft 2019-09 on the keywords next to a ``$ref`` apply together with the referenced definition:
+  a pattern default of either side propagates to the matching properties of both sides, and conflicting
+  defaults are reported in the same way.
 
 .. code-block:: json
 

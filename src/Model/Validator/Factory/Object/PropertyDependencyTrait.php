@@ -236,6 +236,13 @@ trait PropertyDependencyTrait
      * order of the properties. A property declared by several dependency schemas is transferred once, the conversion
      * knows every declaring dependency.
      *
+     * A property referencing a definition is detached from the definition first: the transferred property is changed
+     * and a change of the shared property would show up in every property referencing the definition. The reference
+     * may belong to a definition which is still being created (the dependency schema refers to the definition owning
+     * the dependency): the transferred property is registered at once and changed as soon as the reference is
+     * resolved. Registering the transferred property when the reference is resolved was rejected: the property would
+     * be missing from the schema until then.
+     *
      * @throws SchemaException
      */
     private function transferDependentPropertiesToBaseSchema(
@@ -251,33 +258,37 @@ trait PropertyDependencyTrait
             $conversion = DependencyPropertyConversionValidator::of($schema, $propertyName);
 
             if ($conversion === null) {
-                $isNewProperty = $schema->getProperty($propertyName) === null;
-
-                // A property referencing a definition is detached: a plain clone of the proxy keeps delegating to the
-                // property shared by every reference to the definition, so removing the validators below would remove
-                // them from all other properties referencing the definition as well.
-                $transferredProperty = ($dependencyProperty instanceof PropertyProxy
-                    ? $dependencyProperty->detach()
-                    : clone $dependencyProperty)
-                    ->setRequired(false)
-                    ->setType(null)
-                    ->filterValidators(static fn(): bool => false)
-                    ->filterDecorators(static fn(): bool => false);
-
                 // A property registered already (by the base schema or by a composition) keeps its declaration, the
                 // transferred property only merges into it: only a new property is converted.
-                if ($isNewProperty) {
-                    $transferredProperty->addValidator(
-                        new DependencyPropertyConversionValidator($transferredProperty),
-                        0,
-                    );
-                }
+                $isNewProperty = $schema->getProperty($propertyName) === null;
+
+                $transferredProperty = $dependencyProperty instanceof PropertyProxy
+                    ? $dependencyProperty->detach()
+                    : clone $dependencyProperty;
+
+                $conversion = $isNewProperty ? new DependencyPropertyConversionValidator($transferredProperty) : null;
+
+                $removeDeclaration = static function () use ($transferredProperty, $conversion): void {
+                    $transferredProperty
+                        ->setRequired(false)
+                        ->setType(null)
+                        ->filterValidators(static fn(): bool => false)
+                        ->filterDecorators(static fn(): bool => false);
+
+                    if ($conversion !== null) {
+                        $transferredProperty->addValidator($conversion, 0);
+                    }
+                };
+
+                // Registered before the property is added to the schema: the callbacks of the schema (which count the
+                // resolved properties) must see the changed property.
+                $dependencyProperty instanceof PropertyProxy
+                    ? $transferredProperty->onResolve($removeDeclaration)
+                    : $removeDeclaration();
 
                 // Registered as a transferred property (not as a property of the base schema): a property which the
                 // base schema declares takes precedence, see PropertyMerger::merge().
                 $schema->addProperty($transferredProperty, SchemaDependencyValidator::class);
-
-                $conversion = DependencyPropertyConversionValidator::of($schema, $propertyName);
             }
 
             if ($conversion !== null) {

@@ -105,6 +105,111 @@ class SchemaDefinitionDictionary extends ArrayObject
     }
 
     /**
+     * Look up the schema the `$ref` of the provided schema points at, without creating a property: the raw JSON of the
+     * target, for a static inspection of the keywords of a referenced definition.
+     *
+     * @return array{0: JsonSchema, 1: SchemaDefinitionDictionary}|null The referenced schema and the dictionary of the
+     *                                                                   document it belongs to, null if the schema
+     *                                                                   has no reference, the reference can't be
+     *                                                                   resolved or it leads to a boolean schema
+     *
+     * @throws SchemaException A failure of a referenced file which is processed for the lookup
+     */
+    public function getReferencedSchema(JsonSchema $schema, SchemaProcessor $schemaProcessor): ?array
+    {
+        $reference = $schema->isBooleanSchema() ? null : $schema->getJson()['$ref'] ?? null;
+
+        if (!is_string($reference)) {
+            return null;
+        }
+
+        $path = [];
+
+        try {
+            $definition = $this->getDefinition($reference, $schemaProcessor, $path, $schema->getBaseId());
+
+            if ($definition === null) {
+                return null;
+            }
+
+            $target = $definition->getSource()->navigate(implode('/', $path));
+
+            // A boolean schema has no keywords: it references no further schema and evaluates no item
+            if ($target->isBooleanSchema()) {
+                return null;
+            }
+
+            return [$target, $definition->getSchema()->getSchemaDictionary()];
+        } catch (SchemaException $exception) {
+            // Resolving a reference to a file which isn't processed yet processes the file. A failure of the
+            // referenced file is the very failure the reference resolution reports, it must not be swallowed here:
+            // the file is registered as processed, the failure would be lost. Every other failure is an unresolvable
+            // reference (a missing file or definition, malformed JSON), which the reference resolution reports with
+            // its own message. Catching every exception was rejected: the providers and the navigation report all of
+            // these as a SchemaException, anything else is a defect which has to surface.
+            if ($exception->isReferencedSchemaFailure()) {
+                throw $exception;
+            }
+
+            return null;
+        }
+    }
+
+    /**
+     * The schemas the `$ref` of the provided schema leads to, following a chain of references (a definition which is a
+     * reference itself), in the order of the chain.
+     *
+     * @return JsonSchema[]
+     *
+     * @throws SchemaException A failure of a referenced file which is processed for the lookup
+     */
+    public function getReferencedSchemas(JsonSchema $schema, SchemaProcessor $schemaProcessor): array
+    {
+        $referencedSchemas = [];
+        $visitedLocations = [];
+        $dictionary = $this;
+
+        while (($referenced = $dictionary->getReferencedSchema($schema, $schemaProcessor)) !== null) {
+            [$schema, $dictionary] = $referenced;
+            $location = $schema->getLocation();
+
+            // A chain of references leading back to a definition of the chain ends at the repetition, following it
+            // further would never end. The cycle detection only rejects such a chain if it passes a composition.
+            if (isset($visitedLocations[$location])) {
+                break;
+            }
+
+            $visitedLocations[$location] = true;
+            $referencedSchemas[] = $schema;
+        }
+
+        return $referencedSchemas;
+    }
+
+    /**
+     * The JSON of the schemas the `$ref` of the provided schema leads to (see getReferencedSchemas()), each with the
+     * draft it is written in. In Draft 2019-09 and later a reference next to other keywords (also the type a
+     * composition branch inherits) is merged into a property built from the keywords next to the reference, which only
+     * takes over the validators of the definition: a keyword without a validator (`items: true`) is only visible in
+     * the JSON of the definition.
+     *
+     * @return SchemaInDraft[]
+     *
+     * @throws SchemaException A failure of a referenced file which is processed for the lookup
+     */
+    public function getReferencedSchemaChain(JsonSchema $schema, SchemaProcessor $schemaProcessor): array
+    {
+        return array_map(
+            static fn(JsonSchema $referencedSchema): SchemaInDraft => new SchemaInDraft(
+                $referencedSchema->getJson(),
+                $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($referencedSchema),
+                $referencedSchema->getLocation(),
+            ),
+            $this->getReferencedSchemas($schema, $schemaProcessor),
+        );
+    }
+
+    /**
      * @throws SchemaException
      */
     public function getDefinition(

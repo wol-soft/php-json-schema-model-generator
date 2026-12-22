@@ -1,0 +1,263 @@
+{
+  "type": "object",
+  "$defs": {
+    "tree": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/tree",
+            "maxProperties": 3
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "closed": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/closed",
+            "maxProperties": 3
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "shared": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shared",
+            "properties": {
+              "size": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "chainStart": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/chainLink",
+            "maxProperties": 3
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "chainLink": {
+      "$ref": "#/$defs/chainStart",
+      "properties": {
+        "size": {
+          "type": "integer"
+        }
+      }
+    },
+    "unevaluated": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/unevaluatedLink",
+            "unevaluatedProperties": false
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "unevaluatedLink": {
+      "$ref": "#/$defs/unevaluated",
+      "properties": {
+        "size": {
+          "type": "integer"
+        }
+      }
+    },
+    "composed": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/$defs/composed",
+                "maxProperties": 3
+              },
+              {
+                "properties": {
+                  "size": {
+                    "type": "integer"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "parent": {
+      "type": "object",
+      "properties": {
+        "child": {
+          "$ref": "#/$defs/parent",
+          "properties": {
+            "size": {
+              "type": "integer"
+            }
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "linked": {
+      "type": "object",
+      "properties": {
+        "next": {
+          "$ref": "#/$defs/linked"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/linked",
+            "maxProperties": 3
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "forest": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/forestStart",
+            "description": "A tree of the forest"
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "forestStart": {
+      "type": "object",
+      "properties": {
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/forestLink",
+            "maxProperties": 3
+          }
+        },
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "forestLink": {
+      "$ref": "#/$defs/forestStart",
+      "properties": {
+        "size": {
+          "type": "integer"
+        }
+      }
+    },
+    "cycleStart": {
+      "$ref": "#/$defs/cycleEnd",
+      "minProperties": 1
+    },
+    "cycleEnd": {
+      "$ref": "#/$defs/cycleStart",
+      "maxProperties": 2
+    }
+  },
+  "properties": {
+    "tree": {
+      "$ref": "#/$defs/tree"
+    },
+    "closed": {
+      "$ref": "#/$defs/closed"
+    },
+    "shared": {
+      "$ref": "#/$defs/shared",
+      "properties": {
+        "size": {
+          "type": "integer"
+        }
+      }
+    },
+    "chain": {
+      "$ref": "#/$defs/chainStart"
+    },
+    "unevaluated": {
+      "$ref": "#/$defs/unevaluated"
+    },
+    "composed": {
+      "$ref": "#/$defs/composed"
+    },
+    "parent": {
+      "$ref": "#/$defs/parent"
+    },
+    "linked": {
+      "$ref": "#/$defs/linked"
+    },
+    "forest": {
+      "$ref": "#/$defs/forest"
+    },
+    "cycle": {
+      "$ref": "#/$defs/cycleStart"
+    }
+  },
+  "required": [
+    "parent"
+  ],
+  "not": {
+    "properties": {
+      "negated": {
+        "$ref": "#/$defs/parent",
+        "properties": {
+          "size": {
+            "type": "integer"
+          }
+        }
+      }
+    },
+    "required": [
+      "negated"
+    ]
+  }
+}

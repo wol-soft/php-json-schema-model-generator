@@ -1,0 +1,23 @@
+{
+  "$defs": {
+    "counter": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "filter": "stringToInt",
+      "allOf": [
+        {
+          "$ref": "#/$defs/digits"
+        },
+        {
+          "minimum": 0
+        }
+      ]
+    },
+    "digits": {
+      "type": "string",
+      "maxLength": 1
+    }
+  }
+}
