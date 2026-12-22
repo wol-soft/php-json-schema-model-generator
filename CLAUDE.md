@@ -79,7 +79,9 @@ Pipeline: `SchemaProviderInterface` → `SchemaProcessor` + `PropertyFactory` (b
   (`Model/Validator/Factory/`) are keyed to schema keywords and run as modifiers.
 - Compositions (`Factory/Composition/`): `BranchTypeInheritance`, `BranchTypeConflictChecker` and
   `CompositionTypeTransfer` (in `Composition/Type/`) handle branch types.
-- `NumberRetyper` is the single place that retypes a `number` narrowed to `int` or `int | float`.
+- `NumberRetyper` is the single place that retypes a `number` narrowed to `int` or `int | float` (type check and
+  integer default only). `NumericCastDecorator` casts a number to the property's type at render time; type checks,
+  range keywords and enum/const comparisons judge a number by its value.
 - Internal post processors (`PostProcessor/Internal/`) always run; `ExtendObjectPropertiesMatchingPattern...` runs
   first, `LiteralValueValidation...` is skipped by `setGenerationTimeValueValidation(false)`;
   `SerializationPostProcessor` is added per run when serialization is on. Optional ones are user-configured.

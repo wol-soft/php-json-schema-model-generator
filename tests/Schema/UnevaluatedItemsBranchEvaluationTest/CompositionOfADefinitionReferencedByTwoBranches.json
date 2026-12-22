@@ -1,0 +1,61 @@
+{
+  "type": "object",
+  "definitions": {
+    "stringsOrPair": {
+      "type": "array",
+      "anyOf": [
+        {
+          "items": {
+            "type": "string"
+          }
+        },
+        {
+          "minItems": 2
+        }
+      ]
+    }
+  },
+  "properties": {
+    "twoReferences": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/stringsOrPair"
+        },
+        {
+          "$ref": "#/definitions/stringsOrPair"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "twoReferencesInAllOf": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/stringsOrPair"
+        },
+        {
+          "$ref": "#/definitions/stringsOrPair"
+        }
+      ],
+      "unevaluatedItems": false
+    },
+    "nestedReferences": {
+      "anyOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/stringsOrPair"
+            }
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "$ref": "#/definitions/stringsOrPair"
+            }
+          ]
+        }
+      ],
+      "unevaluatedItems": false
+    }
+  }
+}

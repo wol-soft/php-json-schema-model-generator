@@ -33,6 +33,8 @@ use stdClass;
 #[ApplicableDrafts]
 class FilterCompositionRuntimeTest extends AbstractFilterTestCase
 {
+    protected const EXTERNAL_JSON_DIRECTORIES = ['../FilterCompositionRuntimeTest_external'];
+
     // -------------------------------------------------------------------------
     // Static callables local to this class
     // -------------------------------------------------------------------------
@@ -539,6 +541,51 @@ class FilterCompositionRuntimeTest extends AbstractFilterTestCase
             );
             $this->assertSame(0, $errors[0]->getSucceededCompositionElements());
         }
+    }
+
+    /**
+     * Two files hold a definition with the same JSON whose mixed-space allOf refers to different schemas: the digits
+     * of the own file require at least two characters, the digits of the other file at most one. Each allOf is split
+     * around the filter into a pre- and a post-transform subset, the class rendering both definitions as the branches
+     * of one composition must keep the subsets of the other file apart from its own ones.
+     */
+    public function testMixedSpaceAllOfSplitsOfIdenticalDefinitionsOfTwoFilesValidateByTheirOwnDefinition(): void
+    {
+        $className = $this->generateClassFromFile(
+            'FilterCompositionAllOfMixedSpacesOfTwoFiles.json',
+            (new GeneratorConfiguration())
+                ->setCollectErrors(false)
+                ->addFilter($this->getCustomTransformingFilter(
+                    [self::class, 'serializeIntToString'],
+                    [self::class, 'convertStringToInt'],
+                    'stringToInt',
+                )),
+        );
+
+        // the own definition accepts two digits, the definition of the other file one digit
+        $this->assertSame(12, (new $className(['filteredProperty' => '12']))->getFilteredProperty());
+        $this->assertSame(5, (new $className(['filteredProperty' => '5']))->getFilteredProperty());
+
+        // "-5" passes the own digits but fails the own minimum, it fails the digits of the other file
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['filteredProperty' => '-5'],
+            AnyOfException::class,
+            <<<'MSG'
+            Invalid value for 'filteredProperty' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid value for 'filteredProperty' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for 'filteredProperty' must not be smaller than 0
+              - Composition element #2: Failed
+                * Invalid value for 'filteredProperty' declined by composition constraint
+                  Requires to match all composition elements but matched 0 elements
+                  - Composition element #1: Failed
+                    * Value for 'filteredProperty' must not be longer than 1
+            MSG,
+        );
     }
 
     /**

@@ -1,0 +1,129 @@
+{
+  "type": "object",
+  "definitions": {
+    "itemsNode": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/itemsNode"
+      }
+    },
+    "anyOfBranchItemsNode": {
+      "type": "array",
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/definitions/anyOfBranchItemsNode"
+          }
+        },
+        {
+          "maxItems": 0
+        }
+      ]
+    },
+    "composedItemsNode": {
+      "type": "array",
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/composedItemsNode"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "composedPropertyNode": {
+      "type": "object",
+      "properties": {
+        "child": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/composedPropertyNode"
+            }
+          ]
+        }
+      }
+    },
+    "composedContainsNode": {
+      "type": "array",
+      "contains": {
+        "anyOf": [
+          {
+            "$ref": "#/definitions/composedContainsNode"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "sameSchemaNode": {
+      "type": "string",
+      "allOf": [
+        {
+          "$ref": "#/definitions/sameSchemaLeaf"
+        },
+        {
+          "$ref": "#/definitions/sameSchemaLeaf"
+        }
+      ]
+    },
+    "sameSchemaLeaf": {
+      "type": "string",
+      "minLength": 1
+    },
+    "sharedLeafNode": {
+      "type": "string",
+      "allOf": [
+        {
+          "$ref": "#/definitions/left"
+        },
+        {
+          "$ref": "#/definitions/right"
+        }
+      ]
+    },
+    "left": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/sharedLeaf"
+        }
+      ]
+    },
+    "right": {
+      "allOf": [
+        {
+          "$ref": "#/definitions/sharedLeaf"
+        }
+      ]
+    },
+    "sharedLeaf": {
+      "type": "string",
+      "minLength": 1
+    }
+  },
+  "properties": {
+    "itemsReferencingTheOwningSchema": {
+      "$ref": "#/definitions/itemsNode"
+    },
+    "anyOfBranchWithItemsReferencingTheOwningSchema": {
+      "$ref": "#/definitions/anyOfBranchItemsNode"
+    },
+    "itemsComposedOfTheOwningSchema": {
+      "$ref": "#/definitions/composedItemsNode"
+    },
+    "propertyComposedOfTheOwningSchema": {
+      "$ref": "#/definitions/composedPropertyNode"
+    },
+    "containsComposedOfTheOwningSchema": {
+      "$ref": "#/definitions/composedContainsNode"
+    },
+    "allOfBranchesReferencingTheSameSchema": {
+      "$ref": "#/definitions/sameSchemaNode"
+    },
+    "compositionsSharingALeafSchema": {
+      "$ref": "#/definitions/sharedLeafNode"
+    }
+  }
+}

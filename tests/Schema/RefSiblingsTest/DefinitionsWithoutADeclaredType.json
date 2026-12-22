@@ -1,0 +1,133 @@
+{
+  "definitions": {
+    "status": {
+      "enum": [
+        "on",
+        "off",
+        null
+      ]
+    },
+    "amount": {
+      "allOf": [
+        {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      ]
+    },
+    "name": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "origin": {
+      "enum": [
+        {
+          "x": 0
+        }
+      ]
+    },
+    "oneOrTwo": {
+      "enum": [
+        1,
+        2
+      ]
+    },
+    "three": {
+      "const": 3
+    },
+    "whole": {
+      "allOf": [
+        {
+          "type": "integer"
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "status": {
+      "$ref": "#/definitions/status",
+      "title": "Status"
+    },
+    "typedStatus": {
+      "$ref": "#/definitions/status",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "amount": {
+      "$ref": "#/definitions/amount",
+      "minimum": 2
+    },
+    "name": {
+      "$ref": "#/definitions/name",
+      "maxLength": 3
+    },
+    "names": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/name",
+        "maxLength": 3
+      }
+    },
+    "origin": {
+      "$ref": "#/definitions/origin",
+      "description": "The origin"
+    },
+    "originObject": {
+      "$ref": "#/definitions/origin",
+      "type": "object"
+    },
+    "textNotListed": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "not": {
+        "$ref": "#/definitions/oneOrTwo"
+      }
+    },
+    "shortText": {
+      "type": "string",
+      "anyOf": [
+        {
+          "$ref": "#/definitions/oneOrTwo"
+        },
+        {
+          "$ref": "#/definitions/three"
+        },
+        {
+          "$ref": "#/definitions/whole"
+        },
+        {
+          "maxLength": 1
+        }
+      ]
+    },
+    "conditionalText": {
+      "type": "string",
+      "if": {
+        "$ref": "#/definitions/oneOrTwo"
+      },
+      "then": false,
+      "else": {
+        "minLength": 2
+      }
+    },
+    "objectNotWhole": {
+      "type": "object",
+      "not": {
+        "$ref": "#/definitions/whole"
+      }
+    }
+  }
+}

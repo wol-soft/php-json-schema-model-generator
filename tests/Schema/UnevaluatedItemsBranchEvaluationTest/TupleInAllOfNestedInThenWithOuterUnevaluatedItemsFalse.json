@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "properties": {
+    "tags": {
+      "type": "array",
+      "if": {
+        "minItems": 1
+      },
+      "then": {
+        "allOf": [
+          {
+            "items": [
+              true
+            ]
+          }
+        ]
+      },
+      "unevaluatedItems": false
+    }
+  }
+}

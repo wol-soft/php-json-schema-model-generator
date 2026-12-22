@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "properties": {
+    "optional": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "filter": [
+          {
+            "filter": "dateTime",
+            "outputFormat": "Ymd"
+          }
+        ]
+      }
+    },
+    "typeList": {
+      "type": [
+        "array",
+        "string",
+        "object",
+        "null"
+      ],
+      "items": {
+        "type": "string",
+        "filter": [
+          {
+            "filter": "dateTime",
+            "outputFormat": "Ymd"
+          }
+        ]
+      },
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      }
+    },
+    "untyped": {
+      "items": {
+        "type": "string",
+        "filter": [
+          {
+            "filter": "dateTime",
+            "outputFormat": "Ymd"
+          }
+        ]
+      }
+    }
+  }
+}

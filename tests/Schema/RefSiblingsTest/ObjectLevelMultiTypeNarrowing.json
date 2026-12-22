@@ -1,0 +1,30 @@
+{
+  "definitions": {
+    "base": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": [
+            "string",
+            "integer",
+            "boolean"
+          ]
+        }
+      },
+      "required": [
+        "count"
+      ]
+    }
+  },
+  "$ref": "#/definitions/base",
+  "type": "object",
+  "properties": {
+    "count": {
+      "type": [
+        "string",
+        "integer",
+        "null"
+      ]
+    }
+  }
+}
