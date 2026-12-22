@@ -482,6 +482,41 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
         $this->assertSame(['tags' => ['1', '2']], $inactive->toArray());
     }
 
+    public static function itemSerializerSchemaDataProvider(): array
+    {
+        return [
+            'schema-form items' => ['AllOfSchemaFormItems.json', []],
+            'tuple index' => ['AllOfTupleItems.json', []],
+            'unevaluatedItems' => ['AllOfBranchUnevaluatedItems.json', ['plain']],
+        ];
+    }
+
+    /**
+     * An item of the array may be a PHP reference: the caller provides one, or a debugger holds the local variables of
+     * the validation (Xdebug keeps the variables of the last exceptions in its develop mode). A copy of the array
+     * shares such an item with the model, so the serialized value must not be written into the copy.
+     */
+    #[DataProvider('itemSerializerSchemaDataProvider')]
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2019_09, until: JsonSchemaDraft::DRAFT_2019_09)]
+    public function testSerializationDoesNotChangeAnItemWhichIsAReference(
+        string $schemaFile,
+        array $precedingItems,
+    ): void {
+        $className = $this->generateClassFromFile(
+            $schemaFile,
+            (new GeneratorConfiguration())->setSerialization(true),
+        );
+
+        $item = '2020-10-10';
+        $object = new $className(['tags' => [...$precedingItems, &$item]]);
+
+        // serialized twice: the first serialization must not change the items the second one serializes
+        for ($serialization = 0; $serialization < 2; $serialization++) {
+            $this->assertSame(['tags' => [...$precedingItems, '20201010']], $object->toArray());
+            $this->assertEquals([...$precedingItems, new DateTime('2020-10-10')], $object->getTags());
+        }
+    }
+
     // -------------------------------------------------------------------------
     // References
     // -------------------------------------------------------------------------
