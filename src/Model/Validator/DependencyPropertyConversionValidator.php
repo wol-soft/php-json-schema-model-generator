@@ -138,7 +138,8 @@ class DependencyPropertyConversionValidator extends PropertyTemplateValidator
     {
         $property = $schema->getProperty($propertyName);
 
-        // A property referencing a definition which is still being processed is no transferred property
+        // A property referencing a definition which is still being created has no validators yet: a transferred
+        // property gets its conversion once the reference is resolved (see PropertyDependencyTrait)
         if ($property === null || !$property->isResolved()) {
             return null;
         }
