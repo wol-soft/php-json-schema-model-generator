@@ -1,0 +1,81 @@
+{
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "a"
+        },
+        "scalarListThenArray": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "arrayThenScalarList": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "arrayListThenScalar": {
+          "type": [
+            "array",
+            "string"
+          ],
+          "items": {
+            "type": "integer"
+          }
+        },
+        "scalarThenArrayList": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "scalarListThenArray",
+        "arrayThenScalarList",
+        "arrayListThenScalar",
+        "scalarThenArrayList"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "b"
+        },
+        "scalarListThenArray": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "arrayThenScalarList": {
+          "type": [
+            "string",
+            "integer"
+          ]
+        },
+        "arrayListThenScalar": {
+          "type": "boolean"
+        },
+        "scalarThenArrayList": {
+          "type": [
+            "array",
+            "string"
+          ],
+          "items": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "scalarListThenArray",
+        "arrayThenScalarList",
+        "arrayListThenScalar",
+        "scalarThenArrayList"
+      ]
+    }
+  ]
+}

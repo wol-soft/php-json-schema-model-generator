@@ -670,6 +670,14 @@ class FilterCompositionRuntimeTest extends AbstractFilterTestCase
         $dateTime = new DateTime('2024-06-01');
         $object = new $className(['filteredProperty' => $dateTime]);
         $this->assertSame($dateTime, $object->getFilteredProperty());
+
+        // The getter is annotated by the output type, the setter by the types of the branches next to the output type
+        // (the getter was annotated by the types of the branches, the setter dropped the output type).
+        $this->assertSame('DateTime|null', $this->getReturnTypeAnnotation($className, 'getFilteredProperty'));
+        $this->assertSame(
+            'string|int|DateTime|null',
+            $this->getParameterTypeAnnotation($className, 'setFilteredProperty'),
+        );
     }
 
     /**

@@ -616,6 +616,8 @@ class SchemaProcessor
      * Gather all nested object properties and merge them together into a single merged property
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param bool $annotateProperty Whether the merged property makes up the annotation of $property, see
+     *                               AbstractCompositionValidatorFactory::branchesAnnotateTheProperty()
      *
      * @throws SchemaException
      */
@@ -624,10 +626,11 @@ class SchemaProcessor
         PropertyInterface $property,
         array $compositionProperties,
         JsonSchema $propertySchema,
+        bool $annotateProperty,
     ): ?PropertyInterface {
         $redirectToProperty = $this->redirectMergedProperty($compositionProperties);
         if ($redirectToProperty === null || $redirectToProperty instanceof PropertyInterface) {
-            if ($redirectToProperty) {
+            if ($redirectToProperty && $annotateProperty) {
                 $property->addTypeHintDecorator(new CompositionTypeHintDecorator($redirectToProperty));
             }
 
@@ -681,9 +684,11 @@ class SchemaProcessor
             )
         );
 
-        $property->addTypeHintDecorator(
-            new CompositionTypeHintDecorator($this->processedMergedProperties[$schemaSignature]),
-        );
+        if ($annotateProperty) {
+            $property->addTypeHintDecorator(
+                new CompositionTypeHintDecorator($this->processedMergedProperties[$schemaSignature]),
+            );
+        }
 
         return $this->processedMergedProperties[$schemaSignature];
     }

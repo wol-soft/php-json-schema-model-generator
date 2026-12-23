@@ -71,7 +71,7 @@ Generated interface:
     public function getAge(): ?int
     public function setAge(int $age): static
 
-The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
+The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Branches which carry object keywords without ``"type": "object"`` (``{"required": ["name"]}``) accept every value which isn't an object as well, the annotation names them with ``mixed``: ``@return Company_Merged_Ceo|mixed``. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
 
 * Company.php
 * Company_Ceo.php

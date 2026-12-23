@@ -365,6 +365,15 @@ class RenderHelper
             $parts[] = 'null';
         }
 
+        // The annotation follows the nullability of the declaration (getType()), also when the hint names null: a
+        // required string whose composition branch declares the type list ["string", "null"] is no `string|null`.
+        // Dropping null from the hint of the property was rejected: the hint of the items of an array keeps the null
+        // its items allow (`string[]|null[]`), and the nullability of a declaration depends on the configuration
+        // (implicit null), which only the render helper knows.
+        if (!$nullable && $type && !array_intersect(['null', 'mixed'], $type->getNames())) {
+            $parts = array_diff($parts, ['null']);
+        }
+
         return implode('|', $parts);
     }
 
