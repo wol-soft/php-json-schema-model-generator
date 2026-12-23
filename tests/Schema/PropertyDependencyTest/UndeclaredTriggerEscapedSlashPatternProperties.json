@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "patternProperties": {
+    "^x\\/": {
+      "type": "string"
+    }
+  },
+  "dependencies": {
+    "x/card": [
+      "x/address"
+    ]
+  }
+}
