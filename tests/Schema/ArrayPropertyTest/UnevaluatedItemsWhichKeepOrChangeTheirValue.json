@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "words": {
+      "type": "array",
+      "contains": {
+        "const": 0
+      },
+      "unevaluatedItems": {
+        "type": "string"
+      }
+    },
+    "numbers": {
+      "type": "array",
+      "contains": {
+        "const": 0
+      },
+      "unevaluatedItems": {
+        "type": "number"
+      }
+    }
+  }
+}

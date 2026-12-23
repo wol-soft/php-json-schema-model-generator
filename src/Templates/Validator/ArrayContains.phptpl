@@ -3,6 +3,11 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         return {% if allowNoMatch %}false{% else %}true{% endif %};
     }
 
+    {% if viewHelper.mayModifyItems(property) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
@@ -11,7 +16,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         $matchedIndices = [];
     {% endif %}
 
-    foreach ($items as $index => {% if viewHelper.mayWriteValue(property) %}&{% endif %}$value) {
+    foreach ($items as $index => {% if viewHelper.mayModifyItems(property) %}&{% endif %}$value) {
         try {
             {% if generatorConfiguration.collectErrors() %}
                 $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();

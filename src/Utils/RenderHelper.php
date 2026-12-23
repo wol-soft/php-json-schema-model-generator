@@ -129,22 +129,31 @@ class RenderHelper
     }
 
     /**
-     * Whether the code which validates the property may write the validated value: a decorator which transforms it, or
-     * a validator which receives it by reference (filters, compositions, nested arrays). The other validators are a
-     * plain condition on the value.
+     * Whether validating the items of an array by the given properties may write to the items: a filter, an object
+     * instantiation or a cast replaces the item, an array or a composition may do so for its own items. Only the checks
+     * known to read the value are excluded (see PlainCondition), any other validator (e.g. one added by a custom post
+     * processor) counts as writing.
      *
-     * The elements of an array are only iterated by reference if they may be written: each iteration by reference
-     * allocates a reference for the element, which stays in the array of the model.
+     * Items which may be written are copied, as an item may be a reference provided by the caller, and iterated by
+     * reference. Items which are only read need neither: each iteration by reference allocates a reference for the item,
+     * which stays in the array of the model.
+     *
+     * Listing the writing validators instead was rejected: a validator missing in the list would write into the
+     * variable of a caller who provides an item as reference, or the item it writes would be lost.
+     *
+     * @param PropertyInterface|PropertyInterface[] $itemProperties
      */
-    public function mayWriteValue(PropertyInterface $property): bool
+    public function mayModifyItems(PropertyInterface | array $itemProperties): bool
     {
-        if ($this->resolvePropertyDecorator($property) !== '') {
-            return true;
-        }
-
-        foreach ($property->getOrderedValidators() as $validator) {
-            if (!PlainCondition::isUsedBy($validator)) {
+        foreach (is_array($itemProperties) ? $itemProperties : [$itemProperties] as $itemProperty) {
+            if ($this->resolvePropertyDecorator($itemProperty) !== '') {
                 return true;
+            }
+
+            foreach ($itemProperty->getValidators() as $validator) {
+                if (!PlainCondition::isUsedBy($validator->getValidator())) {
+                    return true;
+                }
             }
         }
 

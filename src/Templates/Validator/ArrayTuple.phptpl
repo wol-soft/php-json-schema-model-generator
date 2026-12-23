@@ -1,4 +1,9 @@
 is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
+    {% if viewHelper.mayModifyItems(tupleProperties) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
@@ -19,6 +24,10 @@ is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
                 $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
             {% endif %}
 
+            {#
+                Always a reference: an untyped property hands over JSON objects as well, whose missing index would raise
+                a warning if it was read by value.
+            #}
             $value = &$items[$index];
             {{ viewHelper.resolvePropertyDecorator(tuple, false, 2) }}
 

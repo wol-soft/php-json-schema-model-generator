@@ -1534,6 +1534,24 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(6, substr_count($code, 'foreach ($items as $index => &$value) {'));
     }
 
+    #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
+    public function testUnevaluatedItemsAreReadByReferenceOnlyIfAnItemMayChange(): void
+    {
+        $className = $this->generateClassFromFile('UnevaluatedItemsWhichKeepOrChangeTheirValue.json');
+
+        $word = 'b';
+        $number = 2;
+        $object = new $className(['words' => [0, 'a', &$word], 'numbers' => [0, &$number]]);
+
+        $this->assertSame([0, 'a', 'b'], $object->getWords());
+        $this->assertSame([0, 2.0], $object->getNumbers());
+        $this->assertSame(2, $number);
+
+        $code = file_get_contents((new ReflectionClass($className))->getFileName());
+        $this->assertSame(1, substr_count($code, '$value = $items[$index];'));
+        $this->assertSame(1, substr_count($code, '$value = &$items[$index];'));
+    }
+
     public static function collectErrorsDataProvider(): array
     {
         return [
