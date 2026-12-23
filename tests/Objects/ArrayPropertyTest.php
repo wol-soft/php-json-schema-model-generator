@@ -1505,10 +1505,15 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(42, $object->getOwners()[0]->getAge());
         $this->assertNull($object->getOwners()[1]->getAge());
 
-        $this->assertStringNotContainsString(
-            'fn(',
+        // the only closures copy the items of both arrays, once for each array
+        $code = str_replace(
+            '$items = array_map(static fn(mixed $item): mixed => $item, $items);',
+            '',
             file_get_contents((new ReflectionClass($className))->getFileName()),
+            $copies,
         );
+        $this->assertSame(2, $copies);
+        $this->assertStringNotContainsString('fn(', $code);
 
         try {
             new $className(['owners' => [['age' => 42], ['age' => 'old']]]);
