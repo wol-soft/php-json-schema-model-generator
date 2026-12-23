@@ -423,6 +423,14 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
             $both->toArray(),
         );
 
+        // An update which evaluates only the first branch answers the second one from its known state: the merged
+        // items keep the values the item objects of the second branch produced
+        $both->setA(3);
+        $this->assertSame(
+            ['Ann', 'ann@example.com', false],
+            $describeOwner($both->getOwners()[0]),
+        );
+
         // The second branch fails for the array (an item without email): its default doesn't apply to any item
         $partial = new $className(
             ['a' => 1, 'b' => 2, 'owners' => [['name' => 'Ann', 'email' => 'ann@example.com'], ['name' => 'Bob']]],
