@@ -29,6 +29,11 @@ use PHPModelGenerator\Utils\RenderHelper;
  */
 class NumericCastDecorator implements PropertyDecoratorInterface
 {
+    private const string CAST_TO_INT = 'is_float($value) && floor($value) === $value'
+        . ' && $value >= -9.2233720368547758E+18 && $value < 9.2233720368547758E+18'
+        . ' ? (int) $value : $value';
+    private const string CAST_TO_FLOAT = 'is_int($value) ? (float) $value : $value';
+
     /**
      * @inheritdoc
      */
@@ -46,13 +51,6 @@ class NumericCastDecorator implements PropertyDecoratorInterface
             return $input;
         }
 
-        return RenderHelper::applyToValue(
-            $holdsInt
-                ? 'is_float($value) && floor($value) === $value'
-                    . ' && $value >= -9.2233720368547758E+18 && $value < 9.2233720368547758E+18'
-                    . ' ? (int) $value : $value'
-                : 'is_int($value) ? (float) $value : $value',
-            $input,
-        );
+        return RenderHelper::applyToValue($holdsInt ? self::CAST_TO_INT : self::CAST_TO_FLOAT, $input);
     }
 }
