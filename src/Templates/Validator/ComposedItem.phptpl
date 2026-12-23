@@ -367,6 +367,9 @@
             items as provided are taken over, a branch never changes the other items.
         #}
         if ($compositionSatisfied && is_array($originalModelData) && is_array($value)) {
+            {# drops the references of the provided items, see ArrayItem.phptpl #}
+            $value = array_map(static fn(mixed $item): mixed => $item, $value);
+
             foreach ($branchItemValues as $branchItemValue) {
                 if (!is_array($branchItemValue)) {
                     continue;
