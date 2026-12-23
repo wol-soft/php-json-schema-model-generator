@@ -321,7 +321,8 @@ behaves like a composition on the property itself:
 * **anyOf** and **allOf** — more than one branch may apply, so the property holds an instance of a
   `merged class <mergedProperty.html>`__ which provides the properties of all the objects. It is filled with the
   values of every successful branch which declares the property. If only a branch which doesn't declare the property
-  succeeds, the value stays as provided.
+  succeeds, the value stays as provided. A property of the objects which only some ``anyOf`` branches declare keeps
+  its value as provided as well while only the other branches apply, so its accessors are ``mixed``.
 
 Branches which declare identical objects share a single class, no merged class is needed then.
 
@@ -384,8 +385,8 @@ same branches with ``anyOf`` instead generates the merged class ``Example_Merged
     public function getOwner(): ?Example_Merged_Owner;
 
     # class Example_Merged_Owner
-    public function getName(): ?string;
-    public function getId(): ?int;
+    public function getName(): mixed;
+    public function getId(): mixed;
 
 The same holds for the items of an array property which several branches declare with different objects:
 

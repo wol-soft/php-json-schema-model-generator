@@ -36,25 +36,33 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
      * A property of the merged class is required only if every object branch requires it: a value matching a single
      * branch leaves the properties of the other branches unset. Without implicit null a property which isn't
      * provided is skipped by the serialization only if it isn't required.
+     *
+     * A property which isn't declared by every object branch holds any value: while only another branch applies, the
+     * value is kept as provided without being validated. Typing it by its declaration was rejected: the getter threw
+     * a TypeError for the valid value {"name": 7} of an object matching the second branch only, and the class of the
+     * first branch was instantiated with an address the first branch rejects, which made the valid value fail.
      */
     #[DataProvider('validationMethodDataProvider')]
-    public function testPropertyRequiredBySomeAnyOfBranchesIsOptionalInTheMergedClass(
+    public function testPropertiesOfSomeAnyOfBranchesAreOptionalAndUntypedInTheMergedClass(
         GeneratorConfiguration $configuration,
     ): void {
         $className = $this->generateClassFromFile(
             'AnyOfRequiredProperties.json',
-            $configuration->setSerialization(true),
+            $configuration->setImmutable(false)->setSerialization(true),
             true,
             false,
         );
         $mergedClassName = "{$className}_Merged_Owner";
 
-        $this->assertEqualsCanonicalizing(['string', 'null'], $this->getReturnTypeNames($mergedClassName, 'getName'));
-        $this->assertEqualsCanonicalizing(['int', 'null'], $this->getReturnTypeNames($mergedClassName, 'getId'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getName'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getParameterTypeNames($mergedClassName, 'setName'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getId'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getAddress'));
         // Declared by every object branch, but required by the first one only
         $this->assertEqualsCanonicalizing(['string', 'null'], $this->getReturnTypeNames($mergedClassName, 'getLabel'));
         // Required by every object branch
         $this->assertSame(['string'], $this->getReturnTypeNames($mergedClassName, 'getShared'));
+        $this->assertSame(['string'], $this->getParameterTypeNames($mergedClassName, 'setShared'));
 
         $person = new $className(['owner' => ['name' => 'Ann', 'label' => 'A', 'shared' => 'x']]);
         $this->assertSame($mergedClassName, $person->getOwner()::class);
@@ -69,6 +77,86 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(5, $company->getOwner()->getId());
         $this->assertNull($company->getOwner()->getLabel());
         $this->assertSame(['owner' => ['shared' => 'y', 'id' => 5]], $company->toArray());
+
+        // Only the second branch applies: the name and the address are invalid for the first one
+        $other = new $className(['owner' => ['id' => 5, 'shared' => 'y', 'name' => 7, 'address' => ['foo' => 1]]]);
+        $this->assertSame($mergedClassName, $other->getOwner()::class);
+        $this->assertSame(7, $other->getOwner()->getName());
+        $this->assertSame(['foo' => 1], $other->getOwner()->getAddress());
+        $this->assertSame(
+            ['owner' => ['name' => 7, 'shared' => 'y', 'address' => ['foo' => 1], 'id' => 5]],
+            $other->toArray(),
+        );
+
+        // The first branch applies: the address is the object of its class
+        $address = new $className(
+            ['owner' => ['name' => 'Ann', 'label' => 'A', 'shared' => 'x', 'address' => ['zip' => 1]]],
+        );
+        $this->assertSame("{$className}_Address", $address->getOwner()->getAddress()::class);
+        $this->assertSame(1, $address->getOwner()->getAddress()->getZip());
+    }
+
+    /**
+     * A property declared with different types by the object branches holds a value of either type, an object of the
+     * class of either branch. While both branches apply the object of the second branch is kept, the values only the
+     * first branch declares are available from the raw input only. A property only the first branch declares is
+     * typed nevertheless: the second branch doesn't allow additional properties, so it can't hold a value while only
+     * the second branch applies.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testPropertyDeclaredDifferentlyByTheAnyOfBranchesHoldsTheValueOfEitherDeclaration(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfDifferentlyDeclaredProperties.json',
+            $configuration->setImmutable(false),
+            true,
+        );
+        $mergedClassName = "{$className}_Merged_Owner";
+        $personAddress = $this->getReturnTypeNames("{$className}_Person", 'getAddress')[0];
+        $companyAddress = $this->getReturnTypeNames("{$className}_Company", 'getAddress')[0];
+
+        $this->assertEqualsCanonicalizing(
+            ['string', 'int', 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getCode'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['string', 'int', 'null'],
+            $this->getParameterTypeNames($mergedClassName, 'setCode'),
+        );
+        $this->assertEqualsCanonicalizing(
+            [$personAddress, $companyAddress, 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getAddress'),
+        );
+        $this->assertEqualsCanonicalizing(
+            [$personAddress, $companyAddress, 'null'],
+            $this->getParameterTypeNames($mergedClassName, 'setAddress'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['string', 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getNickname'),
+        );
+
+        $person = new $className(['owner' => ['code' => 'P1', 'address' => ['street' => 'Main'], 'nickname' => 'A']]);
+        $this->assertSame($mergedClassName, $person->getOwner()::class);
+        $this->assertSame('P1', $person->getOwner()->getCode());
+        $this->assertSame($personAddress, $person->getOwner()->getAddress()::class);
+        $this->assertSame('Main', $person->getOwner()->getAddress()->getStreet());
+        $this->assertSame('A', $person->getOwner()->getNickname());
+
+        $company = new $className(['owner' => ['code' => 5, 'address' => ['zip' => 1]]]);
+        $this->assertSame(5, $company->getOwner()->getCode());
+        $this->assertSame($companyAddress, $company->getOwner()->getAddress()::class);
+        $this->assertSame(1, $company->getOwner()->getAddress()->getZip());
+        $this->assertNull($company->getOwner()->getNickname());
+
+        $both = new $className(['owner' => ['address' => ['street' => 'Main', 'zip' => 1]]]);
+        $this->assertSame($companyAddress, $both->getOwner()->getAddress()::class);
+        $this->assertSame(1, $both->getOwner()->getAddress()->getZip());
+        $this->assertSame(['street' => 'Main', 'zip' => 1], $both->getOwner()->getAddress()->meta()->rawInput());
+
+        $company->getOwner()->setAddress($person->getOwner()->getAddress());
+        $this->assertSame($personAddress, $company->getOwner()->getAddress()::class);
     }
 
     /**
