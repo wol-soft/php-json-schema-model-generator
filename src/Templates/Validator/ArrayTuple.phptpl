@@ -1,6 +1,8 @@
 is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
-    {# drops the references of the provided items, see ArrayItem.phptpl #}
-    $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% if viewHelper.mayModifyItems(tupleProperties) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
 
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;

@@ -3,8 +3,10 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         return {% if allowNoMatch %}false{% else %}true{% endif %};
     }
 
-    {# drops the references of the provided items, see ArrayItem.phptpl #}
-    $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% if viewHelper.mayModifyItems(property) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
 
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;

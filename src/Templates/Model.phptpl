@@ -65,12 +65,6 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
      */
     public function __construct(array $rawModelDataInput = [])
     {
-        {#
-            A provided value may be a PHP reference: a setter would write the new value into the variable of the caller
-            and a later change of the variable would change the raw input. Copying the values drops the references.
-        #}
-        $rawModelDataInput = array_map(static fn(mixed $value): mixed => $value, $rawModelDataInput);
-
         {% if generatorConfiguration.collectErrors() %}
             $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
         {% endif %}

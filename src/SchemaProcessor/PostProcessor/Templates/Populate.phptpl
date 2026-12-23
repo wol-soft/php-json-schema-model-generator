@@ -10,9 +10,6 @@
  */
 public function populate(array $modelData): static
 {
-    {# drops the references of the provided values, see the constructor in Model.phptpl #}
-    $modelData = array_map(static fn(mixed $value): mixed => $value, $modelData);
-
     // Reset accessor caches so any call after this populate reflects the final model state,
     // whether populate succeeds or rolls back. The list is owned by Schema and populated by
     // each accessor post processor that emits a cached accessor instance — see
