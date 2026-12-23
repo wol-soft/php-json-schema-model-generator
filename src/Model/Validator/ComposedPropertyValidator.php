@@ -142,13 +142,16 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     }
 
     /**
-     * Whether a branch of the composition is skipped as long as a plain condition denies the value (see
-     * getDenialCondition())
+     * Whether a branch of the composition is skipped as long as the composition doesn't reject the value: a plain
+     * condition denies it (see getDenialCondition()) or the state of the branch is known (see keepsBranchState())
      */
     public function deniesBranches(): bool
     {
         foreach ($this->composedProperties as $compositionProperty) {
-            if ($this->getDenialCondition($compositionProperty) !== '') {
+            if (
+                $this->keepsBranchState($compositionProperty)
+                || $this->getDenialCondition($compositionProperty) !== ''
+            ) {
                 return true;
             }
         }
@@ -157,24 +160,31 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     }
 
     /**
+     * Whether a mutable model remembers if the branch accepted its data: an update of properties which don't affect the
+     * branch is answered from the state.
+     */
+    public function keepsBranchState(CompositionPropertyDecorator $branch): bool
+    {
+        return ($this->templateValues['isBaseValidator'] ?? false)
+            && !$this->generatorConfiguration->isImmutable()
+            && !$branch->dependsOnUndeclaredValues();
+    }
+
+    /**
      * A condition which is only fulfilled by a value the branch rejects, without any side effect and without creating
      * an exception. Empty if there is none, or if the evaluation of the branch has to leave a trace:
      *
      * - each branch of an allOf has to match, there is no valid value which is denied by one of them
-     * - the state of the composition of a mutable model holds a result for each branch
      * - the evaluated properties and items, the filtered values and the filtered items are collected for each branch
      */
     public function getDenialCondition(CompositionPropertyDecorator $branch): string
     {
-        $isBaseValidator = (bool) ($this->templateValues['isBaseValidator'] ?? false);
-
         if (
             $this->isAllOf()
             || $this->hasEvaluationTrackingEnabled()
             || $this->tracksEvaluatedItems()
             || $this->hasItemFilteringBranches()
             || $this->getBranchFilteredKeyMap() !== []
-            || ($isBaseValidator && !$this->generatorConfiguration->isImmutable())
         ) {
             return '';
         }

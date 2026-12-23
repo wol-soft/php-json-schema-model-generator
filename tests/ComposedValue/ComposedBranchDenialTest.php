@@ -16,6 +16,8 @@ use PHPModelGenerator\Tests\Fixtures\CountingErrorRegistryException;
 use PHPModelGenerator\Tests\Fixtures\CountingFormatValidator;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionProperty;
 
 /**
  * A branch which is denied by a plain condition is only evaluated if the composition rejects the value.
@@ -183,5 +185,80 @@ class ComposedBranchDenialTest extends AbstractPHPModelGeneratorTestCase
         // a not would accept the value if the provided discriminator denied the branch
         $this->expectException(NotException::class);
         new $className(['excluded' => ['kind' => 'round', 'radius' => 1]]);
+    }
+
+    /**
+     * The state only holds whether a branch accepted the data. The errors of a rejected branch are created again for an
+     * update which is rejected by the composition, also if the update doesn't affect the branch.
+     */
+    #[DataProvider('collectErrorsDataProvider')]
+    public function testStateOfAMutableModelHoldsNoErrors(bool $collectErrors): void
+    {
+        $className = $this->generateClassFromFile(
+            'ShapeObject.json',
+            (new GeneratorConfiguration())
+                ->setImmutable(false)
+                ->setCollectErrors($collectErrors)
+                ->setErrorRegistryClass(CountingErrorRegistryException::class),
+        );
+
+        CountingErrorRegistryException::$instances = 0;
+
+        // the first branch is denied by its const, the second one by its validation
+        $object = new $className(['kind' => 'rect', 'width' => 50]);
+        $this->assertSame(0, CountingErrorRegistryException::$instances);
+        $this->assertSame([false, true], $this->getBranchStates($object));
+
+        $object->setLabel('door');
+        $object->setWidth(60);
+        $this->assertSame([false, true], $this->getBranchStates($object));
+
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            try {
+                $object->setWidth(200);
+                $this->fail('No exception thrown for the invalid width');
+            } catch (OneOfException | CountingErrorRegistryException $exception) {
+                $collectedErrors = $collectErrors
+                    ? <<<'MSG'
+
+                            * Missing required value for 'radius'
+                            * Invalid type for 'radius': requires 'float', got 'NULL'
+                        MSG
+                    : '';
+
+                $this->assertSame(
+                    <<<MSG
+                    Invalid value for '$className' declined by composition constraint
+                      Requires to match one composition element but matched 0 elements
+                      - Composition element #1: Failed
+                        * Value for 'kind' must be "circle", got "rect"$collectedErrors
+                      - Composition element #2: Failed
+                        * Value for 'width' must not be larger than 100
+                    MSG,
+                    $exception->getMessage(),
+                );
+            }
+
+            $this->assertSame(60, $object->getWidth());
+            $this->assertSame([false, true], $this->getBranchStates($object));
+        }
+
+        $circle = new $className(['kind' => 'circle', 'radius' => 1]);
+        $this->assertSame([true, false], $this->getBranchStates($circle));
+        $this->assertSame(2, $circle->setRadius(2)->getRadius());
+        $this->assertSame([true, false], $this->getBranchStates($circle));
+    }
+
+    public static function collectErrorsDataProvider(): array
+    {
+        return [
+            'direct exception' => [false],
+            'collect errors' => [true],
+        ];
+    }
+
+    private function getBranchStates(object $model): array
+    {
+        return (new ReflectionProperty($model, '_propertyValidationState'))->getValue($model)[0];
     }
 }

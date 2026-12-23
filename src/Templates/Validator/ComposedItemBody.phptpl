@@ -18,7 +18,8 @@
 
     {% if isMutableBaseValidator %}
         if (isset($validatorIndex)) {
-            $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $this->_errorRegistry ?? true;
+            $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] =
+                !$this->_errorRegistry?->getErrors();
         }
     {% endif %}
 
@@ -35,10 +36,10 @@
         entry to $compositionErrorCollection so InvalidComposedValueException::getErrorMessage()
         numbers elements by their real schema position instead of by position among failures. A
         branch reaching this point ran to completion without throwing, so it is valid: null becomes an
-        empty registry, which renders as "Valid", if the composition is rejected. The failing counterpart is appended in the
-        catch block in ComposedItem.phptpl. A branch of a mutable base validator which is answered
-        from the validation state instead of being evaluated skips this body: ComposedItem.phptpl
-        appends its entry where the state is read.
+        empty registry, which renders as "Valid", if the composition is rejected. The failing
+        counterpart is appended in the catch block in ComposedItem.phptpl. A branch of a mutable base
+        validator which is answered from the validation state instead of being evaluated skips this
+        body: ComposedItem.phptpl adds its entry where the state is read.
     #}
     $compositionErrorCollection[$validatorComponentIndex] = null;
 {% endif %}
