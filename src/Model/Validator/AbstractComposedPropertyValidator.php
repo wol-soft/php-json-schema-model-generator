@@ -453,6 +453,27 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * Whether the branch declares one of the objects which make up a merged branch property (see
+     * addMergedBranchProperty())
+     */
+    protected function declaresMergedBranchProperty(CompositionPropertyDecorator $branch): bool
+    {
+        $componentIndex = array_search($branch, $this->composedProperties, true);
+
+        if ($componentIndex === false) {
+            return false;
+        }
+
+        foreach ($this->mergedBranchProperties as [, $branchProperties]) {
+            if (array_key_exists($componentIndex, $branchProperties)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Registers the helper methods which collect the values the objects of the successful branches produced for the
      * merged branch properties (see addMergedBranchProperty()) and returns the template data of the merged branch
      * properties: the property name as PHP code, the name of the helper method, the merged property and whether it

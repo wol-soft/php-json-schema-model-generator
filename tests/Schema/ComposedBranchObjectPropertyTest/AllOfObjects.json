@@ -3,6 +3,9 @@
   "allOf": [
     {
       "properties": {
+        "a": {
+          "type": "integer"
+        },
         "owner": {
           "title": "Person",
           "type": "object",
@@ -25,6 +28,10 @@
           "properties": {
             "id": {
               "type": "integer"
+            },
+            "since": {
+              "type": "string",
+              "filter": "dateTime"
             }
           },
           "required": [
