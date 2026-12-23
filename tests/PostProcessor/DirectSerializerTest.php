@@ -114,4 +114,20 @@ class DirectSerializerTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertFalse(method_exists($className, DirectSerializerMethod::GENERIC_METHOD));
     }
+
+    /**
+     * The merged class of the branches declares the content as a float, the second branch assigns an object: the value
+     * decides how it is serialized, not the type of the property.
+     */
+    public function testObjectOfABranchIsSerializedIndependentOfTheTypeOfTheProperty(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ObjectOfABranch.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+        );
+
+        $data = ['value' => ['content' => ['name' => 'Hans']]];
+
+        $this->assertSame($data, (new $className($data))->toArray());
+    }
 }

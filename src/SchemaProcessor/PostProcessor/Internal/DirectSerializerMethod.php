@@ -27,8 +27,6 @@ class DirectSerializerMethod implements MethodInterface
     /** The name under which the class uses the serialization of the trait */
     public const string GENERIC_METHOD = '_getValuesGeneric';
 
-    private const array SCALAR_TYPES = ['int', 'float', 'string', 'bool', 'null'];
-
     public function __construct(
         private readonly Schema $schema,
         private readonly GeneratorConfiguration $generatorConfiguration,
@@ -91,8 +89,9 @@ class DirectSerializerMethod implements MethodInterface
     }
 
     /**
-     * A property whose getter can only return a scalar is used as it is. All other values may hold an object or an
-     * array: a property without a known type, a nested object, the result of a filter, ...
+     * A scalar is used as it is. Whether the property holds one is decided by its value: deciding it by the type of the
+     * property was rejected, a composition may assign the object of a branch to a property which is declared as a
+     * scalar.
      */
     private function getValueCode(PropertyInterface $property): string
     {
@@ -104,11 +103,10 @@ class DirectSerializerMethod implements MethodInterface
         }
 
         $value = '$this->' . $property->getAttribute(true);
-        $typeNames = $property->getType(true)?->getNames() ?? [];
 
-        return $typeNames !== [] && array_diff($typeNames, self::SCALAR_TYPES) === []
-            ? $value
-            : "\$this->_getSerializedValue($value, \$depth, \$except, \$emptyObjectsAsStdClass)";
+        return "is_array($value) || is_object($value)\n"
+            . "    ? \$this->_getSerializedValue($value, \$depth, \$except, \$emptyObjectsAsStdClass)\n"
+            . "    : $value";
     }
 
     private static function getSerializerName(PropertyInterface $property): string

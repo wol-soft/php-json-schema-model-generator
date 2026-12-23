@@ -16,10 +16,10 @@ private function _getValues(int $depth, array $except, bool $emptyObjectsAsStdCl
     {% foreach serializedProperties as property %}
         {% if property.skippable %}
             if (array_key_exists({{ property.name }}, $this->_rawModelDataInput)) {
-                $data[{{ property.name }}] = {{ property.value }};
+                $data[{{ property.name }}] = {{ viewHelper.indent(property.value, 2) }};
             }
         {% else %}
-            $data[{{ property.name }}] = {{ property.value }};
+            $data[{{ property.name }}] = {{ viewHelper.indent(property.value, 1) }};
         {% endif %}
     {% endforeach %}
 
