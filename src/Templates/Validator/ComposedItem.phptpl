@@ -85,7 +85,12 @@
         {% endif %}
 
         {% if compositionValidator.hasEvaluationTrackingEnabled() %}
-            $shouldTrack = true;
+            {% if compositionValidator.deniesBranches() %}
+                // the first evaluation recorded the results of the branches which weren't denied
+                $shouldTrack = !$evaluateDeniedBranches || isset($deniedBranches[$validatorComponentIndex]);
+            {% else %}
+                $shouldTrack = true;
+            {% endif %}
         {% endif %}
 
         {% if compositionProperty.tracksEvaluatedItems() %}
@@ -93,108 +98,84 @@
         {% endif %}
 
         try {
-            {% if viewHelper.isMutableBaseValidator(generatorConfiguration, isBaseValidator) %}
-                {% if compositionProperty.dependsOnUndeclaredValues() %}
-                    {#
-                        The branch depends on the values of keys it doesn't declare (e.g. patternProperties): whether
-                        the cached result is still valid can't be decided by the updated properties, always evaluate
-                        the branch again.
-                    #}
-                    {% if compositionValidator.getSlotKey() and compositionProperty.branchHasContains() %}
-                        $branchContainsMatches = [];
-                    {% endif %}
-                    {% if publishesFilteredValues %}
-                        $evaluatedComponents[] = $validatorComponentIndex;
-                    {% endif %}
-                    {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
-                {% else %}
-                    // check if the state of the validator is already known.
-                    // If none of the properties affected by the validator are changed the validator must not be re-evaluated
-                    {#
-                        A branch depending on the keys only (e.g. maxProperties) is evaluated again if an update adds
-                        a key: the updated data isn't stored yet.
-                    #}
-                    if (
-                        isset($validatorIndex) &&
-                        isset($this->_propertyValidationState[$validatorIndex][$validatorComponentIndex]) &&
-                        !array_intersect(
-                            array_keys($modifiedModelData),
-                            [
-                                {% foreach compositionProperty.getAffectedObjectProperties() as affectedObjectProperty %}
-                                    {{ viewHelper.exportScalar(affectedObjectProperty.getName()) }},
-                                {% endforeach %}
-                            ]
-                        ){% if compositionProperty.dependsOnAddedKeys() %} &&
-                        !array_diff_key($modifiedModelData, $this->_rawModelDataInput){% endif %}
-                    ) {
-                        {% if compositionValidator.hasEvaluationTrackingEnabled() %}
-                            // Cache hit: validators are not re-run, so $value still holds the
-                            // pre-validator array rather than a nested-schema object. Skip the
-                            // tracking write to preserve the slot value from the previous run.
-                            $shouldTrack = false;
-                        {% endif %}
-
-                        {#
-                            The state is true for a valid branch, otherwise the registry (error collection) or the
-                            exception (direct exceptions) which rejected the branch. It is thrown again so that the
-                            catch block below records it exactly like the result of a branch which is evaluated now; a
-                            valid branch contributes its entry here as the body of the branch, which would do so, is
-                            skipped.
-                        #}
-                        $branchState = $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
-
-                        {% if generatorConfiguration.collectErrors() %}
-                            $compositionErrorCollection[$validatorComponentIndex] = $branchState === true
-                                ? null
-                                : $branchState;
-                        {% endif %}
-
-                        if ($branchState !== true) {
-                            throw $branchState;
-                        }
-                        {% if not generatorConfiguration.collectErrors() %}
-
-                            $compositionErrorCollection[$validatorComponentIndex] = null;
-                        {% endif %}
-                    } else {
-                        {% if compositionValidator.getSlotKey() and compositionProperty.branchHasContains() %}
-                            $branchContainsMatches = [];
-                        {% endif %}
-                        {% if publishesFilteredValues %}
-                            $evaluatedComponents[] = $validatorComponentIndex;
-                        {% endif %}
-                        {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, true, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
-                    }
-                {% endif %}
+            {% if compositionValidator.keepsBranchState(compositionProperty) %}
+                // check if the state of the validator is already known.
+                // If none of the properties affected by the validator are changed the validator must not be re-evaluated
+                {#
+                    A branch depending on the keys only (e.g. maxProperties) is evaluated again if an update adds
+                    a key: the updated data isn't stored yet. A branch which depends on the values of keys it doesn't
+                    declare (e.g. patternProperties) is always evaluated again: whether its state is still valid can't
+                    be decided by the updated properties.
+                #}
+                $branchState = (
+                    !$evaluateDeniedBranches &&
+                    isset($validatorIndex) &&
+                    !array_intersect(
+                        array_keys($modifiedModelData),
+                        [
+                            {% foreach compositionProperty.getAffectedObjectProperties() as affectedObjectProperty %}
+                                {{ viewHelper.exportScalar(affectedObjectProperty.getName()) }},
+                            {% endforeach %}
+                        ]
+                    ){% if compositionProperty.dependsOnAddedKeys() %} &&
+                    !array_diff_key($modifiedModelData, $this->_rawModelDataInput){% endif %}
+                ) ? $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] ?? null : null;
             {% else %}
-                {% if compositionValidator.getSlotKey() and compositionProperty.branchHasContains() %}
-                    $branchContainsMatches = [];
+                {% if compositionValidator.deniesBranches() %}
+                    $branchState = null;
                 {% endif %}
-                {% if publishesFilteredValues %}
-                    $evaluatedComponents[] = $validatorComponentIndex;
-                {% endif %}
-                {% if compositionValidator.getDenialCondition(compositionProperty) %}
-                    if (
-                        !$evaluateDeniedBranches &&
-                        {{ viewHelper.indent(compositionValidator.getDenialCondition(compositionProperty), 4) }}
-                    ) {
+            {% endif %}
+            {% if compositionValidator.getSlotKey() and compositionProperty.branchHasContains() %}
+                $branchContainsMatches = [];
+            {% endif %}
+
+            {% if compositionValidator.deniesBranches() %}
+                {#
+                    A branch which is known to be rejected is treated like a branch denied by a condition: it is
+                    evaluated for its error if the composition rejects the value. Keeping the exception of the branch
+                    in the state was rejected, each model held the exceptions with their stack traces.
+                #}
+                if ($branchState) {
+                    $compositionErrorCollection[$validatorComponentIndex] = null;
+                    {% if compositionValidator.hasEvaluationTrackingEnabled() %}
+                        // Cache hit: validators are not re-run, so $value still holds the
+                        // pre-validator array rather than a nested-schema object. Skip the
+                        // tracking write to preserve the slot value from the previous run.
+                        $shouldTrack = false;
+                    {% endif %}
+                } elseif (
+                    !$evaluateDeniedBranches &&
+                    ($branchState === false{% if compositionValidator.getDenialCondition(compositionProperty) %} || {{ viewHelper.indent(compositionValidator.getDenialCondition(compositionProperty), 5) }}{% endif %})
+                ) {
+                    $deniedBranches[$validatorComponentIndex] = true;
+                    $succeededCompositionElements--;
+                    {% if compositionValidator.getDenialCondition(compositionProperty) %}
                         {% if not postPropose %}
                             $proposedValue = $proposedValue ?? $value;
                         {% endif %}
-                        $deniedBranches[$validatorComponentIndex] = true;
-                        $succeededCompositionElements--;
-                    } elseif (!$evaluateDeniedBranches || isset($deniedBranches[$validatorComponentIndex])) {
-                        {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
-                    }
-                {% else %}
-                    {% if compositionValidator.deniesBranches() %}
-                        if (!$evaluateDeniedBranches) {
-                            {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
-                        }
-                    {% else %}
-                        {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                        {% if compositionValidator.keepsBranchState(compositionProperty) %}
+                            if (isset($validatorIndex)) {
+                                $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = false;
+                            }
+                        {% endif %}
                     {% endif %}
+                    {% if compositionValidator.hasEvaluationTrackingEnabled() %}
+                        $shouldTrack = false;
+                        {% if not compositionValidator.getSlotKey() %}
+                            $this->_compositionEvaluations[$validatorIndex][$validatorComponentIndex] = null;
+                        {% endif %}
+                    {% endif %}
+                } elseif (!$evaluateDeniedBranches || isset($deniedBranches[$validatorComponentIndex])) {
+                    {% if publishesFilteredValues %}
+                        $evaluatedComponents[] = $validatorComponentIndex;
+                    {% endif %}
+                    {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, viewHelper.isMutableBaseValidator(generatorConfiguration, isBaseValidator), hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
+                }
+            {% else %}
+                {% if publishesFilteredValues %}
+                    $evaluatedComponents[] = $validatorComponentIndex;
                 {% endif %}
+                {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, viewHelper.isMutableBaseValidator(generatorConfiguration, isBaseValidator), hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
             {% endif %}
 
             {% if mergedPropertyIsBranch and compositionProperty.getNestedSchema() %}
@@ -261,13 +242,8 @@
             {% endif %}
         } catch ({{ viewHelper.validationResultExceptions() }} $branchException) {
             {% if viewHelper.isMutableBaseValidator(generatorConfiguration, isBaseValidator) and not generatorConfiguration.collectErrors() %}
-                {#
-                    Keep the exception, not just the verdict: a later update which answers this branch from the
-                    state needs the reason to enumerate the branch. Storing a bare false was rejected, it loses
-                    the message.
-                #}
                 if (isset($validatorIndex)) {
-                    $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $branchException;
+                    $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = false;
                 }
             {% endif %}
 
