@@ -402,6 +402,10 @@ The annotation of the getter lists the items of every declaring branch, for exam
 (``@return Example_Merged_OwnersItem[]|null``) for an ``anyOf``. If a branch which doesn't declare the property
 applies, the property is ``mixed``.
 
+Some branches of an ``anyOf`` or ``allOf`` may declare the property with different objects and others as an array
+of different item objects. An object is then an instance of the merged class, the items of an array are instances of
+the merged item class (``@return Example_Merged_OwnerItem[]|Example_Merged_Owner|null`` for the property ``owner``).
+
 Branch validation of properties
 -------------------------------
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use DateTime;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -112,5 +113,47 @@ class ComposedBranchPropertyValidationTest extends AbstractPHPModelGeneratorTest
 
         $this->assertSame(['a', 'b'], (new $className(['kind' => 'names', 'tags' => ['a', 'b']]))->getTags());
         $this->assertSame([1, 2], (new $className(['kind' => 'ids', 'tags' => [1, 2]]))->getTags());
+    }
+
+    /**
+     * The items a branch transformed are serialized by the filters of the branch, the indices of the unevaluatedItems
+     * included. While another branch applies, the items stay as provided and are serialized as provided: the schema
+     * doesn't execute the filters of the branch, so a filter serializes only an item of its output type. Serializing
+     * the indices the schema itself recorded for the unevaluatedItems was rejected: only the branch evaluates them.
+     */
+    public function testTransformedItemsOfAOneOfBranchAreSerializedByTheBranchWhichApplies(): void
+    {
+        $className = $this->generateClassFromFile(
+            'OneOfTransformedItems.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+        );
+        $date = '2020-01-01T00:00:00+00:00';
+        $serializedDate = '2020-01-01T00:00:00+0000';
+
+        $transformed = new $className(
+            ['a' => 1, 'list' => [$date], 'pair' => [$date, 'x'], 'evaluated' => ['x', $date]],
+        );
+        $this->assertInstanceOf(DateTime::class, $transformed->getList()[0]);
+        $this->assertInstanceOf(DateTime::class, $transformed->getPair()[0]);
+        $this->assertInstanceOf(DateTime::class, $transformed->getEvaluated()[1]);
+        $this->assertSame(
+            [
+                'list' => [$serializedDate],
+                'pair' => [$serializedDate, 'x'],
+                'evaluated' => ['x', $serializedDate],
+                'a' => 1,
+                'b' => null,
+            ],
+            $transformed->toArray(),
+        );
+
+        $provided = new $className(['b' => 1, 'list' => ['x'], 'pair' => ['x', 'y'], 'evaluated' => ['x', 'y']]);
+        $this->assertSame(['x'], $provided->getList());
+        $this->assertSame(['x', 'y'], $provided->getPair());
+        $this->assertSame(['x', 'y'], $provided->getEvaluated());
+        $this->assertSame(
+            ['list' => ['x'], 'pair' => ['x', 'y'], 'evaluated' => ['x', 'y'], 'a' => null, 'b' => 1],
+            $provided->toArray(),
+        );
     }
 }

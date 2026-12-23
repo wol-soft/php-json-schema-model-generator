@@ -49,7 +49,12 @@
     {% endif %}
     $modifiedValues = [];
     {% if mergedBranchProperties %}
+        {#
+            The objects and the items of a property are merged apart: some branches may declare the property as an
+            object, others as an array of objects. A value is either, the merge of the other kind collects nothing.
+        #}
         $mergedObjectValues = [];
+        $mergedItemValues = [];
     {% endif %}
 
     {% if compositionValidator.hasItemFilteringBranches() %}
@@ -349,20 +354,22 @@
                 array with different objects: each item which a successful branch turned into an object is merged
                 that way.
             #}
-            if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedObjectValues)) {
-                {% if mergedBranchProperty.items %}
+            {% if mergedBranchProperty.items %}
+                if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedItemValues)) {
                     $mergedItems = $originalModelData[{{ mergedBranchProperty.key }}];
 
-                    foreach ($mergedObjectValues[{{ mergedBranchProperty.key }}] as $itemIndex => $mergedItemValues) {
+                    foreach ($mergedItemValues[{{ mergedBranchProperty.key }}] as $itemIndex => $itemValues) {
                         $mergedItems[$itemIndex] = (function ($value) {
                             {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 7) }}
 
                             return $value;
-                        })(array_replace($originalModelData[{{ mergedBranchProperty.key }}][$itemIndex], $mergedItemValues));
+                        })(array_replace($originalModelData[{{ mergedBranchProperty.key }}][$itemIndex], $itemValues));
                     }
 
                     $publishedValues[{{ mergedBranchProperty.key }}] = $mergedItems;
-                {% else %}
+                }
+            {% else %}
+                if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedObjectValues)) {
                     $publishedValues[{{ mergedBranchProperty.key }}] = (function ($value) {
                         {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 6) }}
 
@@ -371,8 +378,8 @@
                         $originalModelData[{{ mergedBranchProperty.key }}],
                         $mergedObjectValues[{{ mergedBranchProperty.key }}],
                     ));
-                {% endif %}
-            }
+                }
+            {% endif %}
         {% endforeach %}
     {% endif %}
 

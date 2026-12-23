@@ -66,8 +66,8 @@
                             is_object($itemObject)
                             && is_array($originalModelData[{{ mergedBranchProperty.key }}][$itemIndex] ?? null)
                         ) {
-                            $mergedObjectValues[{{ mergedBranchProperty.key }}][$itemIndex] = array_replace(
-                                $mergedObjectValues[{{ mergedBranchProperty.key }}][$itemIndex] ?? [],
+                            $mergedItemValues[{{ mergedBranchProperty.key }}][$itemIndex] = array_replace(
+                                $mergedItemValues[{{ mergedBranchProperty.key }}][$itemIndex] ?? [],
                                 $this->{{ mergedBranchProperty.method }}(
                                     $originalModelData[{{ mergedBranchProperty.key }}][$itemIndex],
                                     $itemObject,

@@ -338,6 +338,8 @@ The same applies if the items are validated inside a branch of a composition:
 
 The items of every branch which succeeded are transformed, independent of the position of the branch in the composition. A branch of an ``allOf`` is always active. A branch of an ``anyOf``, a ``oneOf`` or the ``then`` and ``else`` branch of an ``if``/``then``/``else`` may be inactive: the items then keep the value as provided and the serialization only applies the serializer of the filter to an item of the output type of the filter (a ``DateTime`` object in the example). If a transforming filter doesn't declare a return type (or declares ``mixed``) the output type can't be recognized and its serializer is applied to every item, so the serializer of such a filter has to accept all values.
 
+The same holds for an array property which a branch of a composition of the schema declares (see `Branch validation of properties <../combinedSchemas/crossTypedComposition.html#branch-validation-of-properties>`__), including the ``unevaluatedItems`` of the branch: while another branch applies, the items keep the value as provided.
+
 Nested arrays
 ~~~~~~~~~~~~~
 

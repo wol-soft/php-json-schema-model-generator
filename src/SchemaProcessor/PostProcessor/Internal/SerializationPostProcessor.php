@@ -354,7 +354,7 @@ class SerializationPostProcessor extends PostProcessor
      *     indexSerializers: array<int, array{index: int, call: string, guard: string}>,
      *     serializedIndices: int[],
      *     staticIndices: int[],
-     *     dynamicSerializer: array{call: string, guard: string}|null,
+     *     dynamicSerializer: array{call: string, guard: string, byIndex: bool}|null,
      * }
      *
      * @throws ReflectionException
@@ -371,10 +371,15 @@ class SerializationPostProcessor extends PostProcessor
         $itemsParts = self::emptySlot();
         $indexParts = [];
         $dynamicParts = self::emptySlot();
+        $evaluatedIndicesRecorded = true;
 
         foreach (ArrayItemFilterScope::declarationsOf($arrayProperty) as $declaration) {
             $validator = $declaration->validator;
-            $declarationConditional = $conditional || $declaration->conditional;
+            // A declaration the model doesn't execute only describes the items a composition branch converted and
+            // handed over (see SchemaProcessor::describeConvertingValidatorsOnly()): while another branch applies the
+            // items stay as provided, so the filter serializes only an item of its output type. An unguarded
+            // serializer was rejected: it failed for the items another branch accepted as provided.
+            $declarationConditional = $conditional || $declaration->conditional || !$validator->isExecuted();
 
             if ($validator instanceof ArrayItemValidator) {
                 self::addToSlot(
@@ -405,6 +410,9 @@ class SerializationPostProcessor extends PostProcessor
                     );
                 }
             } elseif ($root) {
+                // Only the branch evaluates the indices of the unevaluatedItems it only describes
+                $evaluatedIndicesRecorded = $evaluatedIndicesRecorded && $validator->isExecuted();
+
                 self::addToSlot(
                     $dynamicParts,
                     $this->createSlot(
@@ -421,6 +429,16 @@ class SerializationPostProcessor extends PostProcessor
 
         $itemsSerializer = self::finishSlot($itemsParts);
         $dynamicSerializer = self::finishSlot($dynamicParts);
+
+        // The indices of unevaluatedItems which a branch evaluated are not recorded by the model: every index which
+        // isn't a tuple index is serialized if it holds a value of the output type of the filter (the declaration is
+        // conditional, see above). Handing the indices the branch recorded over to the model was rejected: they had to
+        // pass the staging and committing of the values a branch hands over, while the type of an item already tells
+        // whether the filter of the unevaluatedItems produced it.
+        if ($dynamicSerializer !== null) {
+            $dynamicSerializer['byIndex'] = $evaluatedIndicesRecorded;
+        }
+
         $indexSerializers = [];
 
         foreach ($indexParts as $index => $parts) {
