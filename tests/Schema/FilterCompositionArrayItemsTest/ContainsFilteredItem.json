@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "tags": {
+      "type": "array",
+      "contains": {
+        "type": "string",
+        "filter": "trim",
+        "minLength": 1
+      }
+    }
+  }
+}

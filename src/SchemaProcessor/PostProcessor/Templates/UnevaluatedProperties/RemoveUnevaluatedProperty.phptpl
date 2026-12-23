@@ -8,7 +8,7 @@ private function _removeUnevaluatedProperty(string $key): bool
     }
 
     {% if generatorConfiguration.collectErrors() %}
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        $this->_errorRegistry = null;
     {% endif %}
 
     {% if compositionValidatorKeys and schema.hasMethod('_prepareBranchFilteredValues') %}

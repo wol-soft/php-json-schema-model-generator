@@ -77,6 +77,14 @@ class ContentMediaStringTest extends AbstractPHPModelGeneratorTestCase
         $object->setNullableContent(null);
         $this->assertNull($object->getNullableContent());
 
+        // The getter is annotated by the wrapper only (it was annotated `string|MediaString|null`); the setter names
+        // the null of the type list once, last (it named it in front of the wrapper: `string|null|MediaString`)
+        $this->assertSame('MediaString|null', $this->getReturnTypeAnnotation($className, 'getNullableContent'));
+        $this->assertSame(
+            'string|MediaString|null',
+            $this->getParameterTypeAnnotation($className, 'setNullableContent'),
+        );
+
         // --- required property ---
 
         // Provided required value → wrapped

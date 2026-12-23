@@ -9,7 +9,7 @@
 
         try {
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             {% foreach nameValidationProperty.getOrderedValidators() as validator %}
@@ -17,11 +17,11 @@
             {% endforeach %}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidProperties[$value] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid property names
             isset($invalidProperties[$value])
                 ? $invalidProperties[$value][] = $exception
