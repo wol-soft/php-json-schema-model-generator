@@ -67,6 +67,8 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
 
             // Serialized like the property of the dependency schema
             $this->assertSame($input, $object->toArray());
+            // An excluded property switches to the generic serialization of the trait, which serializes alike
+            $this->assertSame(array_diff_key($input, ['contact' => true]), $object->toArray(['contact']));
         }
 
         // Invalid without the trigger: the dependency imposes no constraint, the value stays as provided. A value is

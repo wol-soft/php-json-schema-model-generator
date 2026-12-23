@@ -234,10 +234,15 @@ class SerializationPostProcessor extends PostProcessor
 
     /**
      * A property taken over from schema dependencies holds the value as the probe of the declaring dependency
-     * converted it (see DependencyPropertyConversionValidator), which is serialized like the property of the probe.
-     * Only rendered if a probe has a serializer of its own for the property (e.g. of a transforming filter), which is
-     * known once the probes are post processed: every other converted value is serialized like the value of any
-     * property.
+     * converted it (see DependencyPropertyConversionValidator), which is serialized like the property of the probe if
+     * a probe has a serializer of its own for the property (e.g. of a transforming filter). Every other converted value
+     * is returned as it is and serialized like the value of any property.
+     *
+     * Whether a probe has a serializer is known once the probes are post processed, so the method decides it when it is
+     * rendered. Rendering the method only if a probe has a serializer was rejected: the method is registered in any
+     * case, and the code which reads the registered methods (the direct serialization of DirectSerializerMethod,
+     * DependencyPropertyConversionValidator::hasProbeSerializer() for a probe) took the empty method for a serializer,
+     * the serialization of a converted object called a method the class doesn't have.
      */
     private function addDependencyPropertySerializer(
         Schema $schema,
