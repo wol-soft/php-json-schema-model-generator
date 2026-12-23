@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use DateTime;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
@@ -148,6 +149,21 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($mergedClassName, $person->getOwner()::class);
         $this->assertSame('Bob', $person->getOwner()->getName());
         $this->assertSame(8, $person->getOwner()->getId());
+
+        // An update which evaluates only the first branch answers the second one from its known state: the merged
+        // object keeps the values the object of the second branch produced
+        $since = new $className(
+            ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+00:00']],
+        );
+        $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+
+        $since->setA(3);
+        $this->assertSame($mergedClassName, $since->getOwner()::class);
+        $this->assertSame('Ann', $since->getOwner()->getName());
+        $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+
+        $since->populate(['a' => 4]);
+        $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
     }
 
     #[DataProvider('validationMethodDataProvider')]
@@ -155,7 +171,7 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     {
         $className = $this->generateClassFromFile(
             'AllOfObjects.json',
-            $configuration->setSerialization(true),
+            $configuration->setImmutable(false)->setSerialization(true),
             true,
             false,
         );
@@ -165,6 +181,17 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Ann', $object->getOwner()->getName());
         $this->assertSame(5, $object->getOwner()->getId());
         $this->assertSame(['owner' => ['name' => 'Ann', 'id' => 5]], $object->toArray());
+
+        // An update which evaluates only the first branch answers the second one from its known state: the merged
+        // object keeps the values the object of the second branch produced
+        $since = new $className(
+            ['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+00:00']],
+        );
+        $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+
+        $since->setA(3);
+        $this->assertSame('Ann', $since->getOwner()->getName());
+        $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
     }
 
     /**
