@@ -111,24 +111,21 @@
                             $shouldTrack = false;
                         {% endif %}
 
+                        {#
+                            The state is true for a valid branch, otherwise the registry (error collection) or the
+                            exception (direct exceptions) which rejected the branch. It is thrown again so that the
+                            catch block below records it exactly like the result of a branch which is evaluated now; a
+                            valid branch contributes its entry here as the body of the branch, which would do so, is
+                            skipped.
+                        #}
+                        $branchState = $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
+
                         {% if generatorConfiguration.collectErrors() %}
-                            $compositionErrorCollection[] = $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
+                            $compositionErrorCollection[] = $branchState === true ? null : $branchState;
                         {% endif %}
 
-                        {#
-                            Collect-errors mode stores the error registry of the branch. Direct-exception mode stores
-                            true for a valid branch and the exception which rejected the branch otherwise. The stored
-                            registry or exception is thrown again so that the catch block below records it exactly like
-                            the result of a branch which is evaluated now; a valid branch contributes its entry here as
-                            the body of the branch, which would do so, is skipped.
-                        #}
-                        if ({% if generatorConfiguration.collectErrors() %}
-                                $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex]->getErrors()
-                            {% else %}
-                                $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] !== true
-                            {% endif %}
-                        ) {
-                            throw $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
+                        if ($branchState !== true) {
+                            throw $branchState;
                         }
                         {% if not generatorConfiguration.collectErrors() %}
 
@@ -279,6 +276,21 @@
         value and, since array/object items are validated by reference, the original data itself.
     #}
     $compositionSatisfied = {{ composedValueValidation }};
+
+    {% if generatorConfiguration.collectErrors() %}
+        {#
+            The exception of the composition holds a registry for each branch, which is empty for a valid branch.
+            Creating it while the branch is validated was rejected: a registry is an exception, its stack trace was
+            built for each valid branch of valid data.
+        #}
+        if (!$compositionSatisfied) {
+            $compositionErrorCollection = array_map(
+                static fn(?{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} $branchErrors): {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} =>
+                    $branchErrors ?? new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}(),
+                $compositionErrorCollection,
+            );
+        }
+    {% endif %}
 
     {% if compositionValidator.tracksEvaluatedItems() and not compositionValidator.isNotComposition() %}
         $this->_evaluatedItemIndices = array_replace_recursive(

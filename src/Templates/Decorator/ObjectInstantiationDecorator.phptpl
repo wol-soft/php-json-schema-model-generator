@@ -12,7 +12,7 @@
                 : [$instantiationException];
 
             foreach ($nestedValidationErrors as $nestedValidationError) {
-                $this->_errorRegistry->addError($nestedValidationError);
+                {{ viewHelper.errorRegistry() }}->addError($nestedValidationError);
             }
         {% endif %}
 

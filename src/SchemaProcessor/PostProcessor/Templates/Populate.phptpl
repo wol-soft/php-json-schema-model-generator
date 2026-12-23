@@ -30,7 +30,7 @@ public function populate(array $modelData): static
     $updatedProperties = [];
 
     {% if generatorConfiguration.collectErrors() %}
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        $this->_errorRegistry = null;
     {% endif %}
 
     {{ viewHelper.indent(modelStateRollback.wrap(schema, renderPopulateBody()), 1) }}

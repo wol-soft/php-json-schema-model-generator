@@ -22,7 +22,7 @@ is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidI
             $value = &$items[$index];
 
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             {{ viewHelper.resolvePropertyDecorator(validationProperty, false, 3) }}
@@ -30,7 +30,7 @@ is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidI
             {{ viewHelper.renderExtractedValidators(validationProperty, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidItems[$index] = $this->_errorRegistry->getErrors();
                     continue;
                 }
