@@ -1,4 +1,9 @@
 is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
+    {% if viewHelper.mayModifyItems(validationProperty) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}

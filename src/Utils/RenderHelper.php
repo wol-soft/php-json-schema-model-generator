@@ -13,9 +13,12 @@ use PHPModelGenerator\Model\PropertyValidationMethod;
 use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
+use PHPModelGenerator\Model\Validator\ContentValidator;
 use PHPModelGenerator\Model\Validator\ExtractedMethodValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
+use PHPModelGenerator\Model\Validator\FormatValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
+use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 
@@ -149,6 +152,40 @@ class RenderHelper
         }
 
         return self::indent('$value = ' . $decoratedValue . ';', $indentLevel);
+    }
+
+    /**
+     * Whether validating the items of an array by the given properties may write to the items: a filter, an object
+     * instantiation or a cast replaces the item, an array or a composition may do so for its own items. Only the checks
+     * known to read the value are excluded, any other validator (e.g. one added by a custom post processor) counts as
+     * writing.
+     *
+     * Listing the writing validators instead was rejected: a validator missing in the list would write into the
+     * variable of a caller who provides an item as reference.
+     *
+     * @param PropertyInterface|PropertyInterface[] $itemProperties
+     */
+    public function mayModifyItems(PropertyInterface | array $itemProperties): bool
+    {
+        foreach (is_array($itemProperties) ? $itemProperties : [$itemProperties] as $itemProperty) {
+            if ($this->resolvePropertyDecorator($itemProperty) !== '') {
+                return true;
+            }
+
+            foreach ($itemProperty->getValidators() as $validator) {
+                $validator = $validator->getValidator();
+
+                if (
+                    !$validator instanceof PropertyValidator
+                    && !$validator instanceof FormatValidator
+                    && !$validator instanceof ContentValidator
+                ) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
