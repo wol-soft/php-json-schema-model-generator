@@ -1,0 +1,13 @@
+{
+  "$id": "JsonValue",
+  "type": "object",
+  "properties": {
+    "items": {
+      "type": "array",
+      "uniqueItems": true
+    },
+    "other": {
+      "$ref": "InvalidTypeException.json"
+    }
+  }
+}

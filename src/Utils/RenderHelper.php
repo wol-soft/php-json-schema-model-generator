@@ -693,16 +693,22 @@ class RenderHelper
     }
 
     /**
+     * The code of a generated file as it is written to the disk. Shared by every renderer which writes a file (the
+     * RenderJob and the builder, companion and enum post processors), all of them render through the same template
+     * engine.
+     */
+    public static function finalizeCode(string $code): string
+    {
+        return ClassImporter::addImports(self::collapseBlankLines($code));
+    }
+
+    /**
      * The template engine only removes {% %} tags themselves, not the surrounding whitespace/newline of the line
      * they occupy, so a tag placed alone on its own line (the common case for {% if %}/{% foreach %}) leaves a
      * whitespace-only line behind in the rendered output. Normalize those away instead of restructuring every
      * template to avoid a tag ever sitting alone on a line, which would make the templates themselves far less
      * readable. Also drops blank lines directly after an opening brace or directly before a closing one, which
      * PSR-12 disallows regardless of how they got there.
-     *
-     * Shared by every renderer that writes a class file to disk (the main RenderJob, and the
-     * Builder/Companion/Enum post processors), since every one of them renders through the same templating engine
-     * and is subject to the same artifact.
      */
     public static function collapseBlankLines(string $code): string
     {
