@@ -43,7 +43,7 @@ class FilterChainTest extends AbstractFilterTestCase
         throw new Exception("Exception filter called with $value");
     }
 
-    public static function exceptionFilterDateTime(?\DateTime $value): void
+    public static function exceptionFilterDateTime(?DateTime $value): void
     {
         throw new Exception("Exception filter called with DateTime");
     }
@@ -286,26 +286,31 @@ class FilterChainTest extends AbstractFilterTestCase
 
         // string input: trim trims whitespace, dateTime converts to DateTime
         $object = new $className(['created' => ' 2020-12-12 ']);
-        $this->assertInstanceOf(\DateTime::class, $object->getCreated());
+        $this->assertInstanceOf(DateTime::class, $object->getCreated());
         $this->assertSame(
-            (new \DateTime('2020-12-12'))->format(DATE_ATOM),
+            (new DateTime('2020-12-12'))->format(DATE_ATOM),
             $object->getCreated()->format(DATE_ATOM),
         );
 
         // int input: trim is skipped (not a string), dateTime converts timestamp to DateTime
         $object = new $className(['created' => 0]);
-        $this->assertInstanceOf(\DateTime::class, $object->getCreated());
+        $this->assertInstanceOf(DateTime::class, $object->getCreated());
         $this->assertSame(
-            (new \DateTime('@0'))->format(DATE_ATOM),
+            (new DateTime('@0'))->format(DATE_ATOM),
             $object->getCreated()->format(DATE_ATOM),
         );
 
         // setter accepts DateTime (already-transformed output type)
-        $object->setCreated(new \DateTime('2020-12-12'));
+        $object->setCreated(new DateTime('2020-12-12'));
         $this->assertSame(
-            (new \DateTime('2020-12-12'))->format(DATE_ATOM),
+            (new DateTime('2020-12-12'))->format(DATE_ATOM),
             $object->getCreated()->format(DATE_ATOM),
         );
+
+        // The annotations follow the types the filter produces: the getter returns the DateTime only, the setter
+        // accepts the raw types and the DateTime
+        $this->assertSame('DateTime|null', $this->getReturnTypeAnnotation($className, 'getCreated'));
+        $this->assertSame('string|int|DateTime|null', $this->getParameterTypeAnnotation($className, 'setCreated'));
     }
 
     // -------------------------------------------------------------------------

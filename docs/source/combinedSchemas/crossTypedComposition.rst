@@ -49,6 +49,22 @@ The ``age`` property appears in both branches with different types, so the gener
 object might satisfy the ``anyOf`` constraint via a branch that carries a different property
 entirely, leaving ``age`` absent.
 
+The annotations of the accessors name every type of the union as well (``@return int|string|null``), in the
+order of the branches. If a branch declares the property as an array, also within a type list
+(``{"type": ["array", "string"]}``), the annotation names its items instead of the plain array: a branch declaring
+``{"type": "array", "items": {"type": "integer"}}`` followed by a branch declaring a string results in
+``@return int[]|string``, the reverse order in ``@return string|int[]``.
+
+The annotations name the types of the property only:
+
+* A branch type the declared type excludes is left out, see `Declared type and branch types`_ below.
+* The branch of a ``not`` describes the values the property rejects, so it doesn't annotate the property:
+  ``{"not": {"type": "string"}}`` is annotated ``mixed``, not ``string``.
+* A ``true`` branch accepts every type of the property, so the annotation names all of them: ``mixed`` for a
+  property without a type (``{"anyOf": [true, {"type": "string"}]}`` is annotated ``string|mixed``).
+* A branch without a ``type`` which carries object keywords only (``{"required": ["name"]}``) accepts every value
+  which isn't an object as well: next to the `merged class <mergedProperty.html>`__ the annotation names ``mixed``.
+
 Nullability and required promotion
 ------------------------------------
 
@@ -217,7 +233,8 @@ The check follows these rules:
   generation-time warning (the branch can never match, but another branch still may). When no branch
   overlaps the declared type the schema is rejected with a ``SchemaException``. The type of the property
   is narrowed to the overlap of the declared type and the branch types instead of being replaced by the
-  branch types.
+  branch types. The annotations of the accessors name the narrowed type as well:
+  ``{"type": "string", "anyOf": [{"type": "string"}, {"type": "integer"}]}`` is annotated ``string``.
 * ``then`` / ``else``: a branch type which does not overlap the declared type is reported with a warning,
   also when the other branch is absent (the values selecting the other branch are still valid). When both
   branches conflict the schema is rejected with a ``SchemaException``. This also applies to the ``then`` and
@@ -267,7 +284,7 @@ The check follows these rules:
   `implicit null <../gettingStarted.html#implicit-null>`__ enabled an optional property additionally accepts
   ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened, and a branch
   allowing ``null`` doesn't make its type hint nullable: ``{"type": "string", "anyOf": [{"type": "string"},
-  {"type": "null"}]}`` on a required property generates a ``string`` getter.
+  {"type": "null"}]}`` on a required property generates a ``string`` getter, annotated ``string``.
 * A composition which leaves ``null`` as the only valid value types the property ``null``, like a
   `null <../types/null.html>`__ property: ``{"type": ["string", "null"], "allOf": [{"type": "null"}]}``, an
   ``anyOf`` / ``oneOf`` whose only branch overlapping the declared type is ``null``, an untyped property with an

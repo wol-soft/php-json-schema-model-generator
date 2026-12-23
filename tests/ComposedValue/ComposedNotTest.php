@@ -56,12 +56,18 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
-    public function testNotProvidedOptionalNotOfTypeStringPropertyIsValid(): void
+    /**
+     * A not provided optional property with a `not` is valid. Its annotations name every value: the branch of the `not`
+     * describes the values the property rejects (it was annotated `string`, the only type it rejects).
+     */
+    public function testOptionalNotOfTypeStringProperty(): void
     {
         $className = $this->generateClassFromFile('NotOfType.json');
 
         $object = new $className([]);
         $this->assertNull($object->getProperty());
+
+        $this->assertSame('mixed', $this->getReturnTypeAnnotation($className, 'getProperty'));
     }
 
     /**

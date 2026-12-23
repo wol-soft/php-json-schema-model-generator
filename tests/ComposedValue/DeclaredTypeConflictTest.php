@@ -406,6 +406,21 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('abcd', $object->getNotShort());
         $this->assertSame('a', $object->getConditional());
 
+        // The annotations name the declared type only: a dead branch, also nested into another composition, is left
+        // out, and the branch of a `not` describes the values the property rejects, not its own (allOfInNot,
+        // notInteger: `string`, not `int`).
+        foreach (
+            [
+                'InheritedTypeInAnyOfBranch' => 'string|null',
+                'AuthoredTypeInOneOfBranch' => 'string|null',
+                'DeadAnyOfInAnyOfBranch' => 'string|null',
+                'AllOfInNot' => 'string',
+                'NotInteger' => 'string',
+            ] as $name => $annotation
+        ) {
+            $this->assertSame($annotation, $this->getReturnTypeAnnotation($className, "get$name"));
+        }
+
         $invalidInputs = [
             [
                 ['allOfInThen' => 'text'],
@@ -597,6 +612,23 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(4.5, $object->getPlainAlias());
         $this->assertSame(5.0, $object->getProperty());
         $this->assertSame(5.0, $object->getReferenceWithType());
+
+        // The annotations name the types of the property only. A number branch of an integer property names no type
+        // of the property (float), the annotation falls back to the type of the property; the string branch of a
+        // number property is left out; the null of a branch is left out of the annotation of a required property.
+        foreach (
+            [
+                'KeptInteger' => 'int|null',
+                'NarrowedBranch' => 'int|null',
+                'FractionalMultipleOfBranch' => 'int|null',
+                'MultiTypeBranch' => 'int|null',
+                'OtherComposition' => 'float|null',
+                'RequiredProperty' => 'string',
+            ] as $name => $annotation
+        ) {
+            $this->assertSame($annotation, $this->getReturnTypeAnnotation($className, "get$name"));
+            $this->assertSame($annotation, $this->getParameterTypeAnnotation($className, "set$name"));
+        }
 
         $invalidInputs = [
             [['narrowedProperty' => 4], "Value for 'narrowedProperty' must not be smaller than 10"],
@@ -790,20 +822,19 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Known bug, deferred: the docblock of a property whose native type a composition narrows still lists the type of
-     * every branch, the excluded ones included. The annotation is assembled from the type hints of the branches, while
-     * the native type is the narrowed one. The assertions pin the current, wrong annotations next to the correct native
-     * types; once the annotation follows the narrowed type, they turn into `string` and `int`.
+     * The docblock of a property whose native type a composition narrows names the narrowed type only. The annotation
+     * is assembled from the type hints of the branches; the types of the branches which the narrowed type excludes
+     * (the integer branch of a string, the types an allOf intersection drops) are left out.
      */
-    public function testDocblockOfACompositionNarrowedPropertyStillListsTheExcludedBranchTypes(): void
+    public function testDocblockOfACompositionNarrowedPropertyNamesTheNarrowedType(): void
     {
         $className = $this->generateClassFromFile('NarrowedCompositionDocblock.json');
 
         $this->assertSame(['string'], $this->getReturnTypeNames($className, 'getNarrowedAnyOf'));
-        $this->assertSame('string|int', $this->getReturnTypeAnnotation($className, 'getNarrowedAnyOf'));
+        $this->assertSame('string', $this->getReturnTypeAnnotation($className, 'getNarrowedAnyOf'));
 
         $this->assertSame(['int'], $this->getReturnTypeNames($className, 'getNarrowedAllOf'));
-        $this->assertSame('string|int|bool', $this->getReturnTypeAnnotation($className, 'getNarrowedAllOf'));
+        $this->assertSame('int', $this->getReturnTypeAnnotation($className, 'getNarrowedAllOf'));
     }
 
     /**
@@ -974,6 +1005,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
             ['string', 'null'],
             $this->getReturnTypeNames($className, 'getDeadMultiTypeBranch'),
         );
+        $this->assertSame('int|null', $this->getReturnTypeAnnotation($className, 'getDeadStringBranch'));
+        $this->assertSame('string|null', $this->getReturnTypeAnnotation($className, 'getDeadMultiTypeBranch'));
         $this->assertSame(5, (new $className(['deadStringBranch' => 5]))->getDeadStringBranch());
         $this->assertSame('text', (new $className(['deadMultiTypeBranch' => 'text']))->getDeadMultiTypeBranch());
 
@@ -988,6 +1021,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
 
         foreach ($intOrFloatGetters as $getter) {
             $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
+            // The annotation follows the retyped number, a type list included
+            $this->assertSame('int|float|null', $this->getReturnTypeAnnotation($className, $getter));
         }
 
         $this->assertSame(5.5, (new $className(['intOrFloat' => 5.5]))->getIntOrFloat());
@@ -1291,6 +1326,9 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 $this->getReturnTypeNames($className, 'getRequiredProperty'),
                 "Unexpected type hint of requiredProperty with $label.",
             );
+            // The annotation of the required property leaves out the null of the branch as well (it was annotated
+            // `string|null` above the `string` getter)
+            $this->assertSame('string', $this->getReturnTypeAnnotation($className, 'getRequiredProperty'));
         }
     }
 
@@ -1582,6 +1620,8 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
         ];
         foreach ($intOrFloatGetters as $getter) {
             $this->assertEqualsCanonicalizing(['int', 'float', 'null'], $this->getReturnTypeNames($className, $getter));
+            // The annotation follows the retyped number, a type list included
+            $this->assertSame('int|float|null', $this->getReturnTypeAnnotation($className, $getter));
         }
         // Without null: whether the getter of a property with a `not` is nullable is pinned by
         // ComposedNotTest::testNotProvidedOptionalPropertyWithNotIsValid.
@@ -1600,6 +1640,13 @@ class DeclaredTypeConflictTest extends AbstractPHPModelGeneratorTestCase
                 ['int', 'float'],
                 array_values(array_diff($this->getParameterTypeNames($className, "set$name"), ['null'])),
             );
+
+            // The annotations name the same types: the branch of the `not` describes the values the property rejects
+            // (it was annotated `int`)
+            $getterAnnotation = explode('|', $this->getReturnTypeAnnotation($className, "get$name"));
+            $setterAnnotation = explode('|', $this->getParameterTypeAnnotation($className, "set$name"));
+            $this->assertSame(implode('|', $getterTypes), implode('|', array_diff($getterAnnotation, ['null'])));
+            $this->assertSame('int|float', implode('|', array_diff($setterAnnotation, ['null'])));
         }
         $this->assertEqualsCanonicalizing(
             ['float', 'null'],
