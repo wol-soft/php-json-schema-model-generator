@@ -21,6 +21,14 @@
         }
 
     {% endif %}
+    {#
+        An item may be a PHP reference (provided by the caller, or kept alive by a debugger), which a copy of the array
+        shares with the model: the serialized value written into the copy would replace the item of the model. Copying
+        the items by value drops the references. Unsetting each slot before it is written was rejected: it moves the
+        item to the end of the array.
+    #}
+    $serialized = array_map(static fn(mixed $item): mixed => $item, $serialized);
+
     {% if itemsSerializer %}
         foreach ($serialized as $index => $value) {
             {% if dynamicSerializer %}

@@ -443,6 +443,9 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
      * - oneOf: [true, real] with a value that ALSO satisfies the real branch causes BOTH branches
      *   to match, violating "exactly one" — the true branch is counted and pushes the match count
      *   to 2, surfacing a OneOfException even for otherwise-valid values.
+     *
+     * The property declares no type, so the true branch accepts every value: the annotation names
+     * mixed next to the type of the real branch, like an empty-schema branch would.
      */
     #[DataProvider('trueBranchCompositionDataProvider')]
     public function testTrueBranchParticipatesInComposition(
@@ -456,6 +459,8 @@ class BooleanCompositionSchemaTest extends AbstractPHPModelGeneratorTestCase
         }
 
         $className = $this->generateClassFromFile($schemaFile, $configuration);
+        $this->assertSame('string|mixed', $this->getReturnTypeAnnotation($className, 'getValue'));
+
         $object = new $className(['value' => $value]);
         $this->assertSame($value, $object->getValue());
     }

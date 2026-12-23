@@ -213,7 +213,10 @@ You can implement custom format validators and use them in your schema files. Yo
             ->addFormat('customFormat', new MyCustomFormat())
     );
 
-Your format validator must implement the interface **PHPModelGenerator\\Format\\FormatValidatorInterface**.
+Your format validator must implement the interface **PHPModelGenerator\\Format\\FormatValidatorInterface**. Its
+*validate* method returns ``false`` for a value which doesn't match the format. An exception thrown by the format
+validator is no validation result: it leaves the generated model unchanged, also inside a composition (compare
+`exceptions which are no validation errors <../gettingStarted.html#exceptions-which-are-no-validation-errors>`__).
 
 If your custom format is representable by a regular expression you can bypass implementing an own class and simply add a **FormatValidatorFromRegEx** (for example a string which must contain only numbers):
 

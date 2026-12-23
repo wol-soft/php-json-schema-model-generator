@@ -51,7 +51,7 @@
 {% endif %}
 
 {% if generatorConfiguration.collectErrors() %}
-    if (count($this->_errorRegistry->getErrors())) {
+    if ($this->_errorRegistry?->getErrors()) {
         throw $this->_errorRegistry;
     }
 {% endif %}
