@@ -56,9 +56,8 @@ class FunctionImporter
                 $isNamespaced = $isNamespaced || $token->is(T_NAMESPACE);
                 $importPosition = strpos($code, ';', $token->pos) + 1;
 
-                // imported by a post processor already, a second import is a fatal error
                 if ($tokens[$index + 1]->is(T_FUNCTION)) {
-                    $importedFunctions[$tokens[$index + 2]->text] = true;
+                    $importedFunctions += self::getImportedNames($tokens, $index + 2);
                 }
             }
 
@@ -87,5 +86,30 @@ class FunctionImporter
         );
 
         return substr($code, 0, $importPosition) . "\n\n" . $imports . substr($code, $importPosition);
+    }
+
+    /**
+     * The names under which a statement, added by a post processor, imports functions. A second import of a name is a
+     * fatal error, no matter whether the statement imports the global function or another one: it may import a function
+     * of a namespace or an alias, and several functions at once.
+     *
+     * @param PhpToken[] $tokens
+     * @param int $index The first token behind `use function`
+     *
+     * @return array<string, true> The names in lower case, as the names of functions are case-insensitive
+     */
+    private static function getImportedNames(array $tokens, int $index): array
+    {
+        $names = [];
+
+        for (; !$tokens[$index]->is(';'); $index++) {
+            // the last segment of a name or, if one follows, its alias
+            if ($tokens[$index + 1]->is([',', '}', ';'])) {
+                $segments = explode('\\', strtolower($tokens[$index]->text));
+                $names[end($segments)] = true;
+            }
+        }
+
+        return $names;
     }
 }

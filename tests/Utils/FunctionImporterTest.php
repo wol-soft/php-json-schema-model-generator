@@ -141,6 +141,27 @@ class FunctionImporterTest extends TestCase
                 }
                 PHP,
             ],
+            'functions which are imported from a namespace, by an alias, in a list and in a group' => [
+                $imported = <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use function App\Text\strlen;
+                use function App\Text\size as count;
+                use function COS, App\Math\sin;
+                use function App\Math\{tan, sum as array_sum,};
+
+                class Person
+                {
+                    public function getLength(): float
+                    {
+                        return strlen('a') + count([]) + cos(1) + sin(1) + tan(1) + array_sum([1]);
+                    }
+                }
+                PHP,
+                $imported,
+            ],
             'names which are no call of a global function' => [
                 $noCall = <<<'PHP'
                 <?php
