@@ -21,7 +21,7 @@
     {% endif %}
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        $this->_errorRegistry = null;
     {% endif %}
 
     {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and ifProperty.getNestedSchema() %}
@@ -54,7 +54,7 @@
         {% endforeach %}
 
         {% if generatorConfiguration.collectErrors() %}
-            if ($this->_errorRegistry->getErrors()) {
+            if ($this->_errorRegistry?->getErrors()) {
                 throw $this->_errorRegistry;
             }
         {% endif %}
@@ -62,7 +62,7 @@
         {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and ifProperty.getNestedSchema() %}
             $capturedIfInstance = is_object($value) ? $value : null;
         {% endif %}
-    } catch (\Exception $exception) {
+    } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
         $ifException = $exception;
     {% if ifProperty.tracksEvaluatedItems() %}
     } finally {
@@ -130,7 +130,7 @@
     {% endif %}
 
     {% if generatorConfiguration.collectErrors() %}
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        $this->_errorRegistry = null;
     {% endif %}
 
     if (!$ifException) {
@@ -155,7 +155,7 @@
                 {% endforeach %}
 
                 {% if generatorConfiguration.collectErrors() %}
-                    if ($this->_errorRegistry->getErrors()) {
+                    if ($this->_errorRegistry?->getErrors()) {
                         throw $this->_errorRegistry;
                     }
                 {% endif %}
@@ -163,7 +163,7 @@
                 {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and thenProperty.getNestedSchema() %}
                     $capturedThenInstance = is_object($value) ? $value : null;
                 {% endif %}
-            } catch (\Exception $exception) {
+            } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
                 $thenException = $exception;
             {% if thenProperty.tracksEvaluatedItems() %}
             } finally {
@@ -256,7 +256,7 @@
                 {% endforeach %}
 
                 {% if generatorConfiguration.collectErrors() %}
-                    if ($this->_errorRegistry->getErrors()) {
+                    if ($this->_errorRegistry?->getErrors()) {
                         throw $this->_errorRegistry;
                     }
                 {% endif %}
@@ -264,7 +264,7 @@
                 {% if compositionValidator.hasEvaluationTrackingEnabled() and not compositionValidator.getSlotKey() and elseProperty.getNestedSchema() %}
                     $capturedElseInstance = is_object($value) ? $value : null;
                 {% endif %}
-            } catch (\Exception $exception) {
+            } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
                 $elseException = $exception;
             {% if elseProperty.tracksEvaluatedItems() %}
             } finally {

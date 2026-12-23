@@ -18,6 +18,7 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
 use PHPModelGenerator\Tests\Issues\AbstractIssueTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 
 /**
  * Issue #72 / PR #74: a schema whose object shape is only implied by composition - an allOf of
@@ -598,6 +599,10 @@ class Issue72Test extends AbstractIssueTestCase
         $nonObjectValue = new $className(['p' => 42]);
         $this->assertSame(42, $nonObjectValue->getP());
 
+        // the annotations name the merged class of the branches for an object and mixed for every other value (they
+        // named the merged class only, the getter returned 42)
+        $this->assertSame($person::class . '|mixed', $this->getReturnTypeAnnotation($className, 'getP'));
+
         // an object matching no branch is rejected
         try {
             new $className(['p' => []]);
@@ -1063,7 +1068,7 @@ class Issue72Test extends AbstractIssueTestCase
     {
         $recordingLogger = new RecordingLogger();
 
-        $this->generateClassFromFile(
+        $className = $this->generateClassFromFile(
             'VacuousBranchWarning.json',
             (new GeneratorConfiguration())->setLogger($recordingLogger),
         );
@@ -1115,6 +1120,14 @@ class Issue72Test extends AbstractIssueTestCase
                 ['index' => 2, 'property' => 'trueBranch'],
             ),
             'Expected a vacuous-branch warning for the trueBranch property.',
+        );
+
+        // The true branch accepts every value of the untyped property: the annotation names mixed next to the class
+        // of the object branch (the class generated for the identical typeOnlyBranch schema, named by a hash)
+        $classPrefix = preg_quote((new ReflectionClass($className))->getShortName());
+        $this->assertMatchesRegularExpression(
+            "/^{$classPrefix}_TypeOnlyBranch[0-9a-f]+\|mixed$/",
+            $this->getReturnTypeAnnotation($className, 'getTrueBranch'),
         );
 
         // `false` is the opposite of vacuous - it rejects everything - and must never trigger the

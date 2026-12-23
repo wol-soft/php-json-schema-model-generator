@@ -3,6 +3,11 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         return {% if allowNoMatch %}false{% else %}true{% endif %};
     }
 
+    {% if viewHelper.mayModifyItems(property) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
@@ -14,7 +19,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
     foreach ($items as $index => &$value) {
         try {
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             {{ viewHelper.resolvePropertyDecorator(property, false, 3) }}
@@ -22,7 +27,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
             {{ viewHelper.renderExtractedValidators(property, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     continue;
                 }
 
@@ -40,7 +45,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
                 // one matched item is enough; no need to keep iterating
                 return false;
             {% endif %}
-        } catch (\Exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }}) {
             continue;
         }
     }

@@ -128,7 +128,7 @@ class SetterValidationRenderer
             $this->renderPropertyValidation($property),
             $postCompositionCode,
             $this->generatorConfiguration->collectErrors()
-                ? "if (\$this->_errorRegistry->getErrors()) {\n    throw \$this->_errorRegistry;\n}"
+                ? "if (\$this->_errorRegistry?->getErrors()) {\n    throw \$this->_errorRegistry;\n}"
                 : '',
         ]));
 

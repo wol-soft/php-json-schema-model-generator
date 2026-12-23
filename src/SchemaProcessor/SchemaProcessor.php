@@ -686,6 +686,8 @@ class SchemaProcessor
      * Gather all nested object properties and merge them together into a single merged property
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param bool $annotateProperty Whether the merged property makes up the annotation of $property, see
+     *                               AbstractCompositionValidatorFactory::branchesAnnotateTheProperty()
      *
      * @throws SchemaException
      */
@@ -694,10 +696,11 @@ class SchemaProcessor
         PropertyInterface $property,
         array $compositionProperties,
         JsonSchema $propertySchema,
+        bool $annotateProperty,
     ): ?PropertyInterface {
         $redirectToProperty = $this->redirectMergedProperty($compositionProperties);
         if ($redirectToProperty === null || $redirectToProperty instanceof PropertyInterface) {
-            if ($redirectToProperty) {
+            if ($redirectToProperty && $annotateProperty) {
                 $property->addTypeHintDecorator(new CompositionTypeHintDecorator($redirectToProperty));
             }
 
@@ -751,9 +754,11 @@ class SchemaProcessor
             )
         );
 
-        $property->addTypeHintDecorator(
-            new CompositionTypeHintDecorator($this->processedMergedProperties[$schemaSignature]),
-        );
+        if ($annotateProperty) {
+            $property->addTypeHintDecorator(
+                new CompositionTypeHintDecorator($this->processedMergedProperties[$schemaSignature]),
+            );
+        }
 
         return $this->processedMergedProperties[$schemaSignature];
     }
@@ -830,10 +835,17 @@ class SchemaProcessor
             $property->getNestedSchema()->onAllPropertiesResolved(
                 function () use ($property, $schema, $mergedPropertySchema): void {
                     foreach ($property->getNestedSchema()->getProperties() as $nestedProperty) {
+                        // Don't validate fields in merged properties. All fields were validated before corresponding
+                        // to the defined constraints of the composition property.
+                        // A property referencing a definition delegates to the property shared by every reference to
+                        // the definition: it is detached, removing the validators of a clone would remove them from
+                        // every property referencing the definition.
+                        $mergedProperty = $nestedProperty instanceof PropertyProxy
+                            ? $nestedProperty->detach()
+                            : clone $nestedProperty;
+
                         $mergedPropertySchema->addProperty(
-                        // don't validate fields in merged properties. All fields were validated before
-                        // corresponding to the defined constraints of the composition property.
-                            (clone $nestedProperty)->filterValidators(static fn(): bool => false),
+                            $mergedProperty->filterValidators(static fn(): bool => false),
                         );
                     }
                 },
@@ -1313,9 +1325,9 @@ class SchemaProcessor
     /**
      * Clone the provided property to transfer it to a schema. Sets the nullability and required
      * flag based on the composition processor used to set up the composition. Widens the type to
-     * mixed when the property is exclusive to one anyOf/oneOf/conditional branch and a path exists
-     * on which no branch declaring the property applies, preventing TypeError when raw input values
-     * of an arbitrary type are stored in the property slot.
+     * mixed when a path exists on which no anyOf/oneOf/conditional branch declaring the property
+     * applies, preventing TypeError when raw input values of an arbitrary type are stored in the
+     * property slot.
      */
     private function cloneTransferredProperty(
         PropertyInterface $property,
@@ -1366,7 +1378,7 @@ class SchemaProcessor
 
             if (
                 $this->hasImplicitUnconstrainedBranch($validator)
-                || $this->exclusiveBranchPropertyNeedsWidening($property->getName(), $sourceBranch, $wideningBranches)
+                || $this->branchPropertyNeedsWidening($property->getName(), $sourceBranch, $wideningBranches)
             ) {
                 $transferredProperty->setType(null, null, reset: true);
             }
@@ -1400,41 +1412,27 @@ class SchemaProcessor
     }
 
     /**
-     * Returns true when the property named $propertyName is exclusive to $sourceBranch and at
-     * least one other anyOf/oneOf branch allows additional properties (i.e. does NOT declare
-     * additionalProperties: false). In that case the property slot can receive an
-     * arbitrarily-typed raw input value from a non-matching branch, so the type hint is removed.
+     * Returns true when another anyOf/oneOf (or then/else) branch doesn't declare the property named $propertyName
+     * but allows additional properties (i.e. does NOT declare additionalProperties: false). While only such a branch
+     * applies, the property slot receives the raw input value of any type, so the type hint is removed.
      *
-     * Returns false when the property appears in another branch too (Schema::addProperty handles
-     * that via type merging) or when all other branches have additionalProperties: false (making
-     * the property mutually exclusive with the other branches' properties).
+     * A property which other branches declare as well is no exception: Schema::addProperty merges the types of the
+     * declaring branches only. Skipping the widening as soon as another branch declares the property was rejected:
+     * oneOf [{owner: string}, {owner: string}, {}] then typed the property as string, and the valid input
+     * {"owner": 5} matching the third branch made the getter throw a TypeError.
+     *
+     * Returns false when every other branch declares the property or doesn't allow additional properties (the
+     * property can't be present while only such a branch applies).
      *
      * @param CompositionPropertyDecorator[] $allBranches
      */
-    private function exclusiveBranchPropertyNeedsWidening(
+    private function branchPropertyNeedsWidening(
         string $propertyName,
         CompositionPropertyDecorator $sourceBranch,
         array $allBranches,
     ): bool {
         foreach ($allBranches as $branch) {
-            if ($branch === $sourceBranch) {
-                continue;
-            }
-
-            $branchPropertyNames = $branch->getNestedSchema()
-                ? array_map(
-                    static fn(PropertyInterface $branchProperty): string => $branchProperty->getName(),
-                    $branch->getNestedSchema()->getProperties(),
-                )
-                : [];
-
-            if (in_array($propertyName, $branchPropertyNames, true)) {
-                return false;
-            }
-        }
-
-        foreach ($allBranches as $branch) {
-            if ($branch === $sourceBranch) {
+            if ($branch === $sourceBranch || $branch->getNestedSchema()?->getProperty($propertyName) !== null) {
                 continue;
             }
 
