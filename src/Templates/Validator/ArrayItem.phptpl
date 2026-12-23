@@ -1,4 +1,15 @@
 is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelData) {
+    {% if viewHelper.mayModifyItems(nestedProperty) %}
+        {#
+            An item may be a PHP reference (e.g. the last item after a `foreach ($items as &$item)` of the caller). A
+            filter would write the transformed item into the variable of the caller, into the raw input and into the
+            value the next branch of a composition validates. Copying the items by value drops the references. Copying
+            the complete input once in the constructor was rejected: every model would pay for it, also if nothing
+            writes to the values.
+        #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
