@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "minLength": 2
+    },
+    "color": {
+      "type": "string",
+      "enum": [
+        "red",
+        "green"
+      ]
+    }
+  },
+  "additionalProperties": {
+    "type": "integer"
+  }
+}

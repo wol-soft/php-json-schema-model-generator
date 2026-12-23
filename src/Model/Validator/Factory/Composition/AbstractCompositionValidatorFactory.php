@@ -20,6 +20,8 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\Type\CompositionTypeTr
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ClearTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\CompositionTypeHintDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeNamesTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Filter\CompositionCompatibilityChecker;
 use PHPModelGenerator\PropertyProcessor\NumberRetyper;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
@@ -462,7 +464,11 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         $json = $ownerSchema->getJson();
         $draft = $schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($ownerSchema);
 
-        $property->addTypeHintDecorator(new ClearTypeHintDecorator());
+        $branchesAnnotateTheProperty = $this->branchesAnnotateTheProperty($property);
+
+        if ($branchesAnnotateTheProperty) {
+            $property->addTypeHintDecorator(new ClearTypeHintDecorator());
+        }
 
         foreach ($json[$this->key] as $index => $compositionElement) {
             // The single schema of a `not` is wrapped into a list for the iteration (see NotValidatorFactory), which
@@ -488,6 +494,13 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
                     $ownerSchema,
                 );
                 $compositionProperties[] = $trueBranchProperty;
+
+                // The branch accepts every type of the property, so the annotation names them all (`int|float` for a
+                // number). Contributing no type hint was rejected: the annotation only named the types of the other
+                // branches (`int` above `int | float`).
+                if ($branchesAnnotateTheProperty) {
+                    $property->addTypeHintDecorator(new TypeNamesTypeHintDecorator($property));
+                }
 
                 // A literal `true` branch is modeled as an empty-json branch (see
                 // createAlwaysTrueBranchProperty()) - byte-identical to the empty-`{}` branch shape
@@ -563,16 +576,42 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
             // branch is handled by CompositionPropertyDecorator::getOrderedValidators() at render
             // time, not here — see that method's docblock for why it must not be a destructive,
             // schema-processing-time filterValidators() call.
-            $compositionProperty->onResolve(function () use ($compositionProperty, $property, $merged): void {
-                if (!($merged && $compositionProperty->getNestedSchema())) {
-                    $property->addTypeHintDecorator(new CompositionTypeHintDecorator($compositionProperty));
-                }
-            });
+            if ($branchesAnnotateTheProperty) {
+                $compositionProperty->onResolve(function () use ($compositionProperty, $property, $merged): void {
+                    if (!($merged && $compositionProperty->getNestedSchema())) {
+                        $property->addTypeHintDecorator(new CompositionTypeHintDecorator($compositionProperty));
+                    } elseif ($compositionProperty->getType() === null) {
+                        // The merged class stands for the objects of a merged branch. A branch without a type
+                        // accepts every other value as well (`{"required": ["name"]}` accepts 5), which only mixed
+                        // names. Leaving the branch to the merged class entirely was rejected: the annotation named
+                        // the merged class only, while the getter returned 5.
+                        $property->addTypeHintDecorator(new TypeHintDecorator(['mixed']));
+                    }
+                });
+            }
 
             $compositionProperties[] = $compositionProperty;
         }
 
         return $compositionProperties;
+    }
+
+    /**
+     * Whether the branches of the composition make up the annotation of the property. They describe the value of the
+     * property, except:
+     *
+     * - the branch of a `not` describes the values the property rejects. Annotating a `not` by its branch was rejected:
+     *   the property announced the very type it rejects (`@return int` for
+     *   `{"type": ["string", "integer"], "not": {"type": "integer"}}`).
+     * - a property without a type which holds the model of its own class for an object value (object keywords without a
+     *   type, see PropertyFactory::wireGuardedObjectClass()) keeps the annotation of its class and mixed: the class
+     *   validates the objects, the compositions validate the other values only. Annotating it by the branches was
+     *   rejected: the annotation named the merged class of the branches, which no value of the property is an
+     *   instance of, and dropped the values which aren't objects.
+     */
+    protected function branchesAnnotateTheProperty(PropertyInterface $property): bool
+    {
+        return $this->key !== 'not' && !($property->getType() === null && $property->getNestedSchema() !== null);
     }
 
     /**
@@ -656,7 +695,7 @@ abstract class AbstractCompositionValidatorFactory extends AbstractValidatorFact
         $branchProperty->markAsAlwaysTrueBranch();
 
         // No validator added — true schema always succeeds.
-        // No type hint decorator — true schema contributes no type constraint.
+        // No type hint decorator on the branch — see getCompositionProperties() for the hint of the property.
         // The InstanceOfValidator-for-empty-object exclusion for this branch is handled by
         // CompositionPropertyDecorator::getOrderedValidators() at render time.
 

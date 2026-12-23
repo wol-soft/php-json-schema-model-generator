@@ -1,4 +1,9 @@
 is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidItems, $modelData): bool {
+    {% if viewHelper.mayModifyItems(validationProperty) %}
+        {# drops the references of the provided items, see ArrayItem.phptpl #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
@@ -17,7 +22,7 @@ is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidI
             $value = &$items[$index];
 
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             {{ viewHelper.resolvePropertyDecorator(validationProperty, false, 3) }}
@@ -25,7 +30,7 @@ is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidI
             {{ viewHelper.renderExtractedValidators(validationProperty, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidItems[$index] = $this->_errorRegistry->getErrors();
                     continue;
                 }
@@ -34,7 +39,7 @@ is_array($value) && array_is_list($value) && (function (&$items) use (&$invalidI
             // The index validated against the unevaluatedItems subschema — record it so an
             // enclosing schema's unevaluatedItems accumulator can credit it.
             $this->_evaluatedItemIndices[{{ arrayPropertyNameLiteral }}][$index] = true;
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             isset($invalidItems[$index])
                 ? $invalidItems[$index][] = $exception
                 : $invalidItems[$index] = [$exception];

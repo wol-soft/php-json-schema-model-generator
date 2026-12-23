@@ -6,12 +6,16 @@ namespace PHPModelGenerator\Tests\Utils;
 
 use Exception;
 use PHPModelGenerator\Exception\Object\MinPropertiesException;
+use PHPModelGenerator\Format\FormatValidatorFromRegEx;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\BaseProperty;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
+use PHPModelGenerator\Model\Validator\FormatValidator;
+use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
+use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -32,6 +36,34 @@ class RenderHelperTest extends TestCase
 
         $this->assertSame('RenderHelper', $renderHelper->getSimpleClassName(RenderHelper::class));
         $this->assertSame('Exception', $renderHelper->getSimpleClassName(Exception::class));
+    }
+
+    /**
+     * Arrays whose items are only read must not pay for a copy. A validator which isn't known to only read the value
+     * (e.g. of a custom post processor) counts as modifying.
+     */
+    public function testOnlyItemsWithReadingValidatorsAreNotModified(): void
+    {
+        $renderHelper = new RenderHelper(new GeneratorConfiguration());
+        $createProperty = static fn(): Property => new Property('item', null, new JsonSchema('', []));
+
+        $plain = $createProperty();
+        $read = $createProperty();
+        $read->addValidator(new PropertyValidator($read, '$value === 1', MinPropertiesException::class));
+        $read->addValidator(new FormatValidator($read, new FormatValidatorFromRegEx('/a/')));
+
+        $this->assertFalse($renderHelper->mayModifyItems($plain));
+        $this->assertFalse($renderHelper->mayModifyItems($read));
+        $this->assertFalse($renderHelper->mayModifyItems([]));
+        $this->assertFalse($renderHelper->mayModifyItems([$plain, $read]));
+
+        $unknown = $createProperty();
+        $unknown->addValidator(new PropertyTemplateValidator($unknown, '', [], MinPropertiesException::class));
+        $this->assertTrue($renderHelper->mayModifyItems($unknown));
+        $this->assertTrue($renderHelper->mayModifyItems([$read, $unknown]));
+
+        $decorated = $createProperty()->addDecorator(new DefaultArrayToEmptyArrayDecorator());
+        $this->assertTrue($renderHelper->mayModifyItems($decorated));
     }
 
     /**
@@ -159,7 +191,9 @@ class RenderHelperTest extends TestCase
             . "(\$value ?? null, ...['Person', '', 2]))->withPlaceholderPropertyName()";
 
         $this->assertSame(
-            $collectErrors ? "\$this->_errorRegistry->addError($constructor);" : "throw $constructor;",
+            $collectErrors
+                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                : "throw $constructor;",
             $renderHelper->validationError($baseValidator),
         );
 
@@ -173,7 +207,9 @@ class RenderHelperTest extends TestCase
             . "(\$value ?? null, ...['name', '', 2])";
 
         $this->assertSame(
-            $collectErrors ? "\$this->_errorRegistry->addError($constructor);" : "throw $constructor;",
+            $collectErrors
+                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                : "throw $constructor;",
             $renderHelper->validationError($propertyValidator),
         );
     }

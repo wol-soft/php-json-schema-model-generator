@@ -1,0 +1,73 @@
+{
+  "type": "object",
+  "properties": {
+    "product_id": {
+      "type": "integer"
+    },
+    "label": {
+      "type": "string",
+      "default": "none"
+    },
+    "1000": {
+      "type": "string"
+    },
+    "created": {
+      "type": "string",
+      "filter": "dateTime"
+    },
+    "secret": {
+      "type": "string",
+      "writeOnly": true
+    },
+    "owner": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "matrix": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "x": {
+              "type": "number"
+            }
+          }
+        }
+      }
+    },
+    "any": {}
+  },
+  "required": [
+    "product_id"
+  ],
+  "patternProperties": {
+    "^p_": {
+      "type": "object",
+      "properties": {
+        "y": {
+          "type": "integer"
+        }
+      }
+    }
+  },
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "z": {
+        "type": "integer"
+      }
+    }
+  }
+}

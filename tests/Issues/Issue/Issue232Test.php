@@ -61,6 +61,10 @@ class Issue232Test extends AbstractIssueTestCase
         $this->assertSame(5, $object->getList()[1]);
         $this->assertSame('c', $object->getReference()->getFoo());
 
+        // the classes of `item` (which `list` and `reference` share) and `single`, for the annotations below
+        $itemClass = $object->getItem()::class;
+        $singleClass = $object->getSingle()::class;
+
         $object = new $className([
             'item' => ['bar' => 1],
             'named' => ['id' => 1],
@@ -79,6 +83,20 @@ class Issue232Test extends AbstractIssueTestCase
         $object = new $className(['item' => 5, 'conditional' => 's']);
         $this->assertSame(5, $object->getItem());
         $this->assertSame('s', $object->getConditional());
+
+        // The annotations name the class of the object values and mixed for every other value, whatever the
+        // compositions next to the object keywords are: named was annotated by the merged class of its anyOf, no value
+        // of the property is an instance of; item, single and reference were annotated mixed only.
+        $annotatedClasses = [
+            'Item' => $itemClass,
+            'Named' => $namedClass,
+            'Single' => $singleClass,
+            'Reference' => $itemClass,
+        ];
+        foreach ($annotatedClasses as $name => $class) {
+            $this->assertSame("$class|mixed", $this->getReturnTypeAnnotation($className, "get$name"));
+            $this->assertSame("$class|mixed", $this->getParameterTypeAnnotation($className, "set$name"));
+        }
 
         // the compositions of the property skip a model of the class provided to the setter as well
         $object->setNamed(new $namedClass(['id' => 2]));

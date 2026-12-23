@@ -1,11 +1,11 @@
 array_key_exists({{ propertyNameLiteral }}, $modelData) && (function () use ($modelData, &$dependencyException) {
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        $this->_errorRegistry = null;
 
         {{ viewHelper.indent(renderSchemaDependencyBody(), 1) }}
 
-        if ($this->_errorRegistry->getErrors()) {
+        if ($this->_errorRegistry?->getErrors()) {
             $dependencyException = $this->_errorRegistry;
         }
 
@@ -13,8 +13,8 @@ array_key_exists({{ propertyNameLiteral }}, $modelData) && (function () use ($mo
     {% else %}
         try {
             {{ viewHelper.indent(renderSchemaDependencyBody(), 2) }}
-        } catch (\Exception $e) {
-            $dependencyException = $e;
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
+            $dependencyException = $exception;
         }
     {% endif %}
 

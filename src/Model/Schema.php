@@ -42,6 +42,8 @@ class Schema
 
     /** @var string[] */
     protected $traits = [];
+    /** @var array<string, string[]> The adaptations of the traits, indexed by the name of the trait */
+    private array $traitAdaptations = [];
     /** @var string[] */
     protected $interfaces = [];
     /** @var PropertyInterface[] The properties which are part of the class */
@@ -975,6 +977,24 @@ class Schema
         $this->addUsedClass($trait);
 
         return $this;
+    }
+
+    /**
+     * Adapt a trait of the class, e.g. '_method as private _alias' for a method the class overrides but still calls
+     */
+    public function addTraitAdaptation(string $trait, string $adaptation): self
+    {
+        $this->traitAdaptations[$trait][] = $adaptation;
+
+        return $this;
+    }
+
+    /**
+     * @return string[]
+     */
+    public function getTraitAdaptations(string $trait): array
+    {
+        return $this->traitAdaptations[$trait] ?? [];
     }
 
     /**
