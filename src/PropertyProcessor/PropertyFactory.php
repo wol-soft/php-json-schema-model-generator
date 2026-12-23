@@ -47,12 +47,12 @@ use PHPModelGenerator\Model\Validator\TypeCheckValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
-use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\UnionMemberTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\CompositionBranchPosition;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\TypeConverter;
@@ -855,10 +855,6 @@ class PropertyFactory
         // The merged class's own unevaluatedProperties must credit what the reference evaluates alongside what the
         // sibling declares.
         $mergedSchema->adoptEvaluatedPropertiesOfReferencedSchema($referencedSchema);
-
-        // Ensure the merged Schema's class can resolve all types used by the properties of the reference (e.g. when
-        // those properties reference nested classes).
-        $mergedSchema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($referencedSchema));
     }
 
     /**
@@ -2116,7 +2112,10 @@ class PropertyFactory
 
         $property
             ->setType(null)
-            ->addTypeHintDecorator(new TypeHintDecorator([$nestedSchema->getClassName(), 'mixed']));
+            ->addTypeHintDecorator(new TypeHintDecorator([
+                ClassReference::fromSchema($nestedSchema, $schemaProcessor->getGeneratorConfiguration()),
+                'mixed',
+            ]));
     }
 
     /**

@@ -6,7 +6,6 @@ namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
 use PHPModelGenerator\Accessor\PatternPropertiesAccessor;
 use PHPModelGenerator\Exception\FileSystemException;
-use PHPModelGenerator\Exception\Object\UnknownPatternPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\DefaultValue;
@@ -15,8 +14,7 @@ use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\PatternPropertiesPostProcessor;
-use PHPModelGenerator\Utils\RenderHelper;
-use ReflectionClass;
+use PHPModelGenerator\Utils\ClassReference;
 
 class PatternPropertiesAccessorPostProcessor extends PostProcessor
 {
@@ -94,12 +92,8 @@ class PatternPropertiesAccessorPostProcessor extends PostProcessor
         bool $hasCompanion,
     ): void {
         $accessorType = $hasCompanion
-            ? $schema->getClassName() . 'PatternProperties'
-            : (new ReflectionClass(PatternPropertiesAccessor::class))->getShortName();
-
-        if (!$hasCompanion) {
-            $schema->addUsedClass(PatternPropertiesAccessor::class);
-        }
+            ? ClassReference::fromSchema($schema, $generatorConfiguration) . 'PatternProperties'
+            : '\\' . PatternPropertiesAccessor::class;
 
         $schema->addMethod(
             'patternProperties',
@@ -142,11 +136,6 @@ class PatternPropertiesAccessorPostProcessor extends PostProcessor
         $companionClassName = $schema->getClassName() . 'PatternProperties';
         $namespace = $this->resolveCompanionNamespace($schema, $generatorConfiguration);
 
-        $use = RenderHelper::filterClassImports(
-            [UnknownPatternPropertyException::class],
-            $namespace,
-        );
-
         $this->writeAndRequireCompanionFile(
             $schema,
             $companionClassName,
@@ -154,7 +143,6 @@ class PatternPropertiesAccessorPostProcessor extends PostProcessor
             join(DIRECTORY_SEPARATOR, ['Companion', 'PatternPropertiesCompanion.phptpl']),
             [
                 'namespace' => $namespace,
-                'use' => $use,
                 'companionClassName' => $companionClassName,
                 'getReturnAnnotation' => $this->buildReturnAnnotation($patternTypes),
             ],

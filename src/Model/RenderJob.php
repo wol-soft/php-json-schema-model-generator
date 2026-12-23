@@ -5,11 +5,8 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Model;
 
 use PHPMicroTemplate\Exception\PHPMicroTemplateException;
-use PHPModelGenerator\Attributes\Internal;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\RenderException;
-use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Model\Attributes\PhpAttribute;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
 use PHPModelGenerator\SchemaProcessor\ModelUpdate\SetterValidationRenderer;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
@@ -114,7 +111,7 @@ class RenderJob
                 'Model.phptpl',
                 [
                     'namespace'                         => $namespace,
-                    'use'                               => $this->getUseForSchema($generatorConfiguration, $namespace),
+                    'use'                               => $this->schema->getUsedClasses(),
                     'schema'                            => $this->schema,
                     'schemaHookResolver'                => $schemaHookResolver,
                     'setterValidationRenderer'          => new SetterValidationRenderer(
@@ -137,37 +134,5 @@ class RenderJob
         }
 
         return RenderHelper::finalizeCode($class);
-    }
-
-    /**
-     * @return string[]
-     */
-    protected function getUseForSchema(GeneratorConfiguration $generatorConfiguration, string $namespace): array
-    {
-        $attributeFqcns = array_map(
-            static fn(PhpAttribute $attr): string => $attr->getFqcn(),
-            $this->schema->getAttributes(),
-        );
-
-        foreach ($this->schema->getProperties() as $property) {
-            foreach ($property->getAttributes() as $attr) {
-                $attributeFqcns[] = $attr->getFqcn();
-            }
-        }
-
-        $attributeFqcns[] = Internal::class;
-
-        return RenderHelper::filterClassImports(
-            array_unique(
-                array_merge(
-                    $this->schema->getUsedClasses(),
-                    $attributeFqcns,
-                    $generatorConfiguration->collectErrors()
-                        ? [$generatorConfiguration->getErrorRegistryClass()]
-                        : [ValidationException::class],
-                ),
-            ),
-            $namespace,
-        );
     }
 }

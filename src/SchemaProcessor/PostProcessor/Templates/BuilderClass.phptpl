@@ -6,24 +6,19 @@ declare(strict_types=1);
     namespace {{ namespace }};
 {% endif %}
 
-{% foreach use as import %}
-    use {{ import }};
-{% endforeach %}
-use PHPModelGenerator\Accessor\Meta;
-
 /**
  * Builder class for {{ class }}
  */
-class {{ class }}Builder implements BuilderInterface
+class {{ class }}Builder implements \PHPModelGenerator\Interfaces\BuilderInterface
 {
     /** @var array */
     protected $_rawModelDataInput = [];
 
-    /** @var Meta|null */
+    /** @var \PHPModelGenerator\Accessor\Meta|null */
     private $_metaAccessor = null;
 
     {% if generatorConfiguration.collectErrors() %}
-        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}|null Collects all validation errors, null as long as there is none */
+        /** @var {{ viewHelper.getErrorRegistryClass() }}|null Collects all validation errors, null as long as there is none */
         protected $_errorRegistry = null;
     {% endif %}
 
@@ -32,9 +27,9 @@ class {{ class }}Builder implements BuilderInterface
         $this->_rawModelDataInput = $rawModelDataInput;
     }
 
-    public function meta(): Meta
+    public function meta(): \PHPModelGenerator\Accessor\Meta
     {
-        return $this->_metaAccessor ??= new Meta($this->_rawModelDataInput);
+        return $this->_metaAccessor ??= new \PHPModelGenerator\Accessor\Meta($this->_rawModelDataInput);
     }
 
     /**
@@ -45,7 +40,7 @@ class {{ class }}Builder implements BuilderInterface
         $this->_array_walk_recursive_real(
             $this->_rawModelDataInput,
             function (&$property): void {
-                if ($property instanceof BuilderInterface) {
+                if ($property instanceof \PHPModelGenerator\Interfaces\BuilderInterface) {
                     $property = $property->meta()->rawInput();
                 }
             },

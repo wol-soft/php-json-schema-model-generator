@@ -8,7 +8,6 @@ use PHPModelGenerator\Accessor\ImmutableUnevaluatedPropertiesAccessor;
 use PHPModelGenerator\Accessor\UnevaluatedPropertiesAccessor;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Object\MinPropertiesException;
-use PHPModelGenerator\Exception\Object\RegularPropertyAsUnevaluatedPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\BaseProperty;
@@ -25,9 +24,9 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\ArrayTypeHintDecorato
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookResolver;
 use PHPModelGenerator\SchemaProcessor\ModelUpdate\DependencyValidation;
 use PHPModelGenerator\SchemaProcessor\ModelUpdate\ModelStateRollback;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 use PHPModelGenerator\Utils\RenderHelper;
-use ReflectionClass;
 
 /**
  * Renders the `unevaluatedProperties()` accessor method on schemas declaring
@@ -277,17 +276,11 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
     ): void {
         $isImmutable = $generatorConfiguration->isImmutable();
 
-        if (!$hasCompanion) {
-            $schema->addUsedClass($isImmutable
+        $accessorType = $hasCompanion
+            ? ClassReference::fromSchema($schema, $generatorConfiguration) . 'UnevaluatedProperties'
+            : '\\' . ($isImmutable
                 ? ImmutableUnevaluatedPropertiesAccessor::class
                 : UnevaluatedPropertiesAccessor::class);
-        }
-
-        $accessorType = $hasCompanion
-            ? $schema->getClassName() . 'UnevaluatedProperties'
-            : (new ReflectionClass($isImmutable
-                ? ImmutableUnevaluatedPropertiesAccessor::class
-                : UnevaluatedPropertiesAccessor::class))->getShortName();
 
         $schema->addMethod(
             'unevaluatedProperties',
@@ -340,10 +333,6 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
 
         $hasObjectProperties = $objectPropertyPointers !== [];
         $hasPatternProperties = $patternPropertyPointers !== [];
-
-        if ($hasObjectProperties || $hasPatternProperties) {
-            $schema->addUsedClass(RegularPropertyAsUnevaluatedPropertyException::class);
-        }
 
         $schemaHookResolver = new SchemaHookResolver($schema);
 
@@ -471,11 +460,6 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
         // shape with narrowed types — it does not extend the base. This matches the pattern in
         // AdditionalPropertiesCompanion.phptpl. The base remains the fallback when no typed
         // companion is generated.
-        $use = RenderHelper::filterClassImports(
-            $isImmutable ? [] : ['Closure'],
-            $namespace,
-        );
-
         $this->writeAndRequireCompanionFile(
             $schema,
             $companionClassName,
@@ -483,7 +467,6 @@ class UnevaluatedPropertiesAccessorPostProcessor extends PostProcessor
             join(DIRECTORY_SEPARATOR, ['Companion', 'UnevaluatedPropertiesCompanion.phptpl']),
             [
                 'namespace' => $namespace,
-                'use' => $use,
                 'companionClassName' => $companionClassName,
                 'immutable' => $isImmutable,
                 'getReturnType' => $renderHelper->getTypeHintAnnotation($nullableProperty, true),

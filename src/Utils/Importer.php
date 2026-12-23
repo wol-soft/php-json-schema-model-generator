@@ -1,0 +1,422 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PHPModelGenerator\Utils;
+
+use PhpToken;
+
+/**
+ * Writes the imports of a generated file. The generated code refers to each class by its fully qualified name
+ * (\App\Model\Person) and calls the global functions by their plain name. The importer reads both from the rendered
+ * file, shortens the names of the classes and writes one sorted block of `use` statements.
+ *
+ * Classes: two classes may share a short name (two models of different namespaces, a model named like a class of the
+ * library). A class of the own namespace takes precedence, followed by the classes the annotations name, as they are
+ * what the user of a model sees. Any other class is imported with an alias built from its namespace
+ * (`use App\Vehicle\Item as VehicleItem`). Only the complete file tells which names are taken. Therefore registering
+ * the classes while a schema is processed was rejected: the property which refers to a class may be rendered into
+ * several files. Rendering each name through a registry of the file was rejected as well: the code of a validator or a
+ * filter may be a string which was built before, and may be provided by the user.
+ *
+ * Functions: PHP resolves an unqualified call inside of a namespace at runtime, first in the namespace and then in the
+ * global one: it can neither evaluate the call when the file is compiled (base64_decode() of a literal) nor replace it
+ * with the instruction the engine provides for functions like is_string(), array_key_exists() or count(). A list of the
+ * functions the templates call was rejected: it had to be kept in sync with each template and imported functions a
+ * class doesn't call. Writing the calls fully qualified (\is_string()) was rejected: the code of a custom validator
+ * would still be resolved at runtime and the conditions of the generated code are harder to read.
+ */
+final class Importer
+{
+    /** The type behind a tag of a doc comment. The text behind the type isn't matched, it may hold any backslash. */
+    private const string DOC_TYPE_PATTERN
+        = '/@(?:var|param|return|throws|property(?:-read|-write)?|mixin)\s+((?:[^\s<]|<[^>]*>)+)/';
+
+    private const string NAME_PATTERN = '/(?<![\w\\\\$\x80-\xff])\\\\?[a-zA-Z_\x80-\xff][\w\\\\\x80-\xff]*/';
+
+    /** The tokens in front of a name which make the name the name of a member, a function or a constant */
+    private const array MEMBER_AFTER = [
+        T_FUNCTION,
+        T_CONST,
+        T_OBJECT_OPERATOR,
+        T_NULLSAFE_OBJECT_OPERATOR,
+        T_DOUBLE_COLON,
+    ];
+
+    /** The tokens in front of a list of names which make them the names of classes */
+    private const array CLASSES_AFTER = [T_NEW, T_INSTANCEOF, T_EXTENDS, T_IMPLEMENTS, T_USE, T_ATTRIBUTE];
+
+    private const array NAMES = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_ARRAY, T_STATIC];
+
+    /** @var array<string, int>|null */
+    private static ?array $internalFunctions = null;
+
+    /** @var PhpToken[] The tokens without comments and whitespace */
+    private array $tokens = [];
+
+    private string $namespace = '';
+
+    /** @var array{class: string[], function: string[], const: string[]} The statements of the file */
+    private array $imports = ['class' => [], 'function' => [], 'const' => []];
+
+    /** @var array<string, true> The lower case names of the imported functions */
+    private array $importedFunctions = [];
+
+    /** @var array<string, string> The class a name refers to, both in lower case */
+    private array $classes = [];
+
+    /** @var array<string, string> The name of each class in the file, indexed by the lower case class */
+    private array $names = [];
+
+    /** @var array<int, string> The references to classes in the file, indexed by their position */
+    private array $references = [];
+
+    /** @var array<string, true> The lower case names of the classes the annotations name */
+    private array $annotatedClasses = [];
+
+    /** The position in the code behind the namespace (or the opening tag), where the imports are placed */
+    private int $headerEnd = 5;
+
+    /** The position in the code behind the last import of the rendered code */
+    private int $bodyStart = 5;
+
+    private function __construct(private readonly string $code)
+    {}
+
+    public static function import(string $code): string
+    {
+        return (new self($code))->render();
+    }
+
+    private function render(): string
+    {
+        $docComments = [];
+
+        foreach (PhpToken::tokenize($this->code) as $token) {
+            if (!$token->isIgnorable()) {
+                $this->tokens[] = $token;
+            } elseif ($token->is(T_DOC_COMMENT)) {
+                $docComments[] = $token;
+            }
+        }
+
+        $bodyIndex = $this->readHeader();
+
+        foreach ($docComments as $docComment) {
+            $this->readDocComment($docComment);
+        }
+
+        $this->readBody($bodyIndex);
+        $this->nameClasses();
+
+        ksort($this->references);
+
+        $body = '';
+        $position = $this->bodyStart;
+
+        foreach ($this->references as $referencePosition => $reference) {
+            $body .= substr($this->code, $position, $referencePosition - $position)
+                . ($this->names[self::normalize($reference)] ?? $reference);
+            $position = $referencePosition + strlen($reference);
+        }
+
+        return substr($this->code, 0, $this->headerEnd) . $this->renderImports()
+            . $body . substr($this->code, $position);
+    }
+
+    /**
+     * Read the namespace and the imports the rendered code contains already: the classes a post processor registered
+     * with Schema::addUsedClass()
+     *
+     * @return int The index of the first token behind them
+     */
+    private function readHeader(): int
+    {
+        for ($index = 0; $this->tokens[$index]->is([T_DECLARE, T_NAMESPACE, T_USE]); $index++) {
+            $keyword = $this->tokens[$index];
+            $statement = [];
+
+            while (!$this->tokens[++$index]->is(';')) {
+                $statement[] = $this->tokens[$index];
+            }
+
+            $this->bodyStart = $this->tokens[$index]->pos + 1;
+
+            if ($keyword->is(T_USE)) {
+                $this->readImports($statement);
+
+                continue;
+            }
+
+            $this->headerEnd = $this->bodyStart;
+
+            if ($keyword->is(T_NAMESPACE)) {
+                $this->namespace = $statement[0]->text;
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * Read a statement, which may import several names (`use A, B\{C, D as E}`)
+     *
+     * @param PhpToken[] $statement The tokens between `use` and the semicolon
+     */
+    private function readImports(array $statement): void
+    {
+        $type = match (true) {
+            $statement[0]->is(T_FUNCTION) => 'function',
+            $statement[0]->is(T_CONST) => 'const',
+            default => 'class',
+        };
+
+        $prefix = $name = $alias = '';
+        $isAlias = false;
+
+        foreach ([...array_slice($statement, $type === 'class' ? 0 : 1), null] as $token) {
+            if ($token?->is('{')) {
+                [$prefix, $name] = [$name, ''];
+            } elseif ($token === null || $token->is([',', '}'])) {
+                if ($name !== '') {
+                    $this->addImport($type, ltrim($prefix . $name, '\\'), $alias);
+                }
+
+                $name = $alias = '';
+                $isAlias = false;
+            } elseif ($token->is(T_AS)) {
+                $isAlias = true;
+            } elseif ($isAlias) {
+                $alias = $token->text;
+            } else {
+                $name .= $token->text;
+            }
+        }
+    }
+
+    private function addImport(string $type, string $imported, string $alias = ''): void
+    {
+        $name = $alias ?: ClassReference::getShortName($imported);
+
+        if ($type === 'class') {
+            $this->classes[strtolower($name)] ??= strtolower($imported);
+            $this->names[strtolower($imported)] ??= $name;
+
+            // the class is found without an import. An import of a class without a namespace has no effect in code
+            // without a namespace and raises a warning
+            if (strtolower($imported) === $this->qualify($name)) {
+                return;
+            }
+        } elseif ($type === 'function') {
+            $this->importedFunctions[strtolower($name)] = true;
+        }
+
+        $this->imports[$type][] = $imported . (strcasecmp($name, ClassReference::getShortName($imported)) === 0
+            ? ''
+            : " as $name");
+    }
+
+    private function readDocComment(PhpToken $comment): void
+    {
+        preg_match_all(self::DOC_TYPE_PATTERN, $comment->text, $types, PREG_OFFSET_CAPTURE);
+
+        foreach ($types[1] as [$type, $typePosition]) {
+            preg_match_all(self::NAME_PATTERN, $type, $names, PREG_OFFSET_CAPTURE);
+
+            foreach ($names[0] as [$name, $namePosition]) {
+                $this->annotatedClasses[self::normalize($name)] = true;
+                $this->addName($name, $comment->pos + $typePosition + $namePosition);
+            }
+        }
+    }
+
+    private function readBody(int $bodyIndex): void
+    {
+        // the functions of an extension the generating process doesn't load are unknown, their calls stay as they are
+        self::$internalFunctions ??= array_flip(get_defined_functions()['internal']);
+
+        $functions = [];
+
+        for ($index = $bodyIndex; $index < count($this->tokens); $index++) {
+            $token = $this->tokens[$index];
+
+            if (
+                !$token->is([T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED])
+                || $this->tokens[$index - 1]->is(self::MEMBER_AFTER)
+            ) {
+                continue;
+            }
+
+            if ($this->isClass($index)) {
+                $this->addName($token->text, $token->pos);
+            } elseif (
+                $this->tokens[$index + 1]->is('(')
+                && isset(self::$internalFunctions[$token->text])
+                && !isset($this->importedFunctions[$token->text])
+            ) {
+                $functions[$token->text] = $token->text;
+            }
+        }
+
+        // code without a namespace calls the global functions already
+        if ($this->namespace !== '') {
+            array_push($this->imports['function'], ...array_values($functions));
+        }
+    }
+
+    /**
+     * A plain or a qualified name (Person) keeps its meaning: no other class gets the name
+     */
+    private function addName(string $name, int $position): void
+    {
+        if (str_starts_with($name, '\\')) {
+            $this->references[$position] = $name;
+
+            return;
+        }
+
+        $name = strtok($name, '\\');
+
+        if (!isset($this->classes[strtolower($name)])) {
+            $this->classes[strtolower($name)] = $this->qualify($name);
+            $this->names[$this->qualify($name)] ??= $name;
+        }
+    }
+
+    /**
+     * A name may be the name of a function or a constant as well. A fully qualified name which can't be told to be the
+     * name of a class stays as it is.
+     */
+    private function isClass(int $index): bool
+    {
+        // the name of the class, a named argument or the case of an enum: taken, no matter what it is
+        if (!$this->tokens[$index]->is(T_NAME_FULLY_QUALIFIED)) {
+            return !$this->tokens[$index + 1]->is('(') || $this->tokens[$index - 1]->is(self::CLASSES_AFTER);
+        }
+
+        if ($this->tokens[$index + 1]->is([T_DOUBLE_COLON, T_VARIABLE, T_ELLIPSIS])) {
+            return true;
+        }
+
+        // the first name of a list or a union
+        for ($start = $index - 1; $this->tokens[$start]->is([...self::NAMES, ',', '|', '?']); $start--);
+
+        if ($this->tokens[$start]->is(self::CLASSES_AFTER)) {
+            return true;
+        }
+
+        if ($this->tokens[$index + 1]->is('(')) {
+            return false;
+        }
+
+        // the last name of a union
+        for ($end = $index + 1; $this->tokens[$end]->is([...self::NAMES, '|']); $end++);
+
+        return $this->tokens[$end]->is([T_VARIABLE, T_ELLIPSIS]) && $this->tokens[$end - 1]->is(self::NAMES)
+            || $this->isReturnTypeSeparator($start)
+            || class_exists($this->tokens[$index]->text)
+            || interface_exists($this->tokens[$index]->text);
+    }
+
+    /**
+     * Whether the token is the colon between the parameters of a function and its return type, and not the one of a
+     * ternary operator: `function name(int $parameter) use ($variable): \App\Person`
+     */
+    private function isReturnTypeSeparator(int $index): bool
+    {
+        if (!$this->tokens[$index]->is(':')) {
+            return false;
+        }
+
+        for ($depth = 0, $index--; $this->tokens[$index]->is(')') || $depth > 0; $index--) {
+            $depth += match ($this->tokens[$index]->text) {
+                ')' => 1,
+                '(' => -1,
+                default => 0,
+            };
+
+            if ($depth === 0 && $this->tokens[$index - 1]->is(T_USE)) {
+                $index--;
+            }
+        }
+
+        return $this->tokens[$index]->is([T_FN, T_FUNCTION]) || $this->tokens[$index - 1]->is(T_FUNCTION);
+    }
+
+    private function nameClasses(): void
+    {
+        $classes = [];
+
+        foreach ($this->references as $reference) {
+            $classes[self::normalize($reference)] ??= ltrim($reference, '\\');
+        }
+
+        $classes = array_diff_key($classes, $this->names);
+        ksort($classes);
+
+        $getRank = fn(string $class): int => match (true) {
+            strtolower($class) === $this->qualify(ClassReference::getShortName($class)) => 0,
+            isset($this->annotatedClasses[strtolower($class)]) => 1,
+            default => 2,
+        };
+
+        // the sorting is stable, classes with the same rank stay in alphabetical order
+        uasort($classes, static fn(string $first, string $second): int => $getRank($first) <=> $getRank($second));
+
+        foreach ($classes as $class) {
+            $name = $this->findFreeName($class);
+
+            if ($name !== null) {
+                $this->addImport('class', $class, $name);
+            }
+        }
+    }
+
+    /**
+     * The short name or, if it is taken, an alias which starts with the closest segments of the namespace. A class
+     * without (further) segments keeps its fully qualified name.
+     */
+    private function findFreeName(string $class): ?string
+    {
+        $name = '';
+
+        foreach (array_reverse(explode('\\', $class)) as $segment) {
+            $name = ($name === '' ? $segment : ucfirst($segment)) . $name;
+
+            if (!isset($this->classes[strtolower($name)])) {
+                return $name;
+            }
+        }
+
+        return null;
+    }
+
+    private function renderImports(): string
+    {
+        $blocks = [];
+
+        foreach (['class' => 'use ', 'function' => 'use function ', 'const' => 'use const '] as $type => $keyword) {
+            $imports = array_unique($this->imports[$type]);
+            sort($imports);
+
+            if ($imports !== []) {
+                $blocks[] = "\n\n$keyword" . implode(";\n$keyword", $imports) . ';';
+            }
+        }
+
+        return implode('', $blocks);
+    }
+
+    /**
+     * The class a plain name refers to if nothing is imported by this name
+     */
+    private function qualify(string $name): string
+    {
+        return self::normalize("$this->namespace\\$name");
+    }
+
+    private static function normalize(string $class): string
+    {
+        return strtolower(ltrim($class, '\\'));
+    }
+}

@@ -29,6 +29,7 @@ use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\PropertyProcessor\Filter\FilterProcessor;
 use PHPModelGenerator\Utils\ArrayHash;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\JsonValue;
 use PHPModelGenerator\Utils\NormalizedName;
 use PHPModelGenerator\Utils\NumericLiteral;
@@ -190,7 +191,7 @@ class EnumPostProcessor extends PostProcessor
         }
 
         $fqcn = $this->generatedEnums[$enumSignature]['fqcn'];
-        $name = substr((string) $fqcn, strrpos((string) $fqcn, "\\") + 1);
+        $enumClass = ClassReference::fromName($fqcn);
 
         $inputType = $property->getType();
 
@@ -205,19 +206,18 @@ class EnumPostProcessor extends PostProcessor
         );
         $this->convertNumbersToCaseValues($property, $values);
 
-        $schema->addUsedClass($fqcn);
-        $property->setType($inputType, new PropertyType($name, !$property->isRequired()), true);
+        $property->setType($inputType, new PropertyType($enumClass, !$property->isRequired()), true);
 
         foreach ($enumValueOfDefault as $enumValue) {
             $caseName = $this->getCaseName($json['enum-map'] ?? null, $enumValue, $property->getJsonSchema());
-            $property->setDefaultValue(DefaultValue::fromCode("$name::$caseName"));
+            $property->setDefaultValue(DefaultValue::fromCode("$enumClass::$caseName"));
         }
 
         // TransformingFilterOutputTypePostProcessor runs before user post-processors and
         // therefore never sees the FilterValidator added above. Call the extension directly
         // so that any TypeCheckValidator added by a "type" keyword is wrapped into a
         // PassThroughTypeCheckValidator that accepts already-transformed enum instances.
-        TypeCheck::extendTypeCheckValidatorToAllowTransformedValue($property, [$name]);
+        TypeCheck::extendTypeCheckValidatorToAllowTransformedValue($property, [$enumClass]);
 
         // remove the enum validator as the validation is performed by the PHP enum
         $property->filterValidators(
@@ -227,16 +227,15 @@ class EnumPostProcessor extends PostProcessor
         // if an enum value is provided the transforming filter will add a value pass through. As the filter doesn't
         // know the exact enum type the pass through allows every UnitEnum instance. Consequently add a validator to
         // avoid wrong enums by validating against the generated enum
-        $schema->addUsedClass($fqcn);
         $property->addValidator(
-            new class ($property, $name) extends PropertyValidator {
-                public function __construct(PropertyInterface $property, string $enumName)
+            new class ($property, $enumClass) extends PropertyValidator {
+                public function __construct(PropertyInterface $property, string $enumClass)
                 {
                     parent::__construct(
                         $property,
-                        sprintf('$value instanceof UnitEnum && !($value instanceof %s)', $enumName),
+                        sprintf('$value instanceof \UnitEnum && !($value instanceof %s)', $enumClass),
                         InvalidTypeException::class,
-                        [$enumName],
+                        [ClassReference::getShortName($enumClass)],
                     );
                 }
             },

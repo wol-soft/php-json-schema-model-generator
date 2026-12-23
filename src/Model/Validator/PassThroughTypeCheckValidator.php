@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\TypeCheck;
 
 class PassThroughTypeCheckValidator extends PropertyValidator implements TypeCheckInterface
@@ -14,8 +15,8 @@ class PassThroughTypeCheckValidator extends PropertyValidator implements TypeChe
     protected array $types;
 
     /**
-     * @param string[] $passThroughTypeNames  Simple PHP type names of the transformed output
-     *                                        (e.g. ['DateTime'] or ['DateTime', 'Date', 'Time'])
+     * @param string[] $passThroughTypeNames  PHP type names of the transformed output
+     *                                        (e.g. ['\DateTime'] or ['\DateTime', '\App\Date'])
      */
     public function __construct(
         array $passThroughTypeNames,
@@ -31,8 +32,18 @@ class PassThroughTypeCheckValidator extends PropertyValidator implements TypeChe
             $property,
             sprintf('%s && %s', $passThroughCheck, $typeCheckValidator->getCheck()),
             InvalidTypeException::class,
-            [[implode(' | ', $passThroughTypeNames), implode(' | ', $typeCheckValidator->getTypes())]],
+            [[self::describeTypes($passThroughTypeNames), self::describeTypes($typeCheckValidator->getTypes())]],
         );
+    }
+
+    /**
+     * The message of the exception names a class without its namespace
+     *
+     * @param string[] $typeNames
+     */
+    private static function describeTypes(array $typeNames): string
+    {
+        return implode(' | ', array_map(ClassReference::getShortName(...), $typeNames));
     }
 
     /**

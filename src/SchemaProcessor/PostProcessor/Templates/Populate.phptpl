@@ -6,7 +6,7 @@
  *
  * @return static
  *
- * @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}
+ * @throws {{ viewHelper.getValidationResultClass() }}
  */
 public function populate(array $modelData): static
 {

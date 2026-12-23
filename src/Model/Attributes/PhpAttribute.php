@@ -42,15 +42,14 @@ final class PhpAttribute
 
     /**
      * Render the attribute body — the content that appears inside #[...].
-     * Uses the simple (unqualified) class name; the FQCN is added via use-import separately.
+     * The class is imported when the file which holds the attribute is written.
      */
     public function render(): string
     {
-        $parts = explode('\\', $this->fqcn);
-        $shortName = end($parts);
+        $className = '\\' . ltrim($this->fqcn, '\\');
 
         if (empty($this->arguments)) {
-            return $shortName;
+            return $className;
         }
 
         $args = [];
@@ -59,6 +58,6 @@ final class PhpAttribute
             $args[] = is_string($key) ? "$key: $value" : $value;
         }
 
-        return $shortName . '(' . implode(', ', $args) . ')';
+        return $className . '(' . implode(', ', $args) . ')';
     }
 }

@@ -192,7 +192,8 @@ class RenderHelperTest extends TestCase
 
         $this->assertSame(
             $collectErrors
-                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                ? "(\$this->_errorRegistry ??= new \\PHPModelGenerator\\Exception\\ErrorRegistryException())"
+                    . "->addError($constructor);"
                 : "throw $constructor;",
             $renderHelper->validationError($baseValidator),
         );
@@ -208,7 +209,8 @@ class RenderHelperTest extends TestCase
 
         $this->assertSame(
             $collectErrors
-                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                ? "(\$this->_errorRegistry ??= new \\PHPModelGenerator\\Exception\\ErrorRegistryException())"
+                    . "->addError($constructor);"
                 : "throw $constructor;",
             $renderHelper->validationError($propertyValidator),
         );

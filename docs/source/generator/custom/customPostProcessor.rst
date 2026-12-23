@@ -120,6 +120,25 @@ The constructor of **PhpAttribute** accepts:
 
     The library implements a set of attributes which can be configured via the `attribute configuration <../../gettingStarted.html#attributes>`__ on the **GeneratorConfiguration**
 
+Referring to classes
+--------------------
+
+Refer to a class by its fully qualified name with a leading backslash in everything a post processor adds to a model: the
+code of methods, validators and schema hooks, the name of a **PropertyType** and type hints. The generator adds the
+``use`` statement when it writes the file and shortens the name. If the short name is taken already the class gets an
+alias.
+
+.. code-block:: php
+
+    $property->setType(new PropertyType('\\' . Money::class));
+
+``PropertyType::getNames()`` returns the names of classes, eg. nested models, in the same form.
+
+.. note::
+
+    ``Schema::addUsedClass()`` is deprecated. It still imports a class for code which uses the short name, but such code
+    breaks if another class with the same short name is imported by the method as well.
+
 Schema hooks
 ------------
 

@@ -9,10 +9,6 @@ declare(strict_types = 1);
     namespace {{ namespace }};
 {% endif %}
 
-{% foreach use as import %}
-    use {{ import }};
-{% endforeach %}
-
 class {{ companionClassName }}
 {
     {% if immutable %}

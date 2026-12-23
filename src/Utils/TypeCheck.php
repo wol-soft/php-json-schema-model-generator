@@ -31,7 +31,7 @@ class TypeCheck
      * Build a positive runtime check for a single type.
      *
      * Primitives: is_string($value)
-     * Classes:    $value instanceof ClassName
+     * Classes:    $value instanceof \App\ClassName
      */
     public static function buildCheck(string $typeName): string
     {
@@ -39,8 +39,7 @@ class TypeCheck
             return "is_{$typeName}(\$value)";
         }
 
-        $parts = explode('\\', $typeName);
-        return '$value instanceof ' . end($parts);
+        return '$value instanceof ' . ClassReference::fromName($typeName);
     }
 
     /**

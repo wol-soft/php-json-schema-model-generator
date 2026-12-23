@@ -1,0 +1,447 @@
+<?php
+
+declare(strict_types=1);
+
+namespace PHPModelGenerator\Tests\Utils;
+
+use PHPModelGenerator\Utils\Importer;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\TestCase;
+
+class ImporterTest extends TestCase
+{
+    #[DataProvider('functionDataProvider')]
+    #[DataProvider('classDataProvider')]
+    public function testImport(string $code, string $expected): void
+    {
+        $this->assertSame($expected, Importer::import($code));
+        // everything which can be imported is imported
+        $this->assertSame($expected, Importer::import($expected));
+    }
+
+    public static function functionDataProvider(): array
+    {
+        return [
+            'sorted once behind the class imports' => [
+                <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                namespace App\Model;
+
+                use App\Attribute\Internal;
+                use DateTime;
+
+                /**
+                 * use the class; is_int() inside of a comment is no call
+                 */
+                #[Internal]
+                class Person
+                {
+                    use SomeTrait;
+
+                    public function check(mixed $value): bool
+                    {
+                        return is_string($value) && count([1]) && strlen ($value) && !is_string('is_float($value)')
+                            && array_all([1], static function ($item) use ($value) { return $item; });
+                    }
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                namespace App\Model;
+
+                use App\Attribute\Internal;
+                use DateTime;
+
+                use function array_all;
+                use function count;
+                use function is_string;
+                use function strlen;
+
+                /**
+                 * use the class; is_int() inside of a comment is no call
+                 */
+                #[Internal]
+                class Person
+                {
+                    use SomeTrait;
+
+                    public function check(mixed $value): bool
+                    {
+                        return is_string($value) && count([1]) && strlen ($value) && !is_string('is_float($value)')
+                            && array_all([1], static function ($item) use ($value) { return $item; });
+                    }
+                }
+                PHP,
+            ],
+            'behind the namespace without class imports, also for an enum and a callable' => [
+                <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                enum Color: string
+                {
+                    public static function names(): array
+                    {
+                        return array_map(strtolower(...), []);
+                    }
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use function array_map;
+                use function strtolower;
+
+                enum Color: string
+                {
+                    public static function names(): array
+                    {
+                        return array_map(strtolower(...), []);
+                    }
+                }
+                PHP,
+            ],
+            'a function which is imported already' => [
+                <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use function strlen;
+
+                class Person
+                {
+                    public function getLength(): int
+                    {
+                        return strlen('a') + count([]);
+                    }
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use function count;
+                use function strlen;
+
+                class Person
+                {
+                    public function getLength(): int
+                    {
+                        return strlen('a') + count([]);
+                    }
+                }
+                PHP,
+            ],
+            'functions which are imported from a namespace, by an alias, in a list and in a group' => [
+                <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use function App\Text\strlen;
+                use function App\Text\size as count;
+                use function COS, App\Math\sin;
+                use function App\Math\{tan, sum as array_sum,};
+
+                class Person
+                {
+                    public function getLength(): float
+                    {
+                        return strlen('a') + count([]) + cos(1) + sin(1) + tan(1) + array_sum([1]);
+                    }
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use function App\Math\sin;
+                use function App\Math\sum as array_sum;
+                use function App\Math\tan;
+                use function App\Text\size as count;
+                use function App\Text\strlen;
+                use function COS;
+
+                class Person
+                {
+                    public function getLength(): float
+                    {
+                        return strlen('a') + count([]) + cos(1) + sin(1) + tan(1) + array_sum([1]);
+                    }
+                }
+                PHP,
+            ],
+            'names which are no call of a global function' => [
+                $noCall = <<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                class Person
+                {
+                    public function count(): int
+                    {
+                        $key = $this->count() + $this?->current() + self::key() + unknownFunction();
+
+                        return \strlen('a') + (new end())->pos + $key + Other\reset() + PHP_INT_MAX;
+                    }
+                }
+                PHP,
+                $noCall,
+            ],
+            'no namespace' => [
+                $noNamespace = <<<'PHP'
+                <?php
+
+                class Person
+                {
+                    public function getLength(): int
+                    {
+                        return strlen('a');
+                    }
+                }
+                PHP,
+                $noNamespace,
+            ],
+        ];
+    }
+
+    public static function classDataProvider(): array
+    {
+        return [
+            'every reference, sorted with the existing imports' => [
+                <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                namespace App\Model;
+
+                use Lib\Registered;
+
+                #[\Lib\Attribute]
+                class Person extends \Lib\Base implements \Lib\First, \JsonSerializable
+                {
+                    use \Lib\SomeTrait;
+
+                    private ?\Lib\Typed $typed = null;
+
+                    /**
+                     * \Lib\Mentioned
+                     *
+                     * @param \Lib\Item[]|array<string, \Lib\Value>|null $value \Lib\Described
+                     *
+                     * @throws \Lib\Failure
+                     */
+                    public function check(\App\Model\Other | \Lib\Unknown | array $value): \Lib\Result | int | null
+                    {
+                        if ($value instanceof \Lib\Value || \Lib\Check::isValid($value)) {
+                            throw new \Lib\Failure('\Lib\Failure');
+                        }
+
+                        $callback = static fn(int $key) use ($value): ?\Lib\Returned => $key ? null : \Lib\CONSTANT;
+
+                        try {
+                            return new \lib\Value();
+                        } catch (\Lib\Problem | \Exception $exception) {
+                            return $value instanceof \App\Model\Person ? $callback(1) : new Registered();
+                        }
+                    }
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                namespace App\Model;
+
+                use Exception;
+                use JsonSerializable;
+                use Lib\Attribute;
+                use Lib\Base;
+                use Lib\Check;
+                use Lib\Failure;
+                use Lib\First;
+                use Lib\Item;
+                use Lib\Problem;
+                use Lib\Registered;
+                use Lib\Result;
+                use Lib\Returned;
+                use Lib\SomeTrait;
+                use Lib\Typed;
+                use Lib\Unknown;
+                use Lib\Value;
+
+                #[Attribute]
+                class Person extends Base implements First, JsonSerializable
+                {
+                    use SomeTrait;
+
+                    private ?Typed $typed = null;
+
+                    /**
+                     * \Lib\Mentioned
+                     *
+                     * @param Item[]|array<string, Value>|null $value \Lib\Described
+                     *
+                     * @throws Failure
+                     */
+                    public function check(Other | Unknown | array $value): Result | int | null
+                    {
+                        if ($value instanceof Value || Check::isValid($value)) {
+                            throw new Failure('\Lib\Failure');
+                        }
+
+                        $callback = static fn(int $key) use ($value): ?Returned => $key ? null : \Lib\CONSTANT;
+
+                        try {
+                            return new Value();
+                        } catch (Problem | Exception $exception) {
+                            return $value instanceof Person ? $callback(1) : new Registered();
+                        }
+                    }
+                }
+                PHP,
+            ],
+            'names which are taken' => [
+                <<<'PHP'
+                <?php
+                namespace App;
+                class Item
+                {
+                    /** @return Documented|null a Mentioned value */
+                    public function get(): Used
+                    {
+                        \Lib\Item::x(\Lib\Used::X, \Lib\Documented::X, \App\Free::X, \Lib\Free::X, \Exception::X);
+                        \App\Vehicle\Item::x(\App\Animal\Item::X, \Zoo\Animal\Item::X, \App\Exception::X);
+                        \Lib\Mentioned::x(\Other\Mentioned::X, \App\Filter\Media::X);
+                    }
+
+                    /** @return \Lib\Media */
+                    public function getMedia(): \Lib\Media
+                    {
+                    }
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+                namespace App;
+
+                use App\Animal\Item as AnimalItem;
+                use App\Filter\Media as FilterMedia;
+                use App\Vehicle\Item as VehicleItem;
+                use Lib\Documented as LibDocumented;
+                use Lib\Free as LibFree;
+                use Lib\Item as LibItem;
+                use Lib\Media;
+                use Lib\Mentioned;
+                use Lib\Used as LibUsed;
+                use Other\Mentioned as OtherMentioned;
+                use Zoo\Animal\Item as ZooAnimalItem;
+                class Item
+                {
+                    /** @return Documented|null a Mentioned value */
+                    public function get(): Used
+                    {
+                        LibItem::x(LibUsed::X, LibDocumented::X, Free::X, LibFree::X, \Exception::X);
+                        VehicleItem::x(AnimalItem::X, ZooAnimalItem::X, Exception::X);
+                        Mentioned::x(OtherMentioned::X, FilterMedia::X);
+                    }
+
+                    /** @return Media */
+                    public function getMedia(): Media
+                    {
+                    }
+                }
+                PHP,
+            ],
+            'imports of the rendered code keep their names' => [
+                <<<'PHP'
+                <?php
+                namespace App;
+                use Lib\{A, B as Second, Sub\C};
+                use Lib\D, Lib\D, App\Own;
+                use const Lib\LIMIT;
+                class Person
+                {
+                    public array $all = [\Lib\A::X, \Lib\B::X, \Lib\Sub\C::X, D::X, \Other\A::X, Own::X, LIMIT];
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+                namespace App;
+
+                use Lib\A;
+                use Lib\B as Second;
+                use Lib\D;
+                use Lib\Sub\C;
+                use Other\A as OtherA;
+
+                use const Lib\LIMIT;
+                class Person
+                {
+                    public array $all = [A::X, Second::X, C::X, D::X, OtherA::X, Own::X, LIMIT];
+                }
+                PHP,
+            ],
+            // an import of a class without a namespace has no effect in code without a namespace and raises a warning
+            'classes in code without a namespace' => [
+                <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                use Closure;
+
+                class Person
+                {
+                    public array $all = [\Exception::class, \Lib\A::X, \Other::X, Closure::class];
+                }
+                PHP,
+                <<<'PHP'
+                <?php
+
+                declare(strict_types=1);
+
+                use Lib\A;
+
+                class Person
+                {
+                    public array $all = [Exception::class, A::X, Other::X, Closure::class];
+                }
+                PHP,
+            ],
+            'neither namespace nor declaration' => [
+                "<?php\nclass Person extends \\Lib\\Base {}",
+                "<?php\n\nuse Lib\\Base;\nclass Person extends Base {}",
+            ],
+            'functions, constants and unknown names' => [
+                $unchanged = <<<'PHP'
+                <?php
+                namespace App;
+                class Person
+                {
+                    public function get(bool $value): mixed
+                    {
+                        return [\strlen('a'), \Lib\call(), \PHP_INT_MAX, ($value) ? (1) : \Lib\VALUE, \Lib\FLAG | 1];
+                    }
+                }
+                PHP,
+                $unchanged,
+            ],
+        ];
+    }
+}

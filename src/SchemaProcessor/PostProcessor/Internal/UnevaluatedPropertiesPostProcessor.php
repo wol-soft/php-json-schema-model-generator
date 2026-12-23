@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor\Internal;
 
+use PHPModelGenerator\Attributes\Internal;
 use PHPModelGenerator\Draft\Draft;
 use PHPModelGenerator\Exception\UnsupportedSchemaFeatureException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
@@ -784,7 +785,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                     || $this->nestedSchema->claimsEveryKeyThroughReference()
                 ) {
                     return implode("\n", [
-                        '#[Internal]',
+                        '#[\\' . Internal::class . ']',
                         'public function _getEvaluatedProperties(): array',
                         '{',
                         '    // additionalProperties claims every remaining key.',
@@ -811,7 +812,7 @@ class UnevaluatedPropertiesPostProcessor extends PostProcessor
                 );
 
                 $lines = [
-                    '#[Internal]',
+                    '#[\\' . Internal::class . ']',
                     'public function _getEvaluatedProperties(): array',
                     '{',
                 ];

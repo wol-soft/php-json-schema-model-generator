@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace PHPModelGenerator\SchemaProcessor\PostProcessor;
 
 use PHPModelGenerator\Exception\FileSystemException;
-use PHPModelGenerator\Exception\ValidationException;
-use PHPModelGenerator\Interfaces\BuilderInterface;
 use PHPModelGenerator\Interfaces\JSONModelInterface;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
@@ -16,7 +14,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintTransferDecorator;
 use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
-use ReflectionClass;
 
 class BuilderClassPostProcessor extends PostProcessor
 {
@@ -60,6 +57,8 @@ class BuilderClassPostProcessor extends PostProcessor
                 }
             }
 
+            $this->acceptNestedBuilders($properties);
+
             $namespace = trim(
                 join('\\', [$this->generatorConfiguration->getNamespacePrefix(), $schema->getClassPath()]),
                 '\\',
@@ -76,11 +75,6 @@ class BuilderClassPostProcessor extends PostProcessor
                                 'class'                  => $schema->getClassName(),
                                 'schema'                 => $schema,
                                 'properties'             => $properties,
-                                'use'                    => $this->getBuilderClassImports(
-                                    $properties,
-                                    $schema->getUsedClasses(),
-                                    $namespace,
-                                ),
                                 'generatorConfiguration' => $this->generatorConfiguration,
                                 'viewHelper'             => new RenderHelper($this->generatorConfiguration),
                             ],
@@ -103,53 +97,31 @@ class BuilderClassPostProcessor extends PostProcessor
     }
 
     /**
-     * @param PropertyInterface[] $properties
+     * A property which holds a nested model accepts its builder and the plain data as well, which results in an object
+     * instantiation and validation during the build process
      *
-     * @return string[]
+     * @param PropertyInterface[] $properties
      */
-    private function getBuilderClassImports(array $properties, array $originalClassImports, string $namespace): array
+    private function acceptNestedBuilders(array $properties): void
     {
-        $imports = [BuilderInterface::class];
-        $imports[] = $this->generatorConfiguration->collectErrors()
-            ? $this->generatorConfiguration->getErrorRegistryClass()
-            : ValidationException::class;
-
         foreach ($properties as $property) {
             // use typehint instead of type to cover multi-types
             foreach (
                 array_unique([
-                ...explode('|', $this->renderHelper->getTypeHintAnnotation($property)),
-                ...explode('|', $this->renderHelper->getTypeHintAnnotation($property, true)),
+                    ...explode('|', $this->renderHelper->getTypeHintAnnotation($property)),
+                    ...explode('|', $this->renderHelper->getTypeHintAnnotation($property, true)),
                 ]) as $typeAnnotation
             ) {
                 $type = str_replace('[]', '', $typeAnnotation);
 
-                // as the typehint only knows the class name but not the fqcn, lookup in the original imports
-                foreach ($originalClassImports as $originalClassImport) {
-                    if (str_ends_with((string) $originalClassImport, "\\$type")) {
-                        $type = $originalClassImport;
-                    }
-                }
+                if (is_subclass_of($type, JSONModelInterface::class)) {
+                    $property->addTypeHintDecorator(new TypeHintDecorator(
+                        [$type . 'Builder' . (str_contains($typeAnnotation, '[]') ? '[]' : ''), 'array'],
+                    ));
 
-                if (class_exists($type) || enum_exists($type)) {
-                    $imports[] = $type;
-
-                    // for nested objects, allow additionally to pass an instance of the nested model also just plain
-                    // arrays which will result in an object instantiation and validation during the build process
-                    if (in_array(JSONModelInterface::class, class_implements($type))) {
-                        $builderClassName = (new ReflectionClass($type))->getShortName() . 'Builder';
-                        $property->addTypeHintDecorator(new TypeHintDecorator(
-                            [$builderClassName . (str_contains($typeAnnotation, '[]') ? '[]' : ''), 'array'],
-                        ));
-
-                        $property->setType();
-
-                        $imports[] = $type . 'Builder';
-                    }
+                    $property->setType();
                 }
             }
         }
-
-        return RenderHelper::filterClassImports(array_unique($imports), $namespace);
     }
 }

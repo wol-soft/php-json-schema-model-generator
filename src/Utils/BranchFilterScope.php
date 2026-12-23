@@ -420,7 +420,6 @@ class BranchFilterScope
                 $property->getType(true),
                 FilterReflection::getReturnTypeNames($filter, $property),
                 FilterReflection::isReturnNullable($filter),
-                $this->generatorConfiguration,
             ),
         );
     }

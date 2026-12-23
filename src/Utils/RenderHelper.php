@@ -98,14 +98,12 @@ class RenderHelper
 
     public function getSimpleClassName(string $fqcn): string
     {
-        $parts = explode('\\', $fqcn);
-
-        return end($parts);
+        return ClassReference::getShortName($fqcn);
     }
 
     public function joinClassNames(array $fqcns): string
     {
-        return join(', ', array_map([$this, 'getSimpleClassName'], $fqcns));
+        return join(', ', array_map(self::getAbsoluteName(...), $fqcns));
     }
 
     /**
@@ -124,7 +122,7 @@ class RenderHelper
         }
 
         foreach (array_diff($schema->getTraits(), $traitsWithoutAdaptation) as $trait) {
-            $statements[] = 'use ' . $this->getSimpleClassName($trait) . " {\n    "
+            $statements[] = 'use ' . self::getAbsoluteName($trait) . " {\n    "
                 . join(";\n    ", $schema->getTraitAdaptations($trait)) . ";\n}";
         }
 
@@ -253,8 +251,28 @@ class RenderHelper
     {
         return sprintf(
             '($this->_errorRegistry ??= new %s())',
-            $this->getSimpleClassName($this->generatorConfiguration->getErrorRegistryClass()),
+            $this->getErrorRegistryClass(),
         );
+    }
+
+    public function getErrorRegistryClass(): string
+    {
+        return self::getAbsoluteName($this->generatorConfiguration->getErrorRegistryClass());
+    }
+
+    /**
+     * The class of the exception a generated class throws for invalid values
+     */
+    public function getValidationResultClass(): string
+    {
+        return $this->generatorConfiguration->collectErrors()
+            ? $this->getErrorRegistryClass()
+            : self::getAbsoluteName(ValidationException::class);
+    }
+
+    private static function getAbsoluteName(string $fqcn): string
+    {
+        return '\\' . ltrim($fqcn, '\\');
     }
 
     /**
@@ -704,17 +722,6 @@ class RenderHelper
         return self::varExportArray($keyed);
     }
 
-    public static function filterClassImports(array $imports, string $namespace): array
-    {
-        // filter out non-compound uses and uses which link to the current namespace
-        return array_filter(
-            $imports,
-            static fn($classPath): bool =>
-                strstr(trim(str_replace("$namespace", '', $classPath), '\\'), '\\')
-                    || (!str_contains($classPath, '\\') && !empty($namespace)),
-        );
-    }
-
     /**
      * The code of a generated file as it is written to the disk. Shared by every renderer which writes a file (the
      * RenderJob and the builder, companion and enum post processors), all of them render through the same template
@@ -722,7 +729,7 @@ class RenderHelper
      */
     public static function finalizeCode(string $code): string
     {
-        return FunctionImporter::addImports(self::collapseBlankLines($code));
+        return Importer::import(self::collapseBlankLines($code));
     }
 
     /**

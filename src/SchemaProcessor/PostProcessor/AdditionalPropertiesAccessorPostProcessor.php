@@ -8,7 +8,6 @@ use PHPModelGenerator\Accessor\AdditionalPropertiesAccessor;
 use PHPModelGenerator\Accessor\ImmutableAdditionalPropertiesAccessor;
 use PHPModelGenerator\Exception\FileSystemException;
 use PHPModelGenerator\Exception\Object\MinPropertiesException;
-use PHPModelGenerator\Exception\Object\RegularPropertyAsAdditionalPropertyException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\BaseProperty;
@@ -24,9 +23,9 @@ use PHPModelGenerator\SchemaProcessor\ModelUpdate\DependencyValidation;
 use PHPModelGenerator\SchemaProcessor\ModelUpdate\ModelStateRollback;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\AdditionalPropertiesPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\SerializationPostProcessor;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 use PHPModelGenerator\Utils\RenderHelper;
-use ReflectionClass;
 
 class AdditionalPropertiesAccessorPostProcessor extends PostProcessor
 {
@@ -124,17 +123,11 @@ class AdditionalPropertiesAccessorPostProcessor extends PostProcessor
     ): void {
         $isImmutable = $generatorConfiguration->isImmutable();
 
-        if (!$hasCompanion) {
-            $schema->addUsedClass($isImmutable
+        $accessorType = $hasCompanion
+            ? ClassReference::fromSchema($schema, $generatorConfiguration) . 'AdditionalProperties'
+            : '\\' . ($isImmutable
                 ? ImmutableAdditionalPropertiesAccessor::class
                 : AdditionalPropertiesAccessor::class);
-        }
-
-        $accessorType = $hasCompanion
-            ? $schema->getClassName() . 'AdditionalProperties'
-            : (new ReflectionClass($isImmutable
-                ? ImmutableAdditionalPropertiesAccessor::class
-                : AdditionalPropertiesAccessor::class))->getShortName();
 
         $schema->addMethod(
             'additionalProperties',
@@ -174,9 +167,6 @@ class AdditionalPropertiesAccessorPostProcessor extends PostProcessor
         );
 
         $hasObjectProperties = $objectProperties !== [];
-        if ($hasObjectProperties) {
-            $schema->addUsedClass(RegularPropertyAsAdditionalPropertyException::class);
-        }
 
         $schemaHookResolver = new SchemaHookResolver($schema);
 
@@ -289,11 +279,6 @@ class AdditionalPropertiesAccessorPostProcessor extends PostProcessor
             new PropertyType($validationProperty->getType(true)->getNames(), true),
         );
 
-        $use = RenderHelper::filterClassImports(
-            $isImmutable ? [] : ['Closure'],
-            $namespace,
-        );
-
         $this->writeAndRequireCompanionFile(
             $schema,
             $companionClassName,
@@ -301,7 +286,6 @@ class AdditionalPropertiesAccessorPostProcessor extends PostProcessor
             join(DIRECTORY_SEPARATOR, ['Companion', 'AdditionalPropertiesCompanion.phptpl']),
             [
                 'namespace' => $namespace,
-                'use' => $use,
                 'companionClassName' => $companionClassName,
                 'immutable' => $isImmutable,
                 'getReturnType' => $renderHelper->getTypeHintAnnotation($nullableProperty, true),

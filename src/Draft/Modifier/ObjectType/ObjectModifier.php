@@ -13,8 +13,8 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\InstanceOfValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
-use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\ClassReference;
 
 class ObjectModifier implements ModifierInterface
 {
@@ -33,7 +33,7 @@ class ObjectModifier implements ModifierInterface
      *
      * The nested Schema is already set on the property by PropertyFactory before the modifier
      * list runs. This modifier reads it and attaches ObjectInstantiationDecorator,
-     * InstanceOfValidator, PropertyType, and namespace transfer decorators to the outer property.
+     * InstanceOfValidator and PropertyType to the outer property.
      *
      * Skips for BaseProperty (root-level schema) — no instantiation is needed there.
      *
@@ -50,28 +50,11 @@ class ObjectModifier implements ModifierInterface
         }
 
         $nestedSchema = $property->getNestedSchema();
-
-        if (
-            $nestedSchema->getClassPath() !== $schema->getClassPath() ||
-            $nestedSchema->getClassName() !== $schema->getClassName()
-        ) {
-            $schema->addUsedClass(
-                join(
-                    '\\',
-                    array_filter([
-                        $schemaProcessor->getGeneratorConfiguration()->getNamespacePrefix(),
-                        $nestedSchema->getClassPath(),
-                        $nestedSchema->getClassName(),
-                    ]),
-                )
-            );
-
-            $schema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($nestedSchema));
-        }
+        $nestedClass = ClassReference::fromSchema($nestedSchema, $schemaProcessor->getGeneratorConfiguration());
 
         $property->addDecorator(
             new ObjectInstantiationDecorator(
-                $nestedSchema->getClassName(),
+                $nestedClass,
                 $schemaProcessor->getGeneratorConfiguration(),
             )
         );
@@ -83,7 +66,7 @@ class ObjectModifier implements ModifierInterface
             return;
         }
 
-        $property->setType(new PropertyType($nestedSchema->getClassName()));
+        $property->setType(new PropertyType($nestedClass));
 
         $property->addValidator(
             (new InstanceOfValidator($property))->withJsonPointer($propertySchema->getPointer() . '/type'),
