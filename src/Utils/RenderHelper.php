@@ -109,6 +109,29 @@ class RenderHelper
     }
 
     /**
+     * The statements which use the traits of a class. A trait with adaptations needs a statement of its own.
+     */
+    public function renderTraits(Schema $schema): string
+    {
+        $statements = [];
+        $traitsWithoutAdaptation = array_filter(
+            $schema->getTraits(),
+            static fn(string $trait): bool => $schema->getTraitAdaptations($trait) === [],
+        );
+
+        if ($traitsWithoutAdaptation !== []) {
+            $statements[] = 'use ' . $this->joinClassNames($traitsWithoutAdaptation) . ';';
+        }
+
+        foreach (array_diff($schema->getTraits(), $traitsWithoutAdaptation) as $trait) {
+            $statements[] = 'use ' . $this->getSimpleClassName($trait) . " {\n    "
+                . join(";\n    ", $schema->getTraitAdaptations($trait)) . ";\n}";
+        }
+
+        return join("\n", $statements);
+    }
+
+    /**
      * Resolve all associated decorators of a property. Nothing is rendered if the decorators leave the value as it is:
      * a decorator may decide by the type of the property, which is final at render time only (the numeric cast of a
      * property which holds no number). Rendering the assignment was rejected: `$value = $value;` in every such place.
@@ -699,7 +722,8 @@ class RenderHelper
      */
     public static function finalizeCode(string $code): string
     {
-        return ClassImporter::addImports(self::collapseBlankLines($code));
+        // The classes first: the imports of the functions are placed behind the imports of the classes
+        return FunctionImporter::addImports(ClassImporter::addImports(self::collapseBlankLines($code)));
     }
 
     /**

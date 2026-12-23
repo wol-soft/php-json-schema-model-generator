@@ -32,7 +32,7 @@ use PHPModelGenerator\Accessor\Meta;
 {% endforeach %}
 class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ viewHelper.joinClassNames(schema.getInterfaces()) }}{% endif %}
 {
-    {% if schema.getTraits() %}use {{ viewHelper.joinClassNames(schema.getTraits()) }};{% endif %}
+    {% if schema.getTraits() %}{{ viewHelper.indent(viewHelper.renderTraits(schema), 1) }}{% endif %}
 
     {% foreach schema.getProperties() as property %}
         {% foreach property.getAttributes() as attribute %}
