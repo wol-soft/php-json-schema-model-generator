@@ -368,9 +368,12 @@ class SchemaProcessor
      * is created once every dependency schema of the schema is known: creating it whenever another declaring dependency
      * is added was rejected, a property declared by three dependencies would leave an unused class behind.
      *
-     * A dependency schema whose properties aren't resolved yet (it references a definition which is still being
-     * processed) has no probe yet: its object isn't merged, a value it converts together with another dependency stays
-     * as provided.
+     * A dependency schema referencing a definition which is still being processed gets its probe once the definition
+     * is processed, which may happen after this schema is complete: the objects are merged as soon as every
+     * declaration knows its probe. Merging the objects known when the schema is complete was rejected: the object of
+     * such a dependency was left out, so the value converted by several dependencies stayed as provided, depending on
+     * the order of the properties (see DependencyPropertyConversionTest, a declaration referencing the definition in
+     * process).
      *
      * @throws SchemaException
      */
@@ -378,48 +381,62 @@ class SchemaProcessor
     {
         foreach ($schema->getProperties() as $property) {
             $conversion = DependencyPropertyConversionValidator::of($schema, $property->getName());
-            $objectDeclarations = $conversion?->getObjectDeclarations() ?? [];
 
-            $nestedSchemas = [];
-            foreach ($objectDeclarations as $objectDeclaration) {
-                $nestedSchemas[spl_object_id($objectDeclaration->getNestedSchema())] =
-                    $objectDeclaration->getNestedSchema();
-            }
-
-            // Identical objects share one class (see generateModel()), which represents the value of every dependency.
-            if (count($nestedSchemas) < 2) {
-                continue;
-            }
-
-            $mergeSchema = reset($objectDeclarations)->getJsonSchema();
-            $mergeSchema = $mergeSchema->withJson([
-                'anyOf' => array_values(array_map(
-                    static fn(PropertyInterface $objectDeclaration): array =>
-                        $objectDeclaration->getJsonSchema()->getJson(),
-                    $objectDeclarations,
-                )),
-            ]);
-
-            // Not every declaring dependency applies to a value, the merged class requires a property only if every
-            // object requires it (like the class merging the objects of anyOf branches).
-            $mergedProperty = $this->getMergedProperty(
-                $schema,
-                $property->getName(),
-                array_values($objectDeclarations),
-                $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
-                $schema->getClassName(),
-                false,
+            $conversion?->onDeclarationsSettled(
+                fn() => $this->mergeDependencyObject($schema, $property->getName(), $conversion),
             );
-
-            // The merged class declares the properties of the objects: it needs the imports of their classes.
-            foreach ($nestedSchemas as $nestedSchema) {
-                $mergedProperty->getNestedSchema()->addNamespaceTransferDecorator(
-                    new SchemaNamespaceTransferDecorator($nestedSchema),
-                );
-            }
-
-            $conversion->setMergedProperty($mergedProperty);
         }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function mergeDependencyObject(
+        Schema $schema,
+        string $propertyName,
+        DependencyPropertyConversionValidator $conversion,
+    ): void {
+        $objectDeclarations = $conversion->getObjectDeclarations();
+
+        $nestedSchemas = [];
+        foreach ($objectDeclarations as $objectDeclaration) {
+            $nestedSchema = $objectDeclaration->getNestedSchema();
+            $nestedSchemas[spl_object_id($nestedSchema)] = $nestedSchema;
+        }
+
+        // Identical objects share one class (see generateModel()), which represents the value of every dependency.
+        if (count($nestedSchemas) < 2) {
+            return;
+        }
+
+        $mergeSchema = reset($objectDeclarations)->getJsonSchema();
+        $mergeSchema = $mergeSchema->withJson([
+            'anyOf' => array_values(array_map(
+                static fn(PropertyInterface $objectDeclaration): array =>
+                    $objectDeclaration->getJsonSchema()->getJson(),
+                $objectDeclarations,
+            )),
+        ]);
+
+        // Not every declaring dependency applies to a value, the merged class requires a property only if every
+        // object requires it (like the class merging the objects of anyOf branches).
+        $mergedProperty = $this->getMergedProperty(
+            $schema,
+            $propertyName,
+            array_values($objectDeclarations),
+            $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
+            $schema->getClassName(),
+            false,
+        );
+
+        // The merged class declares the properties of the objects: it needs the imports of their classes.
+        foreach ($nestedSchemas as $nestedSchema) {
+            $mergedProperty->getNestedSchema()->addNamespaceTransferDecorator(
+                new SchemaNamespaceTransferDecorator($nestedSchema),
+            );
+        }
+
+        $conversion->setMergedProperty($mergedProperty);
     }
 
     /**

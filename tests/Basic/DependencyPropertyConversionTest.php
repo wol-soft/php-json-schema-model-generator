@@ -286,4 +286,43 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
         $item = (new $className(['pet' => 'cat', 'car' => 'van', 'item' => ['legs' => 4, 'wheels' => 4]]))->getItem();
         $this->assertSame([4, 4], [$item->getLegs(), $item->getWheels()]);
     }
+
+    /**
+     * One dependency declares the property with a reference to the definition which is still being processed, so its
+     * declaration is completed only once the definition is processed. The declaration of the other dependency counts
+     * all the same, whichever dependency is processed first (the order of the properties decides): the property is
+     * declared by several dependencies, and the active dependencies decide.
+     */
+    #[DataProvider('referencingDeclarationDataProvider')]
+    public function testDeclarationReferencingTheDefinitionInProcessCountsAsOneOfSeveralDeclarations(
+        string $file,
+    ): void {
+        $className = $this->generateClassFromFile($file);
+
+        // No dependency applies
+        $node = (new $className(['node' => ['child' => ['member' => 'Ann']]]))->getNode();
+        $this->assertSame(['member' => 'Ann'], $node->getChild());
+
+        $node = (new $className(['node' => ['parent' => 1, 'child' => ['group' => 2]]]))->getNode();
+        $this->assertSame($node::class, $node->getChild()::class);
+        $this->assertSame(2, $node->getChild()->getGroup());
+
+        $node = (new $className(['node' => ['group' => 2, 'child' => ['member' => 'Ann']]]))->getNode();
+        $this->assertNotSame($node::class, $node->getChild()::class);
+        $this->assertSame('Ann', $node->getChild()->getMember());
+
+        // Both dependencies apply: the value is an instance of the class merging both objects
+        $child = (new $className(
+            ['node' => ['parent' => 1, 'group' => 2, 'child' => ['member' => 'Ann', 'group' => 3]]],
+        ))->getNode()->getChild();
+        $this->assertSame(['Ann', 3], [$child->getMember(), $child->getGroup()]);
+    }
+
+    public static function referencingDeclarationDataProvider(): array
+    {
+        return [
+            'referencing declaration processed first' => ['ReferencingDeclarationFirst.json'],
+            'referencing declaration processed last' => ['ReferencingDeclarationLast.json'],
+        ];
+    }
 }

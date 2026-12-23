@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Exception\Filter\IncompatibleFilterException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
+use WeakMap;
 
 /**
  * Converts the value of a property which the base model takes over from schema dependencies like the dependency
@@ -29,7 +30,20 @@ class DependencyPropertyConversionValidator extends PropertyTemplateValidator
      */
     private array $declarations = [];
 
+    /** @var array<string, true> The triggers whose declaration doesn't know its probe yet */
+    private array $unsettledTriggers = [];
+
+    /** @var callable[] */
+    private array $onDeclarationsSettledCallbacks = [];
+
     private ?PropertyInterface $mergedProperty = null;
+
+    /**
+     * The conversions of transferred properties which reference a definition still being created, see of()
+     *
+     * @var WeakMap<PropertyInterface, self>|null
+     */
+    private static ?WeakMap $unresolvedPropertyConversions = null;
 
     public function __construct(PropertyInterface $property)
     {
@@ -42,6 +56,11 @@ class DependencyPropertyConversionValidator extends PropertyTemplateValidator
         );
 
         $this->isResolved = true;
+
+        if (!$property->isResolved()) {
+            self::$unresolvedPropertyConversions ??= new WeakMap();
+            self::$unresolvedPropertyConversions[$property] = $this;
+        }
     }
 
     /**
@@ -58,12 +77,44 @@ class DependencyPropertyConversionValidator extends PropertyTemplateValidator
     }
 
     /**
-     * Registers the dependency schema of the trigger as a declaration of the property. Called with a probe once the
-     * properties of the dependency schema are resolved, so a declaration may be recorded without a probe first.
+     * Registers the dependency schema of the trigger as a declaration of the property. Its probe is known once the
+     * properties of the dependency schema are resolved, see settleDeclaration().
      */
-    public function addDeclaration(string $trigger, ?Schema $probe, ?string $signature): void
+    public function addDeclaration(string $trigger): void
+    {
+        $this->declarations[$trigger] = ['probe' => null, 'signature' => null];
+        $this->unsettledTriggers[$trigger] = true;
+    }
+
+    /**
+     * Completes the declaration of the trigger with its probe, null if the dependency schema doesn't declare the
+     * property unambiguously
+     */
+    public function settleDeclaration(string $trigger, ?Schema $probe, ?string $signature): void
     {
         $this->declarations[$trigger] = ['probe' => $probe, 'signature' => $signature];
+        unset($this->unsettledTriggers[$trigger]);
+
+        if ($this->unsettledTriggers !== []) {
+            return;
+        }
+
+        $callbacks = $this->onDeclarationsSettledCallbacks;
+        $this->onDeclarationsSettledCallbacks = [];
+
+        foreach ($callbacks as $callback) {
+            $callback();
+        }
+    }
+
+    /**
+     * Calls the callback as soon as every declaration knows its probe. A dependency schema referencing a definition
+     * which is still being processed gets its probe once the definition is processed, which may happen after the
+     * schema taking over the property is complete.
+     */
+    public function onDeclarationsSettled(callable $callback): void
+    {
+        $this->unsettledTriggers === [] ? $callback() : $this->onDeclarationsSettledCallbacks[] = $callback;
     }
 
     /**
@@ -133,15 +184,23 @@ class DependencyPropertyConversionValidator extends PropertyTemplateValidator
     /**
      * The conversion of the property the schema registered for the name. A property the schema declares itself takes
      * precedence over the declaration of a dependency schema and has no conversion.
+     *
+     * A transferred property referencing a definition which is still being created has no validators yet, it gets its
+     * conversion once the reference is resolved (see PropertyDependencyTrait). Until then the conversion is found by
+     * the property it was created for. Answering null for such a property was rejected: a second dependency schema
+     * declaring the property merged its declaration into the unresolved property, which can't be merged, so the
+     * generation failed (see DependencyPropertyConversionTest, a declaration referencing the definition in process).
      */
     public static function of(Schema $schema, string $propertyName): ?self
     {
         $property = $schema->getProperty($propertyName);
 
-        // A property referencing a definition which is still being created has no validators yet: a transferred
-        // property gets its conversion once the reference is resolved (see PropertyDependencyTrait)
-        if ($property === null || !$property->isResolved()) {
+        if ($property === null) {
             return null;
+        }
+
+        if (!$property->isResolved()) {
+            return self::$unresolvedPropertyConversions[$property] ?? null;
         }
 
         foreach ($property->getValidators() as $wrapper) {

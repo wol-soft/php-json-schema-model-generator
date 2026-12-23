@@ -292,7 +292,7 @@ trait PropertyDependencyTrait
             }
 
             if ($conversion !== null) {
-                $conversion->addDeclaration($trigger, null, null);
+                $conversion->addDeclaration($trigger);
                 $conversions[$propertyName] = $conversion;
             }
         }
@@ -332,6 +332,7 @@ trait PropertyDependencyTrait
         array $conversions,
     ): void {
         $declarationsByFile = [];
+        $settledDeclarations = [];
 
         foreach (array_keys($conversions) as $propertyName) {
             $declaration = $this->findUnambiguousDeclaration($dependencySchema, (string) $propertyName)
@@ -382,12 +383,16 @@ trait PropertyDependencyTrait
                 // Keyed with the references located by the dictionary of the declaration's file. Not by the text of
                 // the declaration: two dependency schemas in different files may declare the property with the same
                 // reference text, e.g. '#/definitions/item', which points to a different schema in each file.
-                $conversions[$propertyName]->addDeclaration(
-                    $trigger,
+                $settledDeclarations[$propertyName] = [
                     $probe,
                     $schemaProcessor->getDeduplicationKey($declaration->getJsonSchema(), $dictionary),
-                );
+                ];
             }
+        }
+
+        // Every declaration is settled, also one without a probe: the conversion waits for each declaring dependency
+        foreach ($conversions as $propertyName => $conversion) {
+            $conversion->settleDeclaration($trigger, ...($settledDeclarations[$propertyName] ?? [null, null]));
         }
     }
 

@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "properties": {
+    "node": {
+      "$ref": "#/definitions/node"
+    }
+  },
+  "definitions": {
+    "node": {
+      "type": "object",
+      "properties": {
+        "parent": {
+          "type": "integer"
+        },
+        "group": {
+          "type": "integer"
+        }
+      },
+      "dependencies": {
+        "parent": {
+          "properties": {
+            "child": {
+              "$ref": "#/definitions/node"
+            }
+          }
+        },
+        "group": {
+          "properties": {
+            "child": {
+              "type": "object",
+              "properties": {
+                "member": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "member"
+              ]
+            }
+          }
+        }
+      }
+    }
+  }
+}
