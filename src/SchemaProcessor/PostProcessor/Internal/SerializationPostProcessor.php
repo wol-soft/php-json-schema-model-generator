@@ -59,6 +59,15 @@ class SerializationPostProcessor extends PostProcessor
         if (isset($json['unevaluatedProperties']) && $json['unevaluatedProperties'] !== false) {
             $this->addUnevaluatedPropertiesTransformingFilterSerializer($schema, $generatorConfiguration);
         }
+
+        if (DirectSerializerMethod::isApplicableTo($schema)) {
+            $schema
+                ->addTraitAdaptation(
+                    SerializableTrait::class,
+                    '_getValues as private ' . DirectSerializerMethod::GENERIC_METHOD,
+                )
+                ->addMethod('_getValues', new DirectSerializerMethod($schema, $generatorConfiguration));
+        }
     }
 
     /**
