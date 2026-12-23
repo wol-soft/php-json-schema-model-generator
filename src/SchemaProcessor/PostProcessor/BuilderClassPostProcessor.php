@@ -67,7 +67,7 @@ class BuilderClassPostProcessor extends PostProcessor
 
             $result = file_put_contents(
                 $filename = str_replace('.php', 'Builder.php', $schema->getTargetFileName()),
-                RenderHelper::collapseBlankLines(
+                RenderHelper::finalizeCode(
                     RenderFactory::create(__DIR__ . DIRECTORY_SEPARATOR . 'Templates' . DIRECTORY_SEPARATOR)
                         ->renderTemplate(
                             'BuilderClass.phptpl',

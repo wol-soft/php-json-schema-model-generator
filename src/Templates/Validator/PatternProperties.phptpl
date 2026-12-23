@@ -11,7 +11,7 @@
             }
 
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             {{ viewHelper.resolvePropertyDecorator(validationProperty, false, 3) }}
@@ -26,7 +26,7 @@
                     restores the complete model state anyway, the storage only must not hold the invalid value while the
                     following validators run.
                 #}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidProperties[$propertyKey] = $this->_errorRegistry->getErrors();
 
                     continue;

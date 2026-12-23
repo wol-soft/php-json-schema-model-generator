@@ -23,17 +23,13 @@ class {{ class }}Builder implements BuilderInterface
     private $_metaAccessor = null;
 
     {% if generatorConfiguration.collectErrors() %}
-        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} */
-        protected $_errorRegistry;
+        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}|null Collects all validation errors, null as long as there is none */
+        protected $_errorRegistry = null;
     {% endif %}
 
     public function __construct(array $rawModelDataInput = [])
     {
         $this->_rawModelDataInput = $rawModelDataInput;
-
-        {% if generatorConfiguration.collectErrors() %}
-            $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
-        {% endif %}
     }
 
     public function meta(): Meta
@@ -110,7 +106,7 @@ class {{ class }}Builder implements BuilderInterface
                 {% endforeach %}
 
                 {% if property.getOrderedValidators() and generatorConfiguration.collectErrors() %}
-                    if ($this->_errorRegistry->getErrors()) {
+                    if ($this->_errorRegistry?->getErrors()) {
                         throw $this->_errorRegistry;
                     }
                 {% endif %}

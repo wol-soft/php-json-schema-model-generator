@@ -5,17 +5,46 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\Support;
 
 use PHPUnit\Framework\TestCase;
+use ReflectionClass;
 
 final class DraftRunContextTest extends TestCase
 {
+    private array $registrations = [];
+
     protected function setUp(): void
     {
+        $this->registrations = (new ReflectionClass(DraftRunContext::class))->getStaticProperties();
+
         DraftRunContext::reset();
     }
 
     protected function tearDown(): void
     {
-        DraftRunContext::reset();
+        foreach ($this->registrations as $property => $value) {
+            (new ReflectionClass(DraftRunContext::class))->setStaticPropertyValue($property, $value);
+        }
+    }
+
+    /**
+     * PHPUnit registers the drafts of all tests before the first test is executed. Losing them generates the classes
+     * of every test executed afterwards with the default draft instead of the draft of the test.
+     */
+    public function testRegistrationsOfOtherTestsAreRestored(): void
+    {
+        DraftRunContext::registerDraftForDataName('OtherClass', 'method', 'Draft 07', JsonSchemaDraft::DRAFT_07);
+        DraftRunContext::registerSkipForMethod('OtherClass', 'skippedMethod');
+
+        $test = new self('testResetClearsAllRegisteredDrafts');
+        $test->setUp();
+        $this->assertNull(DraftRunContext::getDraftForDataName('OtherClass', 'method', 'Draft 07'));
+        $this->assertFalse(DraftRunContext::shouldSkipMethod('OtherClass', 'skippedMethod'));
+
+        $test->tearDown();
+        $this->assertSame(
+            JsonSchemaDraft::DRAFT_07,
+            DraftRunContext::getDraftForDataName('OtherClass', 'method', 'Draft 07'),
+        );
+        $this->assertTrue(DraftRunContext::shouldSkipMethod('OtherClass', 'skippedMethod'));
     }
 
     public function testGetDraftForDataNameReturnsNullForUnregisteredKey(): void

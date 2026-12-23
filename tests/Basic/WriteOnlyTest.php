@@ -11,11 +11,6 @@ use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 
-/**
- * Class WriteOnlyTest
- *
- * @package PHPModelGenerator\Tests\Basic
- */
 #[ApplicableDrafts]
 class WriteOnlyTest extends AbstractPHPModelGeneratorTestCase
 {
@@ -131,6 +126,23 @@ class WriteOnlyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertArrayNotHasKey('writeOnlyTrue', $result);
         $this->assertArrayHasKey('writeOnlyFalse', $result);
         $this->assertArrayHasKey('noWriteOnly', $result);
+    }
+
+    /**
+     * The name of the PHP property (apiKey) differs from the name in the schema, which is the key of the output.
+     */
+    public function testWriteOnlyPropertyWithNormalizedNameIsExcludedFromSerialization(): void
+    {
+        $className = $this->generateClassFromFile(
+            'WriteOnlyNormalizedName.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+        );
+
+        $object = new $className(['api_key' => 'hidden', 'name' => 'visible', 'apiKey' => 'additional']);
+
+        $this->assertEquals(['name' => 'visible', 'apiKey' => 'additional'], $object->toArray());
+        $this->assertEquals(['name' => 'visible', 'apiKey' => 'additional'], $object->jsonSerialize());
+        $this->assertStringNotContainsString('hidden', $object->toJSON());
     }
 
     public function testWriteOnlySetterUpdatesInternalState(): void

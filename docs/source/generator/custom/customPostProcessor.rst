@@ -161,7 +161,9 @@ An exception thrown by the code of a hook leaves the model unchanged, also if th
 array item or a branch of a composition (compare
 `exceptions which are no validation errors <../../gettingStarted.html#exceptions-which-are-no-validation-errors>`__). A
 ``ValidationException`` is the result of a validation instead: a model which contains the model of the hook as a nested
-object evaluates it like the other errors of the nested object.
+object evaluates it like the other errors of the nested object. To report several errors, throw an error registry only
+if error collection is enabled: without error collection a registry is no validation result and leaves the model
+unchanged.
 
 A post processor which records the properties changed via the setters:
 

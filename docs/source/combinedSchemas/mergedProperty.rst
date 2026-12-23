@@ -73,7 +73,7 @@ Generated interface:
 
 A property of the merged class is required, so its getter isn't nullable, only if every object branch of the `anyOf` requires it: a value matching a single branch doesn't provide the properties which are required by the other branches only. If both branches of the example declare and require ``name``, ``getName()`` returns ``string``; if only the first one requires it, ``getName()`` keeps returning ``?string``. Each branch of an `allOf` applies to the value, so there a property is required as soon as one branch requires it.
 
-The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
+The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Branches which carry object keywords without ``"type": "object"`` (``{"required": ["name"]}``) accept every value which isn't an object as well, the annotation names them with ``mixed``: ``@return Company_Merged_Ceo|mixed``. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
 
 * Company.php
 * Company_Ceo.php
