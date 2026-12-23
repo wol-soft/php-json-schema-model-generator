@@ -76,8 +76,9 @@ abstract class AbstractUnevaluatedPropertiesValidator extends PropertyTemplateVa
                 RenderHelper::varExportArray(...),
                 $this->compositionScope->getDependentEvaluatedNamesByTrigger(),
             ),
+            truePatterns: array_keys($json['patternProperties'] ?? [], true, true),
         );
-        // No trigger-dependent patterns here, unlike the names above: a pattern match is credited
+        // No trigger-dependent patterns here, unlike the names above: a schema-valued pattern is credited
         // only through the class's own `_patternProperties` record, which a dependent subschema's
         // patternProperties never write into this class. See Schema::addDependentEvaluatedProperties().
         $this->templateValues['pcrePatterns'] = RenderHelper::varExportPcrePatterns(
@@ -109,8 +110,8 @@ abstract class AbstractUnevaluatedPropertiesValidator extends PropertyTemplateVa
 
     /**
      * Renders the argument expression for collectUnevaluatedKeys()'s declared-names list: the
-     * static list on its own when nothing is trigger-dependent, otherwise that list merged at
-     * runtime with the entries whose trigger property is present in the model data.
+     * static list, keys matched by true patterns and entries whose trigger property is present
+     * in the model data.
      *
      * `array_intersect_key` performs the presence test for every trigger at once, keeping the
      * emitted expression flat regardless of how many dependencies the schema declares.
@@ -120,12 +121,25 @@ abstract class AbstractUnevaluatedPropertiesValidator extends PropertyTemplateVa
      *
      * @param array<string, string> $dependentListsByTriggerKey Trigger name => PHP array literal
      * @param string                $dataVariable               The array whose keys are the present properties
+     * @param (string|int)[]        $truePatterns               Patterns whose boolean schema accepts every value
      */
     public static function buildNameListExpression(
         string $staticList,
         array $dependentListsByTriggerKey,
         string $dataVariable = '$modelData',
+        array $truePatterns = [],
     ): string {
+        // A true pattern has no validator writing to _patternProperties. Its matching keys are
+        // evaluated regardless of their values, without adding entries to the public accessor.
+        if ($truePatterns !== []) {
+            $lists = [$staticList];
+            foreach ($truePatterns as $pattern) {
+                $regex = var_export('/' . addcslashes((string) $pattern, '/') . '/', true);
+                $lists[] = "preg_grep($regex, array_keys($dataVariable)) ?: []";
+            }
+            $staticList = 'array_merge(' . implode(', ', $lists) . ')';
+        }
+
         if ($dependentListsByTriggerKey === []) {
             return $staticList;
         }

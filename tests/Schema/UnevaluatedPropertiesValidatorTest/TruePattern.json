@@ -1,0 +1,7 @@
+{
+  "type": "object",
+  "patternProperties": {
+    "^x-": true
+  },
+  "unevaluatedProperties": false
+}
