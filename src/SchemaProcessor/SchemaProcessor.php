@@ -62,12 +62,6 @@ class SchemaProcessor
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
     /**
-     * The signatures of the schemas of the merged classes by the target file of the class, see getMergedClassName()
-     *
-     * @var array<string, string>
-     */
-    private array $mergedClassSignatures = [];
-    /**
      * The merged classes of the keywords next to a reference by their target file, see
      * createObjectRefSiblingMergedSchema()
      *
@@ -112,6 +106,14 @@ class SchemaProcessor
     protected array $processedFileSchemas = [];
     /** @var string[] */
     protected array $generatedFiles = [];
+    /**
+     * The target files of all classes created in this run with the signature of the schema which claimed the file, see
+     * claimClassName(). A class claims its file when it is created, not when it is rendered, as the nested classes of a
+     * class are completed before the class itself.
+     *
+     * @var array<string, string>
+     */
+    private array $claimedClassFiles = [];
     /**
      * The roots which were skipped with a warning, keyed by file and pointer. A skipped root is not registered as a
      * processed schema, so a file which is referenced by another file is processed again by the reference.
@@ -295,6 +297,8 @@ class SchemaProcessor
         ) {
             return $this->processedSchema[$schemaSignature];
         }
+
+        $className = $this->claimClassName($classPath, $className, $jsonSchema, $schemaSignature, $initialClass);
 
         $schema = new Schema(
             $this->getTargetFileName($classPath, $className),
@@ -526,6 +530,65 @@ class SchemaProcessor
     }
 
     /**
+     * Several schemas of one class may declare the same property with different objects (the branches of a
+     * composition, the schemas of schema dependencies), and a class name which is derived from the property name is
+     * the same for all of them. A name which is already taken by the class of another schema gets the signature of the
+     * schema appended, so the class processed first keeps the name it always had. The signature identifies the schema
+     * the same way the deduplication of the calling site does: a schema with the signature of the class which took the
+     * name is the same schema and keeps the name, the calling site shares the class (see getMergedClassName()).
+     *
+     * A name chosen by the schema author (see hasExplicitClassName()) and the name of an initial class are kept unless
+     * $keepExplicitName is false: the author addresses the class by its name. Their collision fails when the class is
+     * rendered, as before. A merged class gets the signature appended in any case: its name is derived from the
+     * property or the definition it is built for, the author never chose it for the merged class. Making
+     * ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable, so a custom
+     * generator would keep producing the colliding names. Appending the signature to every name derived inside a
+     * composition branch or a schema dependency was rejected as well: it would rename every such class, including all
+     * which never collide. Numbering the classes was rejected: a number depends on how many classes collided before,
+     * so adding a property could renumber the others.
+     */
+    private function claimClassName(
+        string $classPath,
+        string $className,
+        JsonSchema $namingSchema,
+        string $signature,
+        bool $initialClass = false,
+        bool $keepExplicitName = true,
+    ): string {
+        $claimingSignature = $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] ?? $signature;
+
+        if (
+            !$initialClass
+            && $claimingSignature !== $signature
+            && !($keepExplicitName && $this->hasExplicitClassName($namingSchema))
+        ) {
+            $className .= $signature;
+        }
+
+        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = $signature;
+
+        return $className;
+    }
+
+    /**
+     * Whether the class name of the schema is chosen by the schema author: a title, an $id, an $anchor or the key of a
+     * definition. The decision is taken from the schema rather than from the name, so it holds for a custom
+     * ClassNameGenerator as well.
+     */
+    private function hasExplicitClassName(JsonSchema $jsonSchema): bool
+    {
+        $json = $jsonSchema->getJson();
+
+        if (isset($json['title']) || isset($json['$id']) || isset($json['$anchor'])) {
+            return true;
+        }
+
+        $segments = explode('/', $jsonSchema->getPointer());
+
+        return count($segments) >= 2 && in_array($segments[count($segments) - 2], ['definitions', '$defs'], true);
+    }
+
+    /**
      * The signature of a reference and the keywords next to it. Equal JSON isn't enough: the same reference leads to
      * another definition in another file or below another $id, sharing a class would validate the object against the
      * wrong definition. The file is relative to the directory of the schemas, the signature may become a part of the
@@ -695,15 +758,12 @@ class SchemaProcessor
 
     /**
      * The name of a merged class: the name the class name generator derives, followed by the signature of the schema
-     * if a merged class of another schema took the name already. The generator names a merged class by the property or
-     * the definition only: the merged class of object keywords next to a reference on a property `x` and the one of a
-     * definition `x` consisting of a composition got the same name, as did the merged classes of a composition built
-     * for the object variant of a type list and for the property (the branches inherit the object type in the object
-     * variant only). The second class failed the generation ("already exists").
-     *
-     * Numbering the classes was rejected: a number depends on how many classes collided before, so adding a property
-     * could renumber the others. The signature depends on the schema only. Which of the colliding schemas keeps the
-     * plain name still depends on the order in which they are processed.
+     * if a class of another schema took the name already (see claimClassName()). The generator names a merged class by
+     * the property or the definition only: the merged class of object keywords next to a reference on a property `x`
+     * and the one of a definition `x` consisting of a composition got the same name, as did the merged classes of a
+     * composition built for the object variant of a type list and for the property (the branches inherit the object
+     * type in the object variant only). The second class failed the generation ("already exists"). Which of the
+     * colliding schemas keeps the plain name still depends on the order in which they are processed.
      */
     private function getMergedClassName(
         string $propertyName,
@@ -711,23 +771,18 @@ class SchemaProcessor
         string $classPath,
         string $signature,
     ): string {
-        $className = $this->generatorConfiguration->getClassNameGenerator()->getClassName(
-            $propertyName,
+        return $this->claimClassName(
+            $classPath,
+            $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+                $propertyName,
+                $propertySchema,
+                true,
+                $this->currentClassName,
+            ),
             $propertySchema,
-            true,
-            $this->currentClassName,
+            $signature,
+            keepExplicitName: false,
         );
-
-        $targetFile = $this->getTargetFileName($classPath, $className);
-
-        if (($this->mergedClassSignatures[$targetFile] ?? $signature) !== $signature) {
-            $className .= $signature;
-            $targetFile = $this->getTargetFileName($classPath, $className);
-        }
-
-        $this->mergedClassSignatures[$targetFile] = $signature;
-
-        return $className;
     }
 
     /**
