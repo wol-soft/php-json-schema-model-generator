@@ -62,12 +62,6 @@ class SchemaProcessor
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
     /**
-     * The signatures of the schemas of the merged classes by the target file of the class, see getMergedClassName()
-     *
-     * @var array<string, string>
-     */
-    private array $mergedClassSignatures = [];
-    /**
      * The merged classes of the keywords next to a reference by their target file, see
      * createObjectRefSiblingMergedSchema()
      *
@@ -112,6 +106,14 @@ class SchemaProcessor
     protected array $processedFileSchemas = [];
     /** @var string[] */
     protected array $generatedFiles = [];
+    /**
+     * The target files of all classes created in this run with the signature of the schema which claimed the file, see
+     * claimClassName(). A class claims its file when it is created, not when it is rendered, as the nested classes of a
+     * class are completed before the class itself.
+     *
+     * @var array<string, string>
+     */
+    private array $claimedClassFiles = [];
     /**
      * The roots which were skipped with a warning, keyed by file and pointer. A skipped root is not registered as a
      * processed schema, so a file which is referenced by another file is processed again by the reference.
@@ -295,6 +297,8 @@ class SchemaProcessor
         ) {
             return $this->processedSchema[$schemaSignature];
         }
+
+        $className = $this->claimClassName($classPath, $className, $jsonSchema, $schemaSignature, $initialClass);
 
         $schema = new Schema(
             $this->getTargetFileName($classPath, $className),
@@ -526,6 +530,65 @@ class SchemaProcessor
     }
 
     /**
+     * Several schemas of one class may declare the same property with different objects (the branches of a
+     * composition, the schemas of schema dependencies), and a class name which is derived from the property name is
+     * the same for all of them. A name which is already taken by the class of another schema gets the signature of the
+     * schema appended, so the class processed first keeps the name it always had. The signature identifies the schema
+     * the same way the deduplication of the calling site does: a schema with the signature of the class which took the
+     * name is the same schema and keeps the name, the calling site shares the class (see getMergedClassName()).
+     *
+     * A name chosen by the schema author (see hasExplicitClassName()) and the name of an initial class are kept unless
+     * $keepExplicitName is false: the author addresses the class by its name. Their collision fails when the class is
+     * rendered, as before. A merged class gets the signature appended in any case: its name is derived from the
+     * property or the definition it is built for, the author never chose it for the merged class. Making
+     * ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable, so a custom
+     * generator would keep producing the colliding names. Appending the signature to every name derived inside a
+     * composition branch or a schema dependency was rejected as well: it would rename every such class, including all
+     * which never collide. Numbering the classes was rejected: a number depends on how many classes collided before,
+     * so adding a property could renumber the others.
+     */
+    private function claimClassName(
+        string $classPath,
+        string $className,
+        JsonSchema $namingSchema,
+        string $signature,
+        bool $initialClass = false,
+        bool $keepExplicitName = true,
+    ): string {
+        $claimingSignature = $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] ?? $signature;
+
+        if (
+            !$initialClass
+            && $claimingSignature !== $signature
+            && !($keepExplicitName && $this->hasExplicitClassName($namingSchema))
+        ) {
+            $className .= $signature;
+        }
+
+        $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = $signature;
+
+        return $className;
+    }
+
+    /**
+     * Whether the class name of the schema is chosen by the schema author: a title, an $id, an $anchor or the key of a
+     * definition. The decision is taken from the schema rather than from the name, so it holds for a custom
+     * ClassNameGenerator as well.
+     */
+    private function hasExplicitClassName(JsonSchema $jsonSchema): bool
+    {
+        $json = $jsonSchema->getJson();
+
+        if (isset($json['title']) || isset($json['$id']) || isset($json['$anchor'])) {
+            return true;
+        }
+
+        $segments = explode('/', $jsonSchema->getPointer());
+
+        return count($segments) >= 2 && in_array($segments[count($segments) - 2], ['definitions', '$defs'], true);
+    }
+
+    /**
      * The signature of a reference and the keywords next to it. Equal JSON isn't enough: the same reference leads to
      * another definition in another file or below another $id, sharing a class would validate the object against the
      * wrong definition. The file is relative to the directory of the schemas, the signature may become a part of the
@@ -616,6 +679,8 @@ class SchemaProcessor
      * Gather all nested object properties and merge them together into a single merged property
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param bool $annotateProperty Whether the merged property makes up the annotation of $property, see
+     *                               AbstractCompositionValidatorFactory::branchesAnnotateTheProperty()
      *
      * @throws SchemaException
      */
@@ -624,10 +689,11 @@ class SchemaProcessor
         PropertyInterface $property,
         array $compositionProperties,
         JsonSchema $propertySchema,
+        bool $annotateProperty,
     ): ?PropertyInterface {
         $redirectToProperty = $this->redirectMergedProperty($compositionProperties);
         if ($redirectToProperty === null || $redirectToProperty instanceof PropertyInterface) {
-            if ($redirectToProperty) {
+            if ($redirectToProperty && $annotateProperty) {
                 $property->addTypeHintDecorator(new CompositionTypeHintDecorator($redirectToProperty));
             }
 
@@ -681,24 +747,23 @@ class SchemaProcessor
             )
         );
 
-        $property->addTypeHintDecorator(
-            new CompositionTypeHintDecorator($this->processedMergedProperties[$schemaSignature]),
-        );
+        if ($annotateProperty) {
+            $property->addTypeHintDecorator(
+                new CompositionTypeHintDecorator($this->processedMergedProperties[$schemaSignature]),
+            );
+        }
 
         return $this->processedMergedProperties[$schemaSignature];
     }
 
     /**
      * The name of a merged class: the name the class name generator derives, followed by the signature of the schema
-     * if a merged class of another schema took the name already. The generator names a merged class by the property or
-     * the definition only: the merged class of object keywords next to a reference on a property `x` and the one of a
-     * definition `x` consisting of a composition got the same name, as did the merged classes of a composition built
-     * for the object variant of a type list and for the property (the branches inherit the object type in the object
-     * variant only). The second class failed the generation ("already exists").
-     *
-     * Numbering the classes was rejected: a number depends on how many classes collided before, so adding a property
-     * could renumber the others. The signature depends on the schema only. Which of the colliding schemas keeps the
-     * plain name still depends on the order in which they are processed.
+     * if a class of another schema took the name already (see claimClassName()). The generator names a merged class by
+     * the property or the definition only: the merged class of object keywords next to a reference on a property `x`
+     * and the one of a definition `x` consisting of a composition got the same name, as did the merged classes of a
+     * composition built for the object variant of a type list and for the property (the branches inherit the object
+     * type in the object variant only). The second class failed the generation ("already exists"). Which of the
+     * colliding schemas keeps the plain name still depends on the order in which they are processed.
      */
     private function getMergedClassName(
         string $propertyName,
@@ -706,23 +771,18 @@ class SchemaProcessor
         string $classPath,
         string $signature,
     ): string {
-        $className = $this->generatorConfiguration->getClassNameGenerator()->getClassName(
-            $propertyName,
+        return $this->claimClassName(
+            $classPath,
+            $this->generatorConfiguration->getClassNameGenerator()->getClassName(
+                $propertyName,
+                $propertySchema,
+                true,
+                $this->currentClassName,
+            ),
             $propertySchema,
-            true,
-            $this->currentClassName,
+            $signature,
+            keepExplicitName: false,
         );
-
-        $targetFile = $this->getTargetFileName($classPath, $className);
-
-        if (($this->mergedClassSignatures[$targetFile] ?? $signature) !== $signature) {
-            $className .= $signature;
-            $targetFile = $this->getTargetFileName($classPath, $className);
-        }
-
-        $this->mergedClassSignatures[$targetFile] = $signature;
-
-        return $className;
     }
 
     /**
@@ -768,10 +828,17 @@ class SchemaProcessor
             $property->getNestedSchema()->onAllPropertiesResolved(
                 function () use ($property, $schema, $mergedPropertySchema): void {
                     foreach ($property->getNestedSchema()->getProperties() as $nestedProperty) {
+                        // Don't validate fields in merged properties. All fields were validated before corresponding
+                        // to the defined constraints of the composition property.
+                        // A property referencing a definition delegates to the property shared by every reference to
+                        // the definition: it is detached, removing the validators of a clone would remove them from
+                        // every property referencing the definition.
+                        $mergedProperty = $nestedProperty instanceof PropertyProxy
+                            ? $nestedProperty->detach()
+                            : clone $nestedProperty;
+
                         $mergedPropertySchema->addProperty(
-                        // don't validate fields in merged properties. All fields were validated before
-                        // corresponding to the defined constraints of the composition property.
-                            (clone $nestedProperty)->filterValidators(static fn(): bool => false),
+                            $mergedProperty->filterValidators(static fn(): bool => false),
                         );
                     }
                 },
@@ -1221,9 +1288,9 @@ class SchemaProcessor
     /**
      * Clone the provided property to transfer it to a schema. Sets the nullability and required
      * flag based on the composition processor used to set up the composition. Widens the type to
-     * mixed when the property is exclusive to one anyOf/oneOf/conditional branch and a path exists
-     * on which no branch declaring the property applies, preventing TypeError when raw input values
-     * of an arbitrary type are stored in the property slot.
+     * mixed when a path exists on which no anyOf/oneOf/conditional branch declaring the property
+     * applies, preventing TypeError when raw input values of an arbitrary type are stored in the
+     * property slot.
      */
     private function cloneTransferredProperty(
         PropertyInterface $property,
@@ -1274,7 +1341,7 @@ class SchemaProcessor
 
             if (
                 $this->hasImplicitUnconstrainedBranch($validator)
-                || $this->exclusiveBranchPropertyNeedsWidening($property->getName(), $sourceBranch, $wideningBranches)
+                || $this->branchPropertyNeedsWidening($property->getName(), $sourceBranch, $wideningBranches)
             ) {
                 $transferredProperty->setType(null, null, reset: true);
             }
@@ -1308,41 +1375,27 @@ class SchemaProcessor
     }
 
     /**
-     * Returns true when the property named $propertyName is exclusive to $sourceBranch and at
-     * least one other anyOf/oneOf branch allows additional properties (i.e. does NOT declare
-     * additionalProperties: false). In that case the property slot can receive an
-     * arbitrarily-typed raw input value from a non-matching branch, so the type hint is removed.
+     * Returns true when another anyOf/oneOf (or then/else) branch doesn't declare the property named $propertyName
+     * but allows additional properties (i.e. does NOT declare additionalProperties: false). While only such a branch
+     * applies, the property slot receives the raw input value of any type, so the type hint is removed.
      *
-     * Returns false when the property appears in another branch too (Schema::addProperty handles
-     * that via type merging) or when all other branches have additionalProperties: false (making
-     * the property mutually exclusive with the other branches' properties).
+     * A property which other branches declare as well is no exception: Schema::addProperty merges the types of the
+     * declaring branches only. Skipping the widening as soon as another branch declares the property was rejected:
+     * oneOf [{owner: string}, {owner: string}, {}] then typed the property as string, and the valid input
+     * {"owner": 5} matching the third branch made the getter throw a TypeError.
+     *
+     * Returns false when every other branch declares the property or doesn't allow additional properties (the
+     * property can't be present while only such a branch applies).
      *
      * @param CompositionPropertyDecorator[] $allBranches
      */
-    private function exclusiveBranchPropertyNeedsWidening(
+    private function branchPropertyNeedsWidening(
         string $propertyName,
         CompositionPropertyDecorator $sourceBranch,
         array $allBranches,
     ): bool {
         foreach ($allBranches as $branch) {
-            if ($branch === $sourceBranch) {
-                continue;
-            }
-
-            $branchPropertyNames = $branch->getNestedSchema()
-                ? array_map(
-                    static fn(PropertyInterface $branchProperty): string => $branchProperty->getName(),
-                    $branch->getNestedSchema()->getProperties(),
-                )
-                : [];
-
-            if (in_array($propertyName, $branchPropertyNames, true)) {
-                return false;
-            }
-        }
-
-        foreach ($allBranches as $branch) {
-            if ($branch === $sourceBranch) {
+            if ($branch === $sourceBranch || $branch->getNestedSchema()?->getProperty($propertyName) !== null) {
                 continue;
             }
 

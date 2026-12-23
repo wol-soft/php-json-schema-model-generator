@@ -106,6 +106,29 @@ class RenderHelper
     }
 
     /**
+     * The statements which use the traits of a class. A trait with adaptations needs a statement of its own.
+     */
+    public function renderTraits(Schema $schema): string
+    {
+        $statements = [];
+        $traitsWithoutAdaptation = array_filter(
+            $schema->getTraits(),
+            static fn(string $trait): bool => $schema->getTraitAdaptations($trait) === [],
+        );
+
+        if ($traitsWithoutAdaptation !== []) {
+            $statements[] = 'use ' . $this->joinClassNames($traitsWithoutAdaptation) . ';';
+        }
+
+        foreach (array_diff($schema->getTraits(), $traitsWithoutAdaptation) as $trait) {
+            $statements[] = 'use ' . $this->getSimpleClassName($trait) . " {\n    "
+                . join(";\n    ", $schema->getTraitAdaptations($trait)) . ";\n}";
+        }
+
+        return join("\n", $statements);
+    }
+
+    /**
      * Resolve all associated decorators of a property. Nothing is rendered if the decorators leave the value as it is:
      * a decorator may decide by the type of the property, which is final at render time only (the numeric cast of a
      * property which holds no number). Rendering the assignment was rejected: `$value = $value;` in every such place.
@@ -126,6 +149,22 @@ class RenderHelper
         }
 
         return self::indent('$value = ' . $decoratedValue . ';', $indentLevel);
+    }
+
+    /**
+     * Applies $expression, which reads the variable `$value`, to $input: the operand of a decorator, whose input is the
+     * expression of the previous decorator of the property.
+     *
+     * The first decorator transforms the variable itself and needs no call. It is parenthesized as the next decorator
+     * may nest it into a ternary. Any other input is handed to a closure, which evaluates it once. Replacing `$value`
+     * inside of the expression by the input was rejected: the expression reads the value several times, a nested object
+     * would be instantiated for each of them.
+     */
+    public static function applyToValue(string $expression, string $input): string
+    {
+        return $input === '$value'
+            ? "($expression)"
+            : "(static fn(mixed \$value): mixed => $expression)($input)";
     }
 
     /**
@@ -216,6 +255,20 @@ class RenderHelper
     }
 
     /**
+     * The expression for the error registry a validation error is added to. The registry is created with the first
+     * error: it is an exception, PHP builds its stack trace when it is created. Creating it before a value is validated
+     * was rejected: a valid model paid for the trace of each scope which collects errors (the model, each item of an
+     * array, each branch of a composition) and kept the registry, which holds the trace.
+     */
+    public function errorRegistry(): string
+    {
+        return sprintf(
+            '($this->_errorRegistry ??= new %s())',
+            $this->getSimpleClassName($this->generatorConfiguration->getErrorRegistryClass()),
+        );
+    }
+
+    /**
      * The code which reports a failed validation: the exception is added to the error registry with error collection,
      * thrown otherwise. The exception of a composition is preceded by the code which locates the errors of its
      * branches (AbstractComposedPropertyValidator::getBranchErrorLocationCode()).
@@ -256,7 +309,7 @@ class RenderHelper
 
         return ($branchErrorLocation === '' ? '' : "$branchErrorLocation\n\n")
             . ($this->generatorConfiguration->collectErrors()
-                ? "\$this->_errorRegistry->addError($exceptionConstructor);"
+                ? "{$this->errorRegistry()}->addError($exceptionConstructor);"
                 : "throw $exceptionConstructor;");
     }
 
@@ -344,6 +397,15 @@ class RenderHelper
 
         if ($nullable && !in_array('mixed', $parts, true) && !in_array('null', $parts, true)) {
             $parts[] = 'null';
+        }
+
+        // The annotation follows the nullability of the declaration (getType()), also when the hint names null: a
+        // required string whose composition branch declares the type list ["string", "null"] is no `string|null`.
+        // Dropping null from the hint of the property was rejected: the hint of the items of an array keeps the null
+        // its items allow (`string[]|null[]`), and the nullability of a declaration depends on the configuration
+        // (implicit null), which only the render helper knows.
+        if (!$nullable && $type && !array_intersect(['null', 'mixed'], $type->getNames())) {
+            $parts = array_diff($parts, ['null']);
         }
 
         return implode('|', $parts);
@@ -665,16 +727,22 @@ class RenderHelper
     }
 
     /**
+     * The code of a generated file as it is written to the disk. Shared by every renderer which writes a file (the
+     * RenderJob and the builder, companion and enum post processors), all of them render through the same template
+     * engine.
+     */
+    public static function finalizeCode(string $code): string
+    {
+        return FunctionImporter::addImports(self::collapseBlankLines($code));
+    }
+
+    /**
      * The template engine only removes {% %} tags themselves, not the surrounding whitespace/newline of the line
      * they occupy, so a tag placed alone on its own line (the common case for {% if %}/{% foreach %}) leaves a
      * whitespace-only line behind in the rendered output. Normalize those away instead of restructuring every
      * template to avoid a tag ever sitting alone on a line, which would make the templates themselves far less
      * readable. Also drops blank lines directly after an opening brace or directly before a closing one, which
      * PSR-12 disallows regardless of how they got there.
-     *
-     * Shared by every renderer that writes a class file to disk (the main RenderJob, and the
-     * Builder/Companion/Enum post processors), since every one of them renders through the same templating engine
-     * and is subject to the same artifact.
      */
     public static function collapseBlankLines(string $code): string
     {

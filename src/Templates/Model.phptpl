@@ -32,7 +32,7 @@ use PHPModelGenerator\Accessor\Meta;
 {% endforeach %}
 class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ viewHelper.joinClassNames(schema.getInterfaces()) }}{% endif %}
 {
-    {% if schema.getTraits() %}use {{ viewHelper.joinClassNames(schema.getTraits()) }};{% endif %}
+    {% if schema.getTraits() %}{{ viewHelper.indent(viewHelper.renderTraits(schema), 1) }}{% endif %}
 
     {% foreach schema.getProperties() as property %}
         {% foreach property.getAttributes() as attribute %}
@@ -52,8 +52,8 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
 
     {% if generatorConfiguration.collectErrors() %}
         #[Internal]
-        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} Collect all validation errors */
-        protected {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} $_errorRegistry;
+        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}|null Collects all validation errors, null as long as there is none */
+        protected ?{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} $_errorRegistry = null;
     {% endif %}
 
     /**
@@ -65,10 +65,6 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
      */
     public function __construct(array $rawModelDataInput = [])
     {
-        {% if generatorConfiguration.collectErrors() %}
-            $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
-        {% endif %}
-
         {{ viewHelper.indent(schemaHookResolver.resolveConstructorBeforeValidationHook(), 2) }}
 
         {% if schema.getBaseValidators() %}
@@ -86,7 +82,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
         {% endforeach %}
 
         {% if generatorConfiguration.collectErrors() %}
-            if (count($this->_errorRegistry->getErrors())) {
+            if ($this->_errorRegistry?->getErrors()) {
                 throw $this->_errorRegistry;
             }
         {% endif %}
@@ -217,7 +213,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
                     $value = $modelData[{{ viewHelper.exportScalar(property.getName()) }}] = ${{ property.getAttribute(true) }};
 
                     {% if generatorConfiguration.collectErrors() %}
-                        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                        $this->_errorRegistry = null;
                     {% endif %}
 
                     {{ viewHelper.indent(setterValidationRenderer.render(property), 2) }}

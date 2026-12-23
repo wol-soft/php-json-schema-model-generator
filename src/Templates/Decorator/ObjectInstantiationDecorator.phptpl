@@ -6,17 +6,14 @@
         {% if nestedProperty %}
             {{ viewHelper.validationError(nestedValidator) }}
         {% else %}
-            {% if generatorConfiguration.collectErrors() %}
-                $nestedValidationErrors = $instantiationException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
-                    ? $instantiationException->getErrors()
-                    : [$instantiationException];
+            {# without error collection the exception isn't caught at all, see ObjectInstantiationDecorator::decorate() #}
+            $nestedValidationErrors = $instantiationException instanceof \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface
+                ? $instantiationException->getErrors()
+                : [$instantiationException];
 
-                foreach ($nestedValidationErrors as $nestedValidationError) {
-                    $this->_errorRegistry->addError($nestedValidationError);
-                }
-            {% else %}
-                throw $instantiationException;
-            {% endif %}
+            foreach ($nestedValidationErrors as $nestedValidationError) {
+                {{ viewHelper.errorRegistry() }}->addError($nestedValidationError);
+            }
         {% endif %}
 
         {% if generatorConfiguration.collectErrors() %}

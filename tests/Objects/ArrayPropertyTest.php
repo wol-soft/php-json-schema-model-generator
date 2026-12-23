@@ -1559,4 +1559,45 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
             'Error Collection' => [true],
         ];
     }
+
+    /**
+     * The numbers and the objects of an array are converted without a call of a closure for each item. A nested object
+     * which is invalid throws its own exception, the exception is not caught only to throw it again.
+     */
+    public function testItemsAreConvertedInPlace(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ItemsConvertedInPlace.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $object = new $className(['prices' => [1, 2.5], 'owners' => [['age' => 42], []]]);
+        $this->assertSame([1.0, 2.5], $object->getPrices());
+        $this->assertSame(42, $object->getOwners()[0]->getAge());
+        $this->assertNull($object->getOwners()[1]->getAge());
+
+        // the only closures copy the items of both arrays, once for each array
+        $code = str_replace(
+            '$items = array_map(static fn(mixed $item): mixed => $item, $items);',
+            '',
+            file_get_contents((new ReflectionClass($className))->getFileName()),
+            $copies,
+        );
+        $this->assertSame(2, $copies);
+        $this->assertStringNotContainsString('fn(', $code);
+
+        try {
+            new $className(['owners' => [['age' => 42], ['age' => 'old']]]);
+            $this->fail('No exception thrown for the invalid owner');
+        } catch (InvalidItemException $exception) {
+            $this->assertSame(
+                <<<'MSG'
+                Invalid items in array 'owners':
+                  - invalid item #1
+                    * Invalid type for 'age': requires 'int', got 'string'
+                MSG,
+                $exception->getMessage(),
+            );
+        }
+    }
 }

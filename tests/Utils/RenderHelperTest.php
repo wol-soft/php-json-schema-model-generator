@@ -193,7 +193,9 @@ class RenderHelperTest extends TestCase
             . "(\$value ?? null, ...['Person', '', 2]))->withPlaceholderPropertyName()";
 
         $this->assertSame(
-            $collectErrors ? "\$this->_errorRegistry->addError($constructor);" : "throw $constructor;",
+            $collectErrors
+                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                : "throw $constructor;",
             $renderHelper->validationError($baseValidator),
         );
 
@@ -207,7 +209,9 @@ class RenderHelperTest extends TestCase
             . "(\$value ?? null, ...['name', '', 2])";
 
         $this->assertSame(
-            $collectErrors ? "\$this->_errorRegistry->addError($constructor);" : "throw $constructor;",
+            $collectErrors
+                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                : "throw $constructor;",
             $renderHelper->validationError($propertyValidator),
         );
     }
@@ -268,5 +272,29 @@ class RenderHelperTest extends TestCase
             'direct exception' => [false],
             'collect errors' => [true],
         ];
+    }
+
+    /**
+     * The decorators of a property are nested into each other. The expression of a decorator has to stay valid inside
+     * of a ternary, and evaluates its input once (an input which instantiates an object must not create two of them).
+     */
+    public function testApplyToValue(): void
+    {
+        $increment = '$value > 1 ? $value + 1 : $value';
+
+        $plain = RenderHelper::applyToValue($increment, '$value');
+        $this->assertSame('($value > 1 ? $value + 1 : $value)', $plain);
+
+        $nested = RenderHelper::applyToValue($increment, $plain);
+        $this->assertSame(
+            '(static fn(mixed $value): mixed => $value > 1 ? $value + 1 : $value)(($value > 1 ? $value + 1 : $value))',
+            $nested,
+        );
+
+        $evaluate = static fn(string $code, int $value): mixed => eval("return $code;");
+        $this->assertSame(3, $evaluate($plain, 2));
+        $this->assertSame(4, $evaluate($nested, 2));
+        $this->assertSame(1, $evaluate($nested, 1));
+        $this->assertSame(4, $evaluate("is_null($nested) ? 0 : $nested", 2));
     }
 }

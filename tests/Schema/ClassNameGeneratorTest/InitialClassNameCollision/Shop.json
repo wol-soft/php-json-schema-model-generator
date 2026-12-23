@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "registeredOwner": {
+      "$ref": "Shop_Owner.json"
+    },
+    "owner": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ]
+    }
+  }
+}
