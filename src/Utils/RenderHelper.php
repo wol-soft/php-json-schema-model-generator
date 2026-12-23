@@ -722,8 +722,7 @@ class RenderHelper
      */
     public static function finalizeCode(string $code): string
     {
-        // The classes first: the imports of the functions are placed behind the imports of the classes
-        return FunctionImporter::addImports(ClassImporter::addImports(self::collapseBlankLines($code)));
+        return FunctionImporter::addImports(self::collapseBlankLines($code));
     }
 
     /**
