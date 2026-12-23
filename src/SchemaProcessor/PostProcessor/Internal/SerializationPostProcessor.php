@@ -757,19 +757,20 @@ class SerializationPostProcessor extends PostProcessor
         Schema $schema,
         GeneratorConfiguration $generatorConfiguration,
     ): void {
-        $writeOnlyAttributes = array_map(
-            static fn(PropertyInterface $property): string => $property->getAttribute(true),
+        // The keys of the serialized data are the names of the schema, not the names of the PHP properties
+        $writeOnlyNames = array_map(
+            static fn(PropertyInterface $property): string => $property->getName(),
             array_filter(
                 $schema->getProperties(),
                 static fn(PropertyInterface $property): bool => $property->isWriteOnly(),
             ),
         );
 
-        if (!$writeOnlyAttributes) {
+        if (!$writeOnlyNames) {
             return;
         }
 
-        $keysExport = RenderHelper::varExportArray(array_values($writeOnlyAttributes));
+        $keysExport = RenderHelper::varExportArray(array_values($writeOnlyNames));
 
         $schema->addSchemaHook(
             new class ($keysExport) implements SerializationHookInterface
