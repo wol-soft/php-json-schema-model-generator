@@ -1,0 +1,73 @@
+{
+  "$id": "Person",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "age": {
+      "type": "integer"
+    },
+    "active": {
+      "type": "boolean"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "nameOrId": {
+      "type": [
+        "string",
+        "integer"
+      ]
+    },
+    "untyped": {},
+    "homeAddress": {
+      "$ref": "#/definitions/address"
+    },
+    "workAddress": {
+      "$ref": "#/definitions/address"
+    },
+    "pets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "species": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "color": {
+      "type": "string",
+      "enum": [
+        "red",
+        "green"
+      ]
+    },
+    "level": {
+      "type": "integer",
+      "enum": [
+        1.0,
+        2
+      ],
+      "enum-map": {
+        "low": 1.0,
+        "high": 2
+      }
+    }
+  },
+  "definitions": {
+    "address": {
+      "type": "object",
+      "properties": {
+        "street": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}
