@@ -16,7 +16,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
         $matchedIndices = [];
     {% endif %}
 
-    foreach ($items as $index => &$value) {
+    foreach ($items as $index => {% if viewHelper.mayModifyItems(property) %}&{% endif %}$value) {
         try {
             {% if generatorConfiguration.collectErrors() %}
                 $this->_errorRegistry = null;

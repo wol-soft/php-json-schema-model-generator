@@ -15,6 +15,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\FormatValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
+use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -51,6 +52,7 @@ class RenderHelperTest extends TestCase
         $read = $createProperty();
         $read->addValidator(new PropertyValidator($read, '$value === 1', MinPropertiesException::class));
         $read->addValidator(new FormatValidator($read, new FormatValidatorFromRegEx('/a/')));
+        $read->addValidator(new UniqueItemsValidator($read));
 
         $this->assertFalse($renderHelper->mayModifyItems($plain));
         $this->assertFalse($renderHelper->mayModifyItems($read));

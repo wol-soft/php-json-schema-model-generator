@@ -13,12 +13,9 @@ use PHPModelGenerator\Model\PropertyValidationMethod;
 use PHPModelGenerator\Model\ReservedMethodName;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
-use PHPModelGenerator\Model\Validator\ContentValidator;
 use PHPModelGenerator\Model\Validator\ExtractedMethodValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
-use PHPModelGenerator\Model\Validator\FormatValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
-use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 
@@ -173,11 +170,15 @@ class RenderHelper
     /**
      * Whether validating the items of an array by the given properties may write to the items: a filter, an object
      * instantiation or a cast replaces the item, an array or a composition may do so for its own items. Only the checks
-     * known to read the value are excluded, any other validator (e.g. one added by a custom post processor) counts as
-     * writing.
+     * known to read the value are excluded (see PlainCondition), any other validator (e.g. one added by a custom post
+     * processor) counts as writing.
+     *
+     * Items which may be written are copied, as an item may be a reference provided by the caller, and iterated by
+     * reference. Items which are only read need neither: each iteration by reference allocates a reference for the
+     * item, which stays in the array of the model.
      *
      * Listing the writing validators instead was rejected: a validator missing in the list would write into the
-     * variable of a caller who provides an item as reference.
+     * variable of a caller who provides an item as reference, or the item it writes would be lost.
      *
      * @param PropertyInterface|PropertyInterface[] $itemProperties
      */
@@ -189,13 +190,7 @@ class RenderHelper
             }
 
             foreach ($itemProperty->getValidators() as $validator) {
-                $validator = $validator->getValidator();
-
-                if (
-                    !$validator instanceof PropertyValidator
-                    && !$validator instanceof FormatValidator
-                    && !$validator instanceof ContentValidator
-                ) {
+                if (!PlainCondition::isUsedBy($validator->getValidator())) {
                     return true;
                 }
             }

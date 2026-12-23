@@ -1,0 +1,70 @@
+{
+  "type": "object",
+  "properties": {
+    "words": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "pattern": "^[a-z]+$",
+        "format": "evenLength"
+      }
+    },
+    "sizes": {
+      "type": "array",
+      "items": {
+        "enum": [
+          "s",
+          "m"
+        ]
+      }
+    },
+    "counts": {
+      "type": "array",
+      "items": {
+        "type": "integer"
+      }
+    },
+    "names": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "filter": "trim"
+      }
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "matrix": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "integer"
+        }
+      }
+    },
+    "marked": {
+      "type": "array",
+      "contains": {
+        "const": "mark"
+      }
+    },
+    "trimmed": {
+      "type": "array",
+      "contains": {
+        "type": "string",
+        "filter": "trim",
+        "minLength": 2
+      }
+    }
+  }
+}
