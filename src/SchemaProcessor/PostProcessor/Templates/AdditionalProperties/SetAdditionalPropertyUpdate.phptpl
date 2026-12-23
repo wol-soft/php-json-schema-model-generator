@@ -29,7 +29,7 @@
 
 {% if generatorConfiguration.collectErrors() %}
     {% if schema.getBaseValidators() or schema.getPostCompositionValidators() %}
-        if (count($this->_errorRegistry->getErrors())) {
+        if ($this->_errorRegistry?->getErrors()) {
             throw $this->_errorRegistry;
         }
     {% endif %}

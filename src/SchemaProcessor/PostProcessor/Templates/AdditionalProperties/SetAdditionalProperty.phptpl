@@ -17,7 +17,7 @@ private function _setAdditionalProperty(
     }
 
     {% if generatorConfiguration.collectErrors() %}
-        $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+        $this->_errorRegistry = null;
     {% endif %}
 
     {% if schema.hasMethod('_prepareBranchFilteredValues') %}

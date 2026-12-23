@@ -221,6 +221,20 @@ class RenderHelper
     }
 
     /**
+     * The expression for the error registry a validation error is added to. The registry is created with the first
+     * error: it is an exception, PHP builds its stack trace when it is created. Creating it before a value is validated
+     * was rejected: a valid model paid for the trace of each scope which collects errors (the model, each item of an
+     * array, each branch of a composition) and kept the registry, which holds the trace.
+     */
+    public function errorRegistry(): string
+    {
+        return sprintf(
+            '($this->_errorRegistry ??= new %s())',
+            $this->getSimpleClassName($this->generatorConfiguration->getErrorRegistryClass()),
+        );
+    }
+
+    /**
      * The code which reports a failed validation: the exception is added to the error registry with error collection,
      * thrown otherwise. The exception of a composition is preceded by the code which locates the errors of its
      * branches (AbstractComposedPropertyValidator::getBranchErrorLocationCode()).
@@ -261,7 +275,7 @@ class RenderHelper
 
         return ($branchErrorLocation === '' ? '' : "$branchErrorLocation\n\n")
             . ($this->generatorConfiguration->collectErrors()
-                ? "\$this->_errorRegistry->addError($exceptionConstructor);"
+                ? "{$this->errorRegistry()}->addError($exceptionConstructor);"
                 : "throw $exceptionConstructor;");
     }
 
