@@ -6,6 +6,7 @@ namespace PHPModelGenerator\PropertyProcessor\Decorator\Property;
 
 use PHPModelGenerator\Model\Property\CompositionPropertyDecorator;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Utils\RenderHelper;
 
 /**
  * Stores a number in the PHP type of the property, before the property is validated. The type is read when the code
@@ -24,10 +25,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
  * the type, so every place which changed the type had to remove or add casts again.
  *
  * The upper bound of an int is 2^63, the first float beyond PHP_INT_MAX; comparing against PHP_INT_MAX was rejected,
- * the constant is converted to the float 2^63 for the comparison and 2^63 would pass and overflow. The cast is an
- * immediately invoked closure: the decorators of a property are nested into each other (the input is the expression of
- * the previous decorator), a bare ternary would be nested unparenthesized into the ternary of another decorator (a
- * fatal error) and evaluate its input expression several times.
+ * the constant is converted to the float 2^63 for the comparison and 2^63 would pass and overflow.
  */
 class NumericCastDecorator implements PropertyDecoratorInterface
 {
@@ -48,10 +46,13 @@ class NumericCastDecorator implements PropertyDecoratorInterface
             return $input;
         }
 
-        return $holdsInt
-            ? '(static fn(mixed $value): mixed => is_float($value) && floor($value) === $value'
-                . ' && $value >= -9.2233720368547758E+18 && $value < 9.2233720368547758E+18'
-                . " ? (int) \$value : \$value)($input)"
-            : "(static fn(mixed \$value): mixed => is_int(\$value) ? (float) \$value : \$value)($input)";
+        return RenderHelper::applyToValue(
+            $holdsInt
+                ? 'is_float($value) && floor($value) === $value'
+                    . ' && $value >= -9.2233720368547758E+18 && $value < 9.2233720368547758E+18'
+                    . ' ? (int) $value : $value'
+                : 'is_int($value) ? (float) $value : $value',
+            $input,
+        );
     }
 }

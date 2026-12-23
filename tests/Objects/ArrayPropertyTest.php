@@ -26,6 +26,7 @@ use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 
 #[ApplicableDrafts]
 class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -1486,5 +1487,41 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['tags' => [['2020-10-10']]]);
         $this->assertEquals([[new DateTime('2020-10-10')]], $object->getTags());
         $this->assertSame(['tags' => [['20201010']]], $object->toArray());
+    }
+
+    /**
+     * The numbers and the objects of an array are converted without a call of a closure for each item. A nested object
+     * which is invalid throws its own exception, the exception is not caught only to throw it again.
+     */
+    public function testItemsAreConvertedInPlace(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ItemsConvertedInPlace.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $object = new $className(['prices' => [1, 2.5], 'owners' => [['age' => 42], []]]);
+        $this->assertSame([1.0, 2.5], $object->getPrices());
+        $this->assertSame(42, $object->getOwners()[0]->getAge());
+        $this->assertNull($object->getOwners()[1]->getAge());
+
+        $this->assertStringNotContainsString(
+            'fn(',
+            file_get_contents((new ReflectionClass($className))->getFileName()),
+        );
+
+        try {
+            new $className(['owners' => [['age' => 42], ['age' => 'old']]]);
+            $this->fail('No exception thrown for the invalid owner');
+        } catch (InvalidItemException $exception) {
+            $this->assertSame(
+                <<<'MSG'
+                Invalid items in array 'owners':
+                  - invalid item #1
+                    * Invalid type for 'age': requires 'int', got 'string'
+                MSG,
+                $exception->getMessage(),
+            );
+        }
     }
 }

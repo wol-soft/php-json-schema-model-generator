@@ -129,6 +129,22 @@ class RenderHelper
     }
 
     /**
+     * Applies $expression, which reads the variable `$value`, to $input: the operand of a decorator, whose input is the
+     * expression of the previous decorator of the property.
+     *
+     * The first decorator transforms the variable itself and needs no call. It is parenthesized as the next decorator
+     * may nest it into a ternary. Any other input is handed to a closure, which evaluates it once. Replacing `$value`
+     * inside of the expression by the input was rejected: the expression reads the value several times, a nested object
+     * would be instantiated for each of them.
+     */
+    public static function applyToValue(string $expression, string $input): string
+    {
+        return $input === '$value'
+            ? "($expression)"
+            : "(static fn(mixed \$value): mixed => $expression)($input)";
+    }
+
+    /**
      * Indent every line of $code but the first by $indentLevel additional levels of 4 spaces. The first line is
      * left untouched as it directly follows the calling context's own leading whitespace, which already puts it at
      * the correct column - only the continuation lines of a multi-line snippet need to be shifted to match.
