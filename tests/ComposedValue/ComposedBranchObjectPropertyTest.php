@@ -139,6 +139,36 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $other = new $className(['c' => 1, 'owner' => ['free' => true]]);
         $this->assertSame(['free' => true], $other->getOwner());
 
+        // A property declared by a single branch object holds any value: the second branch fails, its id stays as
+        // provided
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getId'));
+        $failedBranch = new $className(['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 'x']]);
+        $this->assertSame('Ann', $failedBranch->getOwner()->getName());
+        $this->assertSame('x', $failedBranch->getOwner()->getId());
+        $this->assertSame(['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 'x']], $failedBranch->toArray());
+
+        // An address declared by both branch objects holds the object of either class, the object of the second
+        // branch while both branches apply
+        $personAddressClass = $this->getReturnTypeNames("{$className}_Person", 'getAddress')[0];
+        $companyAddressClass = $this->getReturnTypeNames("{$className}_Company", 'getAddress')[0];
+        $this->assertEqualsCanonicalizing(
+            [$personAddressClass, $companyAddressClass, 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getAddress'),
+        );
+        $personAddress = new $className(['a' => 1, 'owner' => ['name' => 'Ann', 'address' => ['street' => 'Main']]]);
+        $this->assertSame($personAddressClass, $personAddress->getOwner()->getAddress()::class);
+        $this->assertSame('Main', $personAddress->getOwner()->getAddress()->getStreet());
+
+        $bothAddresses = new $className(
+            [
+                'a' => 1,
+                'b' => 2,
+                'owner' => ['name' => 'Ann', 'id' => 5, 'address' => ['street' => 'Main', 'zip' => 1]],
+            ],
+        );
+        $this->assertSame($companyAddressClass, $bothAddresses->getOwner()->getAddress()::class);
+        $this->assertSame(1, $bothAddresses->getOwner()->getAddress()->getZip());
+
         // An update which lets another branch succeed provides the properties of its object
         $person->populate(['b' => 2, 'owner' => ['id' => 7]]);
         $this->assertSame($mergedClassName, $person->getOwner()::class);
@@ -181,6 +211,18 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Ann', $object->getOwner()->getName());
         $this->assertSame(5, $object->getOwner()->getId());
         $this->assertSame(['owner' => ['name' => 'Ann', 'id' => 5]], $object->toArray());
+
+        // Both branch objects apply and declare an address: the merged object holds the object of the second branch
+        $companyAddressClass = $this->getReturnTypeNames("{$className}_Company", 'getAddress')[0];
+        $this->assertEqualsCanonicalizing(
+            [$this->getReturnTypeNames("{$className}_Person", 'getAddress')[0], $companyAddressClass, 'null'],
+            $this->getReturnTypeNames("{$className}_Merged_Owner", 'getAddress'),
+        );
+        $address = new $className(
+            ['owner' => ['name' => 'Ann', 'id' => 5, 'address' => ['street' => 'Main', 'zip' => 1]]],
+        );
+        $this->assertSame($companyAddressClass, $address->getOwner()->getAddress()::class);
+        $this->assertSame(1, $address->getOwner()->getAddress()->getZip());
 
         // An update which evaluates only the first branch answers the second one from its known state: the merged
         // object keeps the values the object of the second branch produced

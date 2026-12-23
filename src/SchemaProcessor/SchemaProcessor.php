@@ -45,6 +45,7 @@ use PHPModelGenerator\Utils\BranchFilterScope;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
+use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\ReservedClassNames;
 
 class SchemaProcessor
@@ -852,12 +853,27 @@ class SchemaProcessor
 
     /**
      * The properties are transferred once the properties of every nested schema are resolved: whether a property of
-     * the merged class is required depends on all nested schemas. A value matching a single anyOf composition
-     * property doesn't provide the properties only the other composition properties require, so a property is
-     * required only if every nested schema requires it. Each allOf composition property applies to the value, so a
-     * property required by a single nested schema is always provided. Keeping the required flag of the first nested
-     * schema declaring the property was rejected: it types a getter as not nullable which returns null for a value
-     * matching an anyOf composition property which doesn't declare the property.
+     * the merged class is required and which values it holds depends on all nested schemas. A value matching a single
+     * anyOf composition property is validated by the nested schema of this composition property only, each allOf
+     * composition property applies to the value.
+     *
+     * A property is required if the nested schemas which don't require it can't make up the composition properties
+     * applying to a value: for anyOf if every nested schema requires it, for allOf if a single one does. Keeping the
+     * required flag of the first nested schema declaring the property was rejected: it types a getter as not nullable
+     * which returns null for a value matching an anyOf composition property which doesn't declare the property.
+     *
+     * A property is typed only if a nested schema which declares it applies to every value, as the merged class
+     * doesn't validate its values: a value of the property is kept as provided while only nested schemas apply which
+     * don't declare it (a nested schema which doesn't allow additional properties can't hold it). Typing the property
+     * by its declarations was rejected: the getter threw a TypeError for a value invalid for the declaring nested
+     * schema (anyOf [{a: string}, {b: integer}] with {"a": "x", "b": "y"}), and the class of a declared object was
+     * instantiated with a value the declaring nested schema rejects, failing a valid value.
+     *
+     * A typed property holds the value of any declaring nested schema which applies, so the types of the declarations
+     * are united: different objects are held as the object of the class of either declaration. Keeping the type of
+     * the first declaration was rejected: the getter threw a TypeError for the object of another declaration. An
+     * intersection for allOf was rejected as well: the value is the output of a single declaration (an object of its
+     * class, the value its filter transformed), which other declarations don't produce.
      *
      * @param PropertyInterface[] $compositionProperties
      */
@@ -871,42 +887,75 @@ class SchemaProcessor
             $compositionProperties,
         )));
         $unresolvedSchemas = count($nestedSchemas);
+        $minimumApplyingSchemas = $isAllOf ? count($nestedSchemas) : 1;
 
-        $transferProperties = static function () use (
+        $transferProperties = function () use (
             &$unresolvedSchemas,
             $nestedSchemas,
             $mergedPropertySchema,
-            $isAllOf,
+            $minimumApplyingSchemas,
         ): void {
             if (--$unresolvedSchemas > 0) {
                 return;
             }
 
+            $propertyMerger = new PropertyMerger($this->generatorConfiguration);
+            // A list of names - do NOT key an array by the names: a numeric name becomes an integer key.
+            $propertyNames = [];
             foreach ($nestedSchemas as $nestedSchema) {
                 foreach ($nestedSchema->getProperties() as $nestedProperty) {
-                    $requiredByNestedSchemas = array_map(
-                        static fn(Schema $schema): bool =>
-                            $schema->getProperty($nestedProperty->getName())?->isRequired() === true,
-                        $nestedSchemas,
-                    );
+                    $propertyNames[] = $nestedProperty->getName();
+                }
+            }
+
+            foreach (array_unique($propertyNames) as $propertyName) {
+                $mergedProperty = null;
+                $notRequiringSchemas = 0;
+                $notDeclaringSchemas = 0;
+
+                foreach ($nestedSchemas as $nestedSchema) {
+                    $nestedProperty = $nestedSchema->getProperty($propertyName);
+
+                    if (!$nestedProperty?->isRequired()) {
+                        $notRequiringSchemas++;
+                    }
+
+                    if ($nestedProperty === null) {
+                        if (($nestedSchema->getJsonSchema()->getJson()['additionalProperties'] ?? true) !== false) {
+                            $notDeclaringSchemas++;
+                        }
+
+                        continue;
+                    }
 
                     // Don't validate fields in merged properties. All fields were validated before corresponding
                     // to the defined constraints of the composition property.
                     // A property referencing a definition delegates to the property shared by every reference to
                     // the definition: it is detached, changing a clone would change every property referencing
                     // the definition.
-                    $mergedProperty = ($nestedProperty instanceof PropertyProxy
+                    $declaration = ($nestedProperty instanceof PropertyProxy
                         ? $nestedProperty->detach()
                         : clone $nestedProperty)
-                        ->filterValidators(static fn(): bool => false)
-                        ->setRequired(
-                            $isAllOf
-                                ? in_array(true, $requiredByNestedSchemas, true)
-                                : !in_array(false, $requiredByNestedSchemas, true),
-                        );
+                        ->filterValidators(static fn(): bool => false);
 
-                    $mergedPropertySchema->addProperty($mergedProperty);
+                    if ($mergedProperty === null) {
+                        $mergedProperty = $declaration;
+                    } else {
+                        $propertyMerger->mergeIntoUnion($mergedProperty, $declaration);
+                    }
                 }
+
+                $mergedProperty->setRequired($notRequiringSchemas < $minimumApplyingSchemas);
+
+                if ($notDeclaringSchemas >= $minimumApplyingSchemas) {
+                    $mergedProperty
+                        ->setType(null, null, reset: true)
+                        ->filterDecorators(
+                            static fn($decorator): bool => !($decorator instanceof ObjectInstantiationDecorator),
+                        );
+                }
+
+                $mergedPropertySchema->addProperty($mergedProperty);
             }
         };
 

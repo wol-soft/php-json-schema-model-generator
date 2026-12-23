@@ -66,12 +66,16 @@ Generated interface:
     public function getCeo(): mixed;
 
     # class Company_Merged_Ceo
-    public function getName(): ?string
-    public function setName(string $name): static
-    public function getAge(): ?int
-    public function setAge(int $age): static
+    public function getName(): mixed
+    public function setName(mixed $name): static
+    public function getAge(): mixed
+    public function setAge(mixed $age): static
 
-A property of the merged class is required, so its getter isn't nullable, only if every object branch of the `anyOf` requires it: a value matching a single branch doesn't provide the properties which are required by the other branches only. If both branches of the example declare and require ``name``, ``getName()`` returns ``string``; if only the first one requires it, ``getName()`` keeps returning ``?string``. Each branch of an `allOf` applies to the value, so there a property is required as soon as one branch requires it.
+The merged class doesn't validate its properties, the branches did. A property which only some of the object branches of the `anyOf` declare holds any value: the value ``{"name": 5, "age": 30}`` matches the second branch only, the merged class keeps the name ``5`` as provided. So the accessors of such a property are ``mixed``, like the accessors of a property which only some branches of a composition on object level declare. A branch which doesn't allow additional properties (``"additionalProperties": false``) can't provide a value for a property it doesn't declare, it keeps the property typed. Each branch of an `allOf` applies to the value, so there every property is typed.
+
+A property which every branch declares is typed with the types of all declarations, as its value comes from a branch which applies: ``string | int`` for a string and an integer, the union of both classes for different objects. While several branches declaring different objects apply, the property holds the object of the last of them; the values which only the other objects declare are available from its raw input (``meta()->rawInput()``).
+
+A property of the merged class is required, so its getter isn't nullable, only if every object branch of the `anyOf` requires it: a value matching a single branch doesn't provide the properties which are required by the other branches only. If both branches of the example declare and require ``name``, ``getName()`` returns ``string``; if both declare it but only the first one requires it, ``getName()`` returns ``?string``. Each branch of an `allOf` applies to the value, so there a property is required as soon as one branch requires it.
 
 The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Branches which carry object keywords without ``"type": "object"`` (``{"required": ["name"]}``) accept every value which isn't an object as well, the annotation names them with ``mixed``: ``@return Company_Merged_Ceo|mixed``. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
 

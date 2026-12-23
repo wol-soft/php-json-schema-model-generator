@@ -12,6 +12,14 @@
           "properties": {
             "name": {
               "type": "string"
+            },
+            "address": {
+              "type": "object",
+              "properties": {
+                "street": {
+                  "type": "string"
+                }
+              }
             }
           },
           "required": [
@@ -32,6 +40,14 @@
             "since": {
               "type": "string",
               "filter": "dateTime"
+            },
+            "address": {
+              "type": "object",
+              "properties": {
+                "zip": {
+                  "type": "integer"
+                }
+              }
             }
           },
           "required": [
