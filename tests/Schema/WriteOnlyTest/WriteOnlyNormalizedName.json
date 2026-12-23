@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "api_key": {
+      "type": "string",
+      "writeOnly": true
+    },
+    "name": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": true
+}
