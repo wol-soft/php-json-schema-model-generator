@@ -6,8 +6,12 @@ namespace PHPModelGenerator\Tests\PostProcessor;
 
 use PHPModelGenerator\Attributes\SchemaName;
 use PHPModelGenerator\Model\GeneratorConfiguration;
+use PHPModelGenerator\Model\Schema;
+use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\Internal\DirectSerializerMethod;
+use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\NameSerializerTrait;
 use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
@@ -129,5 +133,36 @@ class DirectSerializerTest extends AbstractPHPModelGeneratorTestCase
         $data = ['value' => ['content' => ['name' => 'Hans']]];
 
         $this->assertSame($data, (new $className($data))->toArray());
+    }
+
+    /**
+     * A post processor may change a schema while it processes another one, after the serializer of the schema was added.
+     */
+    public function testTraitAddedWhileAnotherSchemaIsProcessedMayBringASerializer(): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new class extends PostProcessor {
+                /** @var Schema[] */
+                private array $processedSchemas = [];
+
+                public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+                {
+                    foreach ($this->processedSchemas as $processedSchema) {
+                        $processedSchema->addTrait(NameSerializerTrait::class);
+                    }
+
+                    $this->processedSchemas[] = $schema;
+                }
+            });
+        };
+
+        $className = $this->generateClassFromFile(
+            'TwoNestedObjects.json',
+            (new GeneratorConfiguration())->setSerialization(true),
+        );
+
+        $data = ['owner' => ['name' => 'Hans'], 'buyer' => ['name' => 'Eva', 'age' => 42]];
+
+        $this->assertSame('serialized Hans', (new $className($data))->toArray()['owner']['name']);
     }
 }

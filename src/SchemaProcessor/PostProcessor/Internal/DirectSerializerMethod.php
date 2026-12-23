@@ -59,6 +59,9 @@ class DirectSerializerMethod implements MethodInterface
 
     public function getCode(): string
     {
+        // a post processor may have changed the schema since the method was added, while it processed another schema
+        $isDirect = self::isApplicableTo($this->schema);
+
         $attributes = array_map(
             static fn(PropertyInterface $property): string => $property->getAttribute(true),
             $this->schema->getProperties(),
@@ -69,6 +72,7 @@ class DirectSerializerMethod implements MethodInterface
             $this->generatorConfiguration,
             'Serialization/DirectSerializer.phptpl',
             [
+                'isDirect' => $isDirect,
                 'genericMethod' => self::GENERIC_METHOD,
                 'serializedProperties' => array_map(
                     fn(PropertyInterface $property): array => [

@@ -6,39 +6,43 @@
  */
 private function _getValues(int $depth, array $except, bool $emptyObjectsAsStdClass)
 {
-    if ($except !== [] || static::class !== self::class) {
-        return $this->{{ genericMethod }}($depth, $except, $emptyObjectsAsStdClass);
-    }
+    {% if isDirect %}
+        if ($except !== [] || static::class !== self::class) {
+            return $this->{{ genericMethod }}($depth, $except, $emptyObjectsAsStdClass);
+        }
 
-    $depth--;
-    $data = [];
+        $depth--;
+        $data = [];
 
-    {% foreach serializedProperties as property %}
-        {% if property.skippable %}
-            if (array_key_exists({{ property.name }}, $this->_rawModelDataInput)) {
-                $data[{{ property.name }}] = {{ viewHelper.indent(property.value, 2) }};
-            }
-        {% else %}
-            $data[{{ property.name }}] = {{ viewHelper.indent(property.value, 1) }};
+        {% foreach serializedProperties as property %}
+            {% if property.skippable %}
+                if (array_key_exists({{ property.name }}, $this->_rawModelDataInput)) {
+                    $data[{{ property.name }}] = {{ viewHelper.indent(property.value, 2) }};
+                }
+            {% else %}
+                $data[{{ property.name }}] = {{ viewHelper.indent(property.value, 1) }};
+            {% endif %}
+        {% endforeach %}
+
+        {% if hasAdditionalProperties %}
+            // array_replace, not array_merge: a numeric property name is an integer key, array_merge renumbers it
+            $data = array_replace(
+                $this->_serializeAdditionalProperties($depth, $except, $emptyObjectsAsStdClass),
+                $data,
+            );
         {% endif %}
-    {% endforeach %}
+        {% if hasPatternProperties %}
+            $data += $this->_serializePatternProperties($depth, $except);
+        {% endif %}
+        {% if hasUnevaluatedProperties %}
+            $data += $this->_serializeUnevaluatedProperties($depth, $except, $emptyObjectsAsStdClass);
+        {% endif %}
+        {% if hasHook %}
+            $data = $this->_resolveSerializationHook($data, $depth, $except);
+        {% endif %}
 
-    {% if hasAdditionalProperties %}
-        // array_replace, not array_merge: a numeric property name is an integer key, array_merge renumbers it
-        $data = array_replace(
-            $this->_serializeAdditionalProperties($depth, $except, $emptyObjectsAsStdClass),
-            $data,
-        );
+        return $emptyObjectsAsStdClass && $data === [] ? new \stdClass() : $data;
+    {% else %}
+        return $this->{{ genericMethod }}($depth, $except, $emptyObjectsAsStdClass);
     {% endif %}
-    {% if hasPatternProperties %}
-        $data += $this->_serializePatternProperties($depth, $except);
-    {% endif %}
-    {% if hasUnevaluatedProperties %}
-        $data += $this->_serializeUnevaluatedProperties($depth, $except, $emptyObjectsAsStdClass);
-    {% endif %}
-    {% if hasHook %}
-        $data = $this->_resolveSerializationHook($data, $depth, $except);
-    {% endif %}
-
-    return $emptyObjectsAsStdClass && $data === [] ? new \stdClass() : $data;
 }
