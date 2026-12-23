@@ -69,8 +69,10 @@ class ClassNameGenerator implements ClassNameGeneratorInterface
     /**
      * Extract a class name from a JSON pointer when the schema is an inline object inside a
      * "properties" slot (i.e. the pointer's second-to-last segment is "properties"). Returns the
-     * property key without appending a content hash: within a single object, property keys are
-     * unique, so the combination of parent class name and property key is already collision-free.
+     * property key without appending a content hash. The name is not unique: the branches of a
+     * composition and the schemas of schema dependencies may declare the same property with
+     * different objects. SchemaProcessor appends the content hash to the later classes when the
+     * name is taken; a hash on every such name would rename all the classes which never collide.
      * Returns null for any other pointer shape.
      */
     private function extractInlinePropertyName(string $pointer): ?string

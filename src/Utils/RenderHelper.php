@@ -221,6 +221,20 @@ class RenderHelper
     }
 
     /**
+     * The expression for the error registry a validation error is added to. The registry is created with the first
+     * error: it is an exception, PHP builds its stack trace when it is created. Creating it before a value is validated
+     * was rejected: a valid model paid for the trace of each scope which collects errors (the model, each item of an
+     * array, each branch of a composition) and kept the registry, which holds the trace.
+     */
+    public function errorRegistry(): string
+    {
+        return sprintf(
+            '($this->_errorRegistry ??= new %s())',
+            $this->getSimpleClassName($this->generatorConfiguration->getErrorRegistryClass()),
+        );
+    }
+
+    /**
      * The code which reports a failed validation: the exception is added to the error registry with error collection,
      * thrown otherwise. The exception of a composition is preceded by the code which locates the errors of its
      * branches (AbstractComposedPropertyValidator::getBranchErrorLocationCode()).
@@ -261,7 +275,7 @@ class RenderHelper
 
         return ($branchErrorLocation === '' ? '' : "$branchErrorLocation\n\n")
             . ($this->generatorConfiguration->collectErrors()
-                ? "\$this->_errorRegistry->addError($exceptionConstructor);"
+                ? "{$this->errorRegistry()}->addError($exceptionConstructor);"
                 : "throw $exceptionConstructor;");
     }
 
@@ -349,6 +363,15 @@ class RenderHelper
 
         if ($nullable && !in_array('mixed', $parts, true) && !in_array('null', $parts, true)) {
             $parts[] = 'null';
+        }
+
+        // The annotation follows the nullability of the declaration (getType()), also when the hint names null: a
+        // required string whose composition branch declares the type list ["string", "null"] is no `string|null`.
+        // Dropping null from the hint of the property was rejected: the hint of the items of an array keeps the null
+        // its items allow (`string[]|null[]`), and the nullability of a declaration depends on the configuration
+        // (implicit null), which only the render helper knows.
+        if (!$nullable && $type && !array_intersect(['null', 'mixed'], $type->getNames())) {
+            $parts = array_diff($parts, ['null']);
         }
 
         return implode('|', $parts);

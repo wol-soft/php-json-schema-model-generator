@@ -1,0 +1,93 @@
+{
+  "type": "object",
+  "properties": {
+    "shape": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "circle"
+            },
+            "radius": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kind",
+            "radius"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "rect",
+                "square"
+              ]
+            },
+            "width": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "width"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "poly"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            }
+          },
+          "required": [
+            "kind",
+            "points"
+          ]
+        }
+      ]
+    },
+    "excluded": {
+      "not": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "circle"
+          },
+          "radius": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "kind",
+          "radius"
+        ]
+      }
+    },
+    "size": {
+      "anyOf": [
+        {
+          "type": "string",
+          "maxLength": 3
+        },
+        {
+          "type": "integer",
+          "minimum": 10
+        },
+        {
+          "type": "boolean"
+        }
+      ]
+    }
+  }
+}

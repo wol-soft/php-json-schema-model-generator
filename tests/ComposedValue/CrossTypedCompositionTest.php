@@ -35,6 +35,9 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
             ['int', 'string'],
             $this->getParameterTypeNames($className, 'setAge'),
         );
+        // The annotations name every type of the union, not only the type of the first branch
+        $this->assertSame('int|string', $this->getReturnTypeAnnotation($className, 'getAge'));
+        $this->assertSame('int|string', $this->getParameterTypeAnnotation($className, 'setAge'));
     }
 
     public function testOneOfCrossTypedIntegerBranchIsValid(): void
@@ -107,6 +110,9 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
             ['int', 'string'],
             $this->getParameterTypeNames($className, 'setAge'),
         );
+        // The annotations name every type of the union, not only the type of the first branch
+        $this->assertSame('int|string', $this->getReturnTypeAnnotation($className, 'getAge'));
+        $this->assertSame('int|string', $this->getParameterTypeAnnotation($className, 'setAge'));
     }
 
     public function testAnyOfCrossTypedIntegerBranchIsValid(): void
@@ -179,6 +185,9 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
             ['int', 'string', 'bool'],
             $this->getParameterTypeNames($className, 'setAge'),
         );
+        // The annotations name every type of the union, not only the type of the first branch
+        $this->assertSame('int|string|bool', $this->getReturnTypeAnnotation($className, 'getAge'));
+        $this->assertSame('int|string|bool', $this->getParameterTypeAnnotation($className, 'setAge'));
     }
 
     // --- explicit null branch — nullable scalar, not union ---
@@ -520,5 +529,62 @@ class CrossTypedCompositionTest extends AbstractPHPModelGeneratorTestCase
             $this->getReturnTypeNames($className, 'getAge'),
         );
         $this->assertFalse($this->getReturnType($className, 'getAge')->allowsNull());
+    }
+
+    // --- array and scalar branches ---
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function arrayOrScalarSchemaProvider(): array
+    {
+        return [
+            'array branch first' => ['ValueArrayOrStringOneOf.json', 'int[]|string'],
+            'string branch first' => ['ValueStringOrArrayOneOf.json', 'string|int[]'],
+        ];
+    }
+
+    /**
+     * The items of the array replace the plain array in the annotation, the other types of the union are kept,
+     * independent of the order of the branches. Taking the annotation of the items alone was rejected: it drops the
+     * scalar type of the other branch.
+     */
+    #[DataProvider('arrayOrScalarSchemaProvider')]
+    public function testArrayAndScalarBranchesAnnotateTheItemsAndTheScalar(
+        string $schemaFile,
+        string $expectedAnnotation,
+    ): void {
+        $className = $this->generateClassFromFile($schemaFile, (new GeneratorConfiguration())->setImmutable(false));
+
+        $this->assertEqualsCanonicalizing(['array', 'string'], $this->getReturnTypeNames($className, 'getValue'));
+        $this->assertSame($expectedAnnotation, $this->getReturnTypeAnnotation($className, 'getValue'));
+        $this->assertSame($expectedAnnotation, $this->getParameterTypeAnnotation($className, 'setValue'));
+    }
+
+    /**
+     * A branch declaring the property with a type list contributes every type of the list, the items of a listed
+     * array included, and keeps the types the other branch contributes, independent of the order of the branches.
+     * Annotating a type list with the hints its types had when the list was built was rejected: the union the
+     * branches merge afterwards lost the types of the other branch, or collapsed to the items of an array branch.
+     */
+    public function testTypeListAndArrayBranchesAnnotateEveryType(): void
+    {
+        $className = $this->generateClassFromFile(
+            'TypeListAndArrayBranchesOneOf.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $expectations = [
+            'ScalarListThenArray' => [['string', 'int', 'array'], 'string|int|int[]'],
+            'ArrayThenScalarList' => [['array', 'string', 'int'], 'int[]|string|int'],
+            'ArrayListThenScalar' => [['array', 'string', 'bool'], 'int[]|string|bool'],
+            'ScalarThenArrayList' => [['bool', 'array', 'string'], 'bool|int[]|string'],
+        ];
+
+        foreach ($expectations as $name => [$typeNames, $annotation]) {
+            $this->assertEqualsCanonicalizing($typeNames, $this->getReturnTypeNames($className, "get$name"));
+            $this->assertSame($annotation, $this->getReturnTypeAnnotation($className, "get$name"));
+            $this->assertSame($annotation, $this->getParameterTypeAnnotation($className, "set$name"));
+        }
     }
 }

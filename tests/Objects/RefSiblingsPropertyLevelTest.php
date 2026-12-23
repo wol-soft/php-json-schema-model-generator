@@ -2190,6 +2190,11 @@ class RefSiblingsPropertyLevelTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getText());
         $this->assertNull((new $className(['date' => null]))->getDate());
 
+        // The annotations of the getters name the types the filter and the media type produce
+        $this->assertSame('DateTime|null', $this->getReturnTypeAnnotation($className, 'getDate'));
+        $this->assertSame('ImmutableMediaString|null', $this->getReturnTypeAnnotation($className, 'getJson'));
+        $this->assertSame('ImmutableMediaString|null', $this->getReturnTypeAnnotation($className, 'getText'));
+
         $rejections = [
             [
                 ['date' => 1],

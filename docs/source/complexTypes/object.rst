@@ -119,7 +119,7 @@ The native return type is ``mixed``, not ``Child | mixed``: ``mixed`` already su
 
 A ``child`` object carrying an unevaluated key is rejected, while a scalar ``child`` value is accepted without modification. A bare untyped schema (``{}``) declares no applicators, so no nested class is generated and the property remains a plain ``mixed`` value.
 
-A composition (``allOf``, ``anyOf``, ``oneOf``, ``not``, ``if`` / ``then`` / ``else``) next to the applicators belongs to the same schema: the nested class validates it for an object value, together with the applicators, and it validates every other value by itself. With ``"not": {"type": "string"}`` next to the ``properties`` of ``child``, the string ``"x"`` is rejected, ``1`` is accepted and an object value is validated by the nested class. A composition next to a ``$ref`` to an object definition (Draft 2019-09 and later, see `$ref with sibling keywords <../generic/references.html#ref-with-sibling-keywords>`__) is validated by the class of the property as well.
+A composition (``allOf``, ``anyOf``, ``oneOf``, ``not``, ``if`` / ``then`` / ``else``) next to the applicators belongs to the same schema: the nested class validates it for an object value, together with the applicators, and it validates every other value by itself. With ``"not": {"type": "string"}`` next to the ``properties`` of ``child``, the string ``"x"`` is rejected, ``1`` is accepted and an object value is validated by the nested class. The annotation stays ``Child|mixed`` whatever the composition is: an object value is always an instance of the nested class, not of the merged class of the branches of an ``anyOf``. A composition next to a ``$ref`` to an object definition (Draft 2019-09 and later, see `$ref with sibling keywords <../generic/references.html#ref-with-sibling-keywords>`__) is validated by the class of the property as well.
 
 A subschema which carries nothing but object applicators, like ``child`` above, makes the generator emit a warning: the missing ``type: object`` is easy to forget and lets every other value pass. A subschema which also constrains another type (e.g. ``minLength``) declares the mixture itself and is not reported. See `Composition-implied objects <../combinedSchemas/impliedObjects.html#object-describing-bare-validation-keywords-no-type>`__ for the details.
 
@@ -161,10 +161,9 @@ following priority order applies:
    (e.g. ``address``). This produces stable, readable names even for schemas that carry no
    ``title``, ``$id``, or ``$anchor``.
 5. **Inline property name** — when the schema is defined inline directly under a ``properties``
-   keyword, the property key is used without a content hash. Property keys are unique within
-   their containing object, so the combination of parent class name and property key is
-   already collision-free. For example, an inline ``car`` object inside ``Person`` becomes
-   **Person_Car**.
+   keyword, the property key is used without a content hash. For example, an inline ``car``
+   object inside ``Person`` becomes **Person_Car**. Several schemas of one class may declare the
+   same property with different objects, see `Colliding class names`_.
 6. **Array items** — when the schema is the ``items`` of a named array property, the array
    property name is extracted and ``Item`` is appended, making it clear that the class
    represents one element of the array rather than the array itself. For example, the items
@@ -194,6 +193,57 @@ following priority order applies:
     For full control over class naming, implement ``ClassNameGeneratorInterface`` and pass it
     to the generator configuration via
     `setClassNameGenerator() <../gettingStarted.html#class-name-generator>`__.
+
+Colliding class names
+^^^^^^^^^^^^^^^^^^^^^
+
+The branches of a composition and the schemas of `schema dependencies <#schema-dependencies>`__ may declare the same
+property with different objects. A name which is derived from the property (rules 5 and 6, and the ``_Merged_``
+classes of compositions and of the keywords next to a reference) is then the same for all of them. The class processed
+first keeps the derived name, every further class gets the content hash of its schema appended:
+
+.. code-block:: json
+
+    {
+        "$id": "Contract",
+        "type": "object",
+        "oneOf": [
+            {
+                "properties": {
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            },
+            {
+                "properties": {
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "registrationNumber": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        ]
+    }
+
+The owner of the first branch is generated as **Contract_Owner**, the owner of the second branch as
+**Contract_Owner{hash}**. Objects with an identical schema share one class without a hash.
+
+A name chosen by the schema author (a ``title``, an ``$id``, an ``$anchor`` or a definition key) and the name of the
+class of a schema file are never changed (the name of a ``_Merged_`` class is always derived, even if it contains the
+``title`` of the schema): a collision of such a name with another class fails the generation with
+``File ... already exists. Make sure object IDs are unique.`` This includes a name which a derived name processed
+earlier already took. Set distinct titles to resolve it. The rule is decided from the schema, so it applies to a custom
+`class name generator <../gettingStarted.html#class-name-generator>`__ as well.
 
 Property Name Normalization
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^
