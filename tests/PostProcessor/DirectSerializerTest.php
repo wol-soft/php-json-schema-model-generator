@@ -69,14 +69,6 @@ class DirectSerializerTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(2, $model->setProductId(2)->toArray()['product_id']);
     }
 
-    public static function implicitNullDataProvider(): array
-    {
-        return [
-            'implicit null' => [true],
-            'no implicit null' => [false],
-        ];
-    }
-
     public function testSubclassMayAddPropertiesAndSerializers(): void
     {
         $className = $this->generateClassFromFile(

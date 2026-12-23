@@ -936,12 +936,4 @@ class FilterCompositionArrayItemsTest extends AbstractFilterTestCase
 
         $this->generateClassFromFile($schemaFile);
     }
-
-    public static function collectErrorsDataProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
-    }
 }

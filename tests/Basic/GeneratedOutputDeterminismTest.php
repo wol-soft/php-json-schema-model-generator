@@ -65,7 +65,7 @@ class GeneratedOutputDeterminismTest extends TestCase
 
         foreach ($schemaFiles as $schemaFile) {
             copy(
-                __DIR__ . '/../Schema/GeneratedOutputDeterminismTest/' . $schemaFile,
+                TEST_SCHEMA_DIR . '/GeneratedOutputDeterminismTest/' . $schemaFile,
                 $inputDirectory . DIRECTORY_SEPARATOR . $schemaFile,
             );
         }

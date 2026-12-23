@@ -16,8 +16,10 @@ use PHPModelGenerator\Model\Validator\FormatValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
+use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Utils\RenderHelper;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\TestCase;
 
 class RenderHelperTest extends TestCase
@@ -176,7 +178,7 @@ class RenderHelperTest extends TestCase
      * exception is marked so the name doesn't become a segment of the instance pointer. The validators of any other
      * property validate a value of the data under the real name of the property.
      */
-    #[DataProvider('collectErrorsDataProvider')]
+    #[DataProviderExternal(AbstractPHPModelGeneratorTestCase::class, 'collectErrorsDataProvider')]
     public function testValidationErrorMarksTheExceptionOfAValidatorOfTheGeneratedClass(bool $collectErrors): void
     {
         $renderHelper = new RenderHelper((new GeneratorConfiguration())->setCollectErrors($collectErrors));
@@ -262,14 +264,6 @@ class RenderHelperTest extends TestCase
             CODE,
             $renderHelper->validationError($validator),
         );
-    }
-
-    public static function collectErrorsDataProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
     }
 
     /**

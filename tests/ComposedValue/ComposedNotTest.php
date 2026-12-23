@@ -448,7 +448,7 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
      * @throws RenderException
      * @throws SchemaException
      */
-    #[DataProvider('notOptionalPropertiesDataProvider')]
+    #[DataProvider('validationMethodWithImplicitNullDataProvider')]
     public function testNotCompositionOfAnOptionalPropertyValidatesProvidedValuesOnly(
         GeneratorConfiguration $configuration,
         bool $implicitNull,
@@ -602,11 +602,6 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
         }
     }
 
-    public static function notOptionalPropertiesDataProvider(): array
-    {
-        return self::combineDataProvider(self::validationMethodDataProvider(), self::implicitNullDataProvider());
-    }
-
     /**
      * The negated schema of a property of an object branch is validated for the provided value only, the property
      * which is merged from the branch is nullable.
@@ -615,7 +610,7 @@ class ComposedNotTest extends AbstractPHPModelGeneratorTestCase
      * @throws RenderException
      * @throws SchemaException
      */
-    #[DataProvider('notOptionalPropertiesDataProvider')]
+    #[DataProvider('validationMethodWithImplicitNullDataProvider')]
     public function testNotCompositionOfAPropertyOfAnObjectBranchValidatesProvidedValuesOnly(
         GeneratorConfiguration $configuration,
         bool $implicitNull,

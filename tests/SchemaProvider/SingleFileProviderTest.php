@@ -67,7 +67,7 @@ class SingleFileProviderTest extends AbstractPHPModelGeneratorTestCase
     {
         return [
             'non-existing file' => ['/non/existing/path.json'],
-            'invalid JSON file' => [__DIR__ . '/../Schema/SingleFileProviderTest/InvalidJSON.json'],
+            'invalid JSON file' => [TEST_SCHEMA_DIR . '/SingleFileProviderTest/InvalidJSON.json'],
         ];
     }
 
@@ -88,7 +88,7 @@ class SingleFileProviderTest extends AbstractPHPModelGeneratorTestCase
         }
 
         try {
-            new SingleFileProvider(__DIR__ . '/../Schema/SingleFileProviderTest/InvalidJSON.json');
+            new SingleFileProvider(TEST_SCHEMA_DIR . '/SingleFileProviderTest/InvalidJSON.json');
             $this->fail('Expected a SchemaException to be thrown');
         } catch (SchemaException $exception) {
             $this->assertStringEndsWith('InvalidJSON.json', $exception->getSchemaFile());

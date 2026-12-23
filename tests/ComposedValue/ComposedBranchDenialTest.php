@@ -249,14 +249,6 @@ class ComposedBranchDenialTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame([true, false], $this->getBranchStates($circle));
     }
 
-    public static function collectErrorsDataProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
-    }
-
     private function getBranchStates(object $model): array
     {
         return (new ReflectionProperty($model, '_propertyValidationState'))->getValue($model)[0];

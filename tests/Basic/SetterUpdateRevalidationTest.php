@@ -18,15 +18,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  */
 class SetterUpdateRevalidationTest extends AbstractPHPModelGeneratorTestCase
 {
-    public static function collectErrorsProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
-    }
-
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testUpdateOfPropertyRedeclaredBySchemaDependencyIsRejectedLikeTheConstructor(
         bool $collectErrors,
     ): void {
@@ -59,7 +51,7 @@ class SetterUpdateRevalidationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('abcd', $object->getB());
     }
 
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testSetterOfNestedObjectRejectsUpdateViolatingSchemaDependencyLikeTheConstructor(
         bool $collectErrors,
     ): void {
@@ -97,7 +89,7 @@ class SetterUpdateRevalidationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('abc', $object->getInner()->getB());
     }
 
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testUpdateAddingAKeyBeyondMaxPropertiesIsRejectedLikeTheConstructor(bool $collectErrors): void
     {
         $className = $this->generateMutableClass('MaxPropertiesTwoOfThree.json', $collectErrors);
@@ -118,7 +110,7 @@ class SetterUpdateRevalidationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(['a' => 'x', 'c' => 'z'], $object->meta()->rawInput());
     }
 
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testUpdateAddingAPropertyViolatingPropertyNamesIsRejectedLikeTheConstructor(
         bool $collectErrors,
     ): void {

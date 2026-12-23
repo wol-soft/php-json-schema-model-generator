@@ -46,8 +46,8 @@ composer update
 ./vendor/bin/phpunit [tests/Basic/BasicSchemaGenerationTest.php] [--filter testMethodName] [--testdox]
 ```
 
-- Tests generate classes into `sys_get_temp_dir()/PHPModelGeneratorTest_<id>/Models/` (`MODEL_TEMP_PATH`); failed
-  classes are dumped to `./failed-classes/`.
+- Tests generate classes into `sys_get_temp_dir()/PHPModelGeneratorTest_<id>/Schema/Models/` (`MODEL_TEMP_PATH`);
+  failed classes are dumped to `./failed-classes/`.
 - Full suite: save the output to a file, analyse it, then delete it:
 
 ```bash
@@ -90,9 +90,13 @@ Pipeline: `SchemaProviderInterface` → `SchemaProcessor` + `PropertyFactory` (b
 ## Testing
 
 - Base class `AbstractPHPModelGeneratorTestCase`; `tests/manual/` is excluded from the suite.
-- Every `generateClassFromFile` is a full generation (the dominant cost): cover all behaviours sharing one
-  `(schema file, GeneratorConfiguration)` pair in one test method with inline section comments. Split only for
-  different configurations or unreadable tests; avoid monoliths and single-assertion tests alike.
+- Each `(schema, GeneratorConfiguration)` pair is generated once per test class and reused by its other tests, so a data
+  set costs no generation. Put values into data providers with a named key per case; different behaviours of one schema
+  may still share a test method with inline section comments. Avoid monoliths and single-assertion tests alike.
+- Data provider dimensions must change the generated class or the expected result; no full product of independent
+  dimensions. Use the providers of the base class, never copy a provider.
+- Every generating test declares its drafts with `#[ApplicableDrafts]`. `TestStructureTest` checks this, copied
+  providers and the schema directories; its exception lists only get shorter.
 - Schema files (`tests/Schema/**/*.json`): object values are always expanded over multiple lines, never inline
   (`"name": {` ⏎ `"type": "string"` ⏎ `}`); scalars stay on one line.
 - Every enumerated edge case gets a test.

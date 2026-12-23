@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
-use PHPModelGenerator\Exception\ErrorRegistryException;
-use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PatternPropertiesAccessorPostProcessor;
@@ -22,14 +20,6 @@ use Throwable;
  */
 class ComposedFailedUpdateStateTest extends AbstractPHPModelGeneratorTestCase
 {
-    public static function collectErrorsProvider(): array
-    {
-        return [
-            'exception on the first violation' => [false, ValidationException::class],
-            'collect errors' => [true, ErrorRegistryException::class],
-        ];
-    }
-
     /**
      * The new value of kind satisfies the second oneOf branch but violates the maxLength of kind itself: the
      * composition succeeded when the update is rejected. The first branch (still matching the unchanged model) must
@@ -37,7 +27,7 @@ class ComposedFailedUpdateStateTest extends AbstractPHPModelGeneratorTestCase
      *
      * @param class-string<Throwable> $expectedException
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testSetterWhichFailsAfterTheCompositionSucceededDoesNotChangeTheCompositionState(
         bool $collectErrors,
         string $expectedException,
@@ -66,7 +56,7 @@ class ComposedFailedUpdateStateTest extends AbstractPHPModelGeneratorTestCase
     /**
      * @param class-string<Throwable> $expectedException
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testPopulateWhichFailsAfterTheCompositionSucceededDoesNotChangeTheCompositionState(
         bool $collectErrors,
         string $expectedException,
@@ -110,7 +100,7 @@ class ComposedFailedUpdateStateTest extends AbstractPHPModelGeneratorTestCase
      *
      * @param class-string<Throwable> $expectedException
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testRejectedUpdateRestoresBranchDefaultOfPatternPropertyAndKeepsReference(
         bool $collectErrors,
         string $expectedException,
@@ -161,7 +151,7 @@ class ComposedFailedUpdateStateTest extends AbstractPHPModelGeneratorTestCase
      *
      * @param class-string<Throwable> $expectedException
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testRejectionBySecondCompositionRestoresStateOfFirstComposition(
         bool $collectErrors,
         string $expectedException,

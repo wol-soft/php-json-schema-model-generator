@@ -92,9 +92,4 @@ class OptionalKeywordPropertyTest extends AbstractPHPModelGeneratorTestCase
             );
         }
     }
-
-    public static function validationMethodWithImplicitNullDataProvider(): array
-    {
-        return self::combineDataProvider(self::validationMethodDataProvider(), self::implicitNullDataProvider());
-    }
 }

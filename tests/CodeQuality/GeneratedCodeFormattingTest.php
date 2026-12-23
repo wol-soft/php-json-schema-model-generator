@@ -492,14 +492,6 @@ class GeneratedCodeFormattingTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame([], $this->collectMessages($report), $this->formatReport($report));
     }
 
-    public static function collectErrorsDataProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
-    }
-
     public function testBuilderClassGeneratesCodeMatchingTheCodingStandard(): void
     {
         $this->modifyModelGenerator = static function (ModelGenerator $generator): void {

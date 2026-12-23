@@ -137,7 +137,7 @@ class SchemaHookTest extends AbstractPHPModelGeneratorTestCase
      * without any before validation hook code throws before changing the model state and is rendered without the
      * rollback handling.
      */
-    #[DataProvider('collectErrorsDataProvider')]
+    #[DataProvider('minimumViolationDataProvider')]
     public function testModelStateChangedBySetterBeforeValidationHookIsRestoredForRejectedUpdate(
         bool $collectErrors,
         string $expectedException,
@@ -174,7 +174,7 @@ class SchemaHookTest extends AbstractPHPModelGeneratorTestCase
         $this->assertStringNotContainsString('_restoreModelState', $setName[0]);
     }
 
-    public static function collectErrorsDataProvider(): array
+    public static function minimumViolationDataProvider(): array
     {
         return [
             'exception on the first violation' => [false, MinimumException::class],
