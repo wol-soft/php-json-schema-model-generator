@@ -3,7 +3,7 @@ is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelD
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
 
-    foreach ($items as $index => &$value) {
+    foreach ($items as $index => {% if viewHelper.mayWriteValue(nestedProperty) %}&{% endif %}$value) {
         {% if generatorConfiguration.collectErrors() %}
             $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
         {% endif %}

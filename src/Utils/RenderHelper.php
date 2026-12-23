@@ -129,6 +129,29 @@ class RenderHelper
     }
 
     /**
+     * Whether the code which validates the property may write the validated value: a decorator which transforms it, or a
+     * validator which receives it by reference (filters, compositions, nested arrays). The other validators are a plain
+     * condition on the value.
+     *
+     * The elements of an array are only iterated by reference if they may be written: each iteration by reference
+     * allocates a reference for the element, which stays in the array of the model.
+     */
+    public function mayWriteValue(PropertyInterface $property): bool
+    {
+        if ($this->resolvePropertyDecorator($property) !== '') {
+            return true;
+        }
+
+        foreach ($property->getOrderedValidators() as $validator) {
+            if (!PlainCondition::isUsedBy($validator)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * Indent every line of $code but the first by $indentLevel additional levels of 4 spaces. The first line is
      * left untouched as it directly follows the calling context's own leading whitespace, which already puts it at
      * the correct column - only the continuation lines of a multi-line snippet need to be shifted to match.

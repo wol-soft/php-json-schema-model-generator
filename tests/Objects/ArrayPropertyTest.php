@@ -18,6 +18,7 @@ use PHPModelGenerator\Exception\Generic\InvalidConstException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Format\FormatValidatorFromRegEx;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Fixtures\RecordingLogger;
@@ -26,6 +27,7 @@ use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 use PHPUnit\Framework\Assert;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 
 #[ApplicableDrafts]
 class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
@@ -1486,5 +1488,57 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['tags' => [['2020-10-10']]]);
         $this->assertEquals([[new DateTime('2020-10-10')]], $object->getTags());
         $this->assertSame(['tags' => [['20201010']]], $object->toArray());
+    }
+
+    /**
+     * An iteration by reference allocates a reference for each item, which stays in the array of the model. It is
+     * required only if the code for an item may write the item.
+     */
+    #[DataProvider('collectErrorsDataProvider')]
+    public function testItemsAreIteratedByReferenceOnlyIfAnItemMayChange(bool $collectErrors): void
+    {
+        $className = $this->generateClassFromFile(
+            'ItemsWhichKeepOrChangeTheirValue.json',
+            (new GeneratorConfiguration())
+                ->setCollectErrors($collectErrors)
+                ->addFormat('evenLength', new FormatValidatorFromRegEx('/^(..)+$/')),
+        );
+
+        $object = new $className([
+            'words' => ['ab', 'abcd'],
+            'sizes' => ['s', 'm'],
+            'counts' => [1, 2.0],
+            'names' => [' a ', 'b'],
+            'owners' => [['name' => 'Hans']],
+            'matrix' => [[1, 2.0], [3.0]],
+            'marked' => ['a', 'mark'],
+            'trimmed' => [' ab ', 'a'],
+        ]);
+
+        // items which are only checked
+        $this->assertSame(['ab', 'abcd'], $object->getWords());
+        $this->assertSame(['s', 'm'], $object->getSizes());
+        $this->assertSame(['a', 'mark'], $object->getMarked());
+
+        // items which are cast, filtered or instantiated
+        $this->assertSame([1, 2], $object->getCounts());
+        $this->assertSame(['a', 'b'], $object->getNames());
+        $this->assertSame('Hans', $object->getOwners()[0]->getName());
+        $this->assertSame([[1, 2], [3]], $object->getMatrix());
+        $this->assertSame(['ab', 'a'], $object->getTrimmed());
+
+        $code = file_get_contents((new ReflectionClass($className))->getFileName());
+        // words, sizes and marked
+        $this->assertSame(3, substr_count($code, 'foreach ($items as $index => $value) {'));
+        // counts, names, owners, both levels of matrix and trimmed
+        $this->assertSame(6, substr_count($code, 'foreach ($items as $index => &$value) {'));
+    }
+
+    public static function collectErrorsDataProvider(): array
+    {
+        return [
+            'Direct Exception' => [false],
+            'Error Collection' => [true],
+        ];
     }
 }
