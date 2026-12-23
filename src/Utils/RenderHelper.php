@@ -129,9 +129,9 @@ class RenderHelper
     }
 
     /**
-     * Whether the code which validates the property may write the validated value: a decorator which transforms it, or a
-     * validator which receives it by reference (filters, compositions, nested arrays). The other validators are a plain
-     * condition on the value.
+     * Whether the code which validates the property may write the validated value: a decorator which transforms it, or
+     * a validator which receives it by reference (filters, compositions, nested arrays). The other validators are a
+     * plain condition on the value.
      *
      * The elements of an array are only iterated by reference if they may be written: each iteration by reference
      * allocates a reference for the element, which stays in the array of the model.
