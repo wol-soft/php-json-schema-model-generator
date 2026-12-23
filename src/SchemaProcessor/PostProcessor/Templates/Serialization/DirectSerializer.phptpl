@@ -1,0 +1,44 @@
+/**
+ * Get a representation of the current state, without looking up the properties and their serializers. A class which
+ * extends the model may add properties and serializers, it uses the generic serialization.
+ *
+ * @return array|\stdClass
+ */
+private function _getValues(int $depth, array $except, bool $emptyObjectsAsStdClass)
+{
+    if ($except !== [] || static::class !== self::class) {
+        return $this->{{ genericMethod }}($depth, $except, $emptyObjectsAsStdClass);
+    }
+
+    $depth--;
+    $data = [];
+
+    {% foreach serializedProperties as property %}
+        {% if property.skippable %}
+            if (array_key_exists({{ property.name }}, $this->_rawModelDataInput)) {
+                $data[{{ property.name }}] = {{ property.value }};
+            }
+        {% else %}
+            $data[{{ property.name }}] = {{ property.value }};
+        {% endif %}
+    {% endforeach %}
+
+    {% if hasAdditionalProperties %}
+        // array_replace, not array_merge: a numeric property name is an integer key, array_merge renumbers it
+        $data = array_replace(
+            $this->_serializeAdditionalProperties($depth, $except, $emptyObjectsAsStdClass),
+            $data,
+        );
+    {% endif %}
+    {% if hasPatternProperties %}
+        $data += $this->_serializePatternProperties($depth, $except);
+    {% endif %}
+    {% if hasUnevaluatedProperties %}
+        $data += $this->_serializeUnevaluatedProperties($depth, $except, $emptyObjectsAsStdClass);
+    {% endif %}
+    {% if hasHook %}
+        $data = $this->_resolveSerializationHook($data, $depth, $except);
+    {% endif %}
+
+    return $emptyObjectsAsStdClass && $data === [] ? new \stdClass() : $data;
+}
