@@ -14,11 +14,13 @@ use PHPModelGenerator\ModelGenerator;
 use PHPModelGenerator\SchemaProcessor\Hook\SetterBeforeValidationHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\AdditionalPropertiesAccessorPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
+use PHPModelGenerator\SchemaProcessor\PostProcessor\EnumPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PopulatePostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
+use PHPModelGenerator\Utils\FunctionImporter;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
@@ -102,6 +104,47 @@ class GeneratedCodeFormattingTest extends AbstractPHPModelGeneratorTestCase
 
         $report = $this->runPhpcs($this->getGeneratedFiles());
 
+        $this->assertSame([], $this->collectMessages($report), $this->formatReport($report));
+    }
+
+    /**
+     * PHP resolves a function call without an import at runtime, first in the namespace of the class. Every kind of
+     * generated file (model, companion class of an accessor, builder, enum) has to import the functions it calls.
+     */
+    public function testGeneratedFilesImportTheFunctionsTheyCall(): void
+    {
+        $enumDirectory = TEST_BASE_DIR . DIRECTORY_SEPARATOR . 'Enum';
+        $this->modifyModelGenerator = static function (ModelGenerator $generator) use ($enumDirectory): void {
+            $generator
+                ->addPostProcessor(new EnumPostProcessor($enumDirectory, '\\GeneratedCodeFormattingTest\\Enum'))
+                ->addPostProcessor(new AdditionalPropertiesAccessorPostProcessor(true))
+                ->addPostProcessor(new BuilderClassPostProcessor());
+        };
+
+        $this->generateClassFromFile(
+            'FunctionImports.json',
+            (new GeneratorConfiguration())
+                ->setNamespacePrefix('\\GeneratedCodeFormattingTest')
+                ->setImmutable(false)
+                ->setCollectErrors(true),
+        );
+
+        $files = array_merge(
+            glob(MODEL_TEMP_PATH . DIRECTORY_SEPARATOR . '*.php'),
+            glob($enumDirectory . DIRECTORY_SEPARATOR . '*.php'),
+        );
+        $this->assertCount(4, $files);
+
+        foreach ($files as $file) {
+            $code = file_get_contents($file);
+            $this->assertSame($code, FunctionImporter::addImports($code), $file);
+        }
+
+        $model = file_get_contents($this->getGeneratedFiles()[0]);
+        $this->assertStringContainsString("use function array_key_exists;\n", $model);
+        $this->assertStringContainsString("use function is_string;\n", $model);
+
+        $report = $this->runPhpcs($files);
         $this->assertSame([], $this->collectMessages($report), $this->formatReport($report));
     }
 
