@@ -18,6 +18,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use ReflectionClass;
 
 /**
  * A generated class refers to other classes by their short name. The name may be taken already: by the class itself, by
@@ -155,6 +156,20 @@ class ClassImportTest extends AbstractPHPModelGeneratorTestCase
         $className = "ClassImportRegistered\\$className";
 
         $this->assertSame('App\Text\JsonPointer2', (new $className([]))->getName());
+    }
+
+    /**
+     * A description is part of the annotations, a tag in its text may be followed by anything
+     */
+    public function testDescriptionWithTagsWhichNameNoClass(): void
+    {
+        $className = $this->generateClassFromFile('DescriptionWithTags.json');
+
+        $this->assertSame('Hannes', (new $className(['name' => 'Hannes']))->getName());
+        $this->assertStringContainsString(
+            'Stored below @var C:\Users\ as a @return \List of names',
+            (new ReflectionClass($className))->getMethod('getName')->getDocComment(),
+        );
     }
 
     public static function collectErrorsDataProvider(): array

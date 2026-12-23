@@ -32,7 +32,30 @@ final class Importer
     private const string DOC_TYPE_PATTERN
         = '/@(?:var|param|return|throws|property(?:-read|-write)?|mixin)\s+((?:[^\s<]|<[^>]*>)+)/';
 
-    private const string NAME_PATTERN = '/(?<![\w\\\\$\x80-\xff])\\\\?[a-zA-Z_\x80-\xff][\w\\\\\x80-\xff]*/';
+    /**
+     * A complete name only: the text behind a tag may be the description of a schema and hold anything, eg. the path
+     * C:\Users\
+     */
+    private const string NAME_PATTERN
+        = '/(?<![\w\\\\$\x80-\xff])(?:\\\\?[a-zA-Z_\x80-\xff][\w\x80-\xff]*)++(?![\w\\\\\x80-\xff])/';
+
+    /** The names PHP permits neither for a class nor for an alias, although they are no keywords */
+    private const array RESERVED_NAMES = [
+        'bool',
+        'false',
+        'float',
+        'int',
+        'iterable',
+        'mixed',
+        'never',
+        'null',
+        'object',
+        'parent',
+        'self',
+        'string',
+        'true',
+        'void',
+    ];
 
     /** The tokens in front of a name which make the name the name of a member, a function or a constant */
     private const array MEMBER_AFTER = [
@@ -44,7 +67,7 @@ final class Importer
     ];
 
     /** The tokens in front of a list of names which make them the names of classes */
-    private const array CLASSES_AFTER = [T_NEW, T_INSTANCEOF, T_EXTENDS, T_IMPLEMENTS, T_USE, T_ATTRIBUTE];
+    private const array CLASSES_AFTER = [T_NEW, T_INSTANCEOF, T_EXTENDS, T_IMPLEMENTS, T_USE, T_INSTEADOF, T_ATTRIBUTE];
 
     private const array NAMES = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_ARRAY, T_STATIC];
 
@@ -285,7 +308,8 @@ final class Importer
 
     /**
      * A name may be the name of a function or a constant as well. A fully qualified name which can't be told to be the
-     * name of a class stays as it is.
+     * name of a class stays as it is. Looking up the class was rejected: it loads the class, and a model which isn't
+     * written yet is unknown.
      */
     private function isClass(int $index): bool
     {
@@ -301,7 +325,7 @@ final class Importer
         // the first name of a list or a union
         for ($start = $index - 1; $this->tokens[$start]->is([...self::NAMES, ',', '|', '?']); $start--);
 
-        if ($this->tokens[$start]->is(self::CLASSES_AFTER)) {
+        if ($this->tokens[$start]->is(self::CLASSES_AFTER) || $this->tokens[$start - 1]->is(T_CATCH)) {
             return true;
         }
 
@@ -313,9 +337,7 @@ final class Importer
         for ($end = $index + 1; $this->tokens[$end]->is([...self::NAMES, '|']); $end++);
 
         return $this->tokens[$end]->is([T_VARIABLE, T_ELLIPSIS]) && $this->tokens[$end - 1]->is(self::NAMES)
-            || $this->isReturnTypeSeparator($start)
-            || class_exists($this->tokens[$index]->text)
-            || interface_exists($this->tokens[$index]->text);
+            || $this->isReturnTypeSeparator($start);
     }
 
     /**
@@ -373,8 +395,8 @@ final class Importer
     }
 
     /**
-     * The short name or, if it is taken, an alias which starts with the closest segments of the namespace. A class
-     * without (further) segments keeps its fully qualified name.
+     * The short name or, if it is taken or reserved, an alias which starts with the closest segments of the namespace.
+     * A class without (further) segments keeps its fully qualified name.
      */
     private function findFreeName(string $class): ?string
     {
@@ -383,12 +405,18 @@ final class Importer
         foreach (array_reverse(explode('\\', $class)) as $segment) {
             $name = ($name === '' ? $segment : ucfirst($segment)) . $name;
 
-            if (!isset($this->classes[strtolower($name)])) {
+            if (!isset($this->classes[strtolower($name)]) && self::isPermittedName($name)) {
                 return $name;
             }
         }
 
         return null;
+    }
+
+    private static function isPermittedName(string $name): bool
+    {
+        return PhpToken::tokenize("<?php $name")[1]->is(T_STRING)
+            && !in_array(strtolower($name), self::RESERVED_NAMES, true);
     }
 
     private function renderImports(): string

@@ -444,4 +444,141 @@ class ImporterTest extends TestCase
             ],
         ];
     }
+
+    /**
+     * The description of a schema is part of the doc comments and may hold any text behind a tag
+     */
+    #[DataProvider('textWhichIsNoClassDataProvider')]
+    public function testTextBehindATagWhichIsNoClassNameIsKept(string $text): void
+    {
+        $code = <<<PHP
+            <?php
+
+            namespace App;
+
+            class Person
+            {
+                /** $text */
+                private \$name;
+            }
+
+            PHP;
+
+        $this->assertSame($code, Importer::import($code));
+    }
+
+    public static function textWhichIsNoClassDataProvider(): array
+    {
+        return [
+            'a path' => ['@var C:\Users\ on Windows'],
+            'a keyword' => ['@return \List of things'],
+            'a built-in type' => ['@return \String'],
+            'a segment which starts with a digit' => ['@param \App\1st value'],
+            'two backslashes' => ['@var \App\\\\Double value'],
+        ];
+    }
+
+    public function testClassNamedLikeAReservedWordGetsAnAlias(): void
+    {
+        $this->assertSame(
+            <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use Vendor\List as VendorList;
+            use Vendor\String as VendorString;
+
+            class Person
+            {
+                /** @var VendorList|VendorString */
+                private $name;
+            }
+
+            PHP,
+            Importer::import(<<<'PHP'
+                <?php
+
+                namespace App;
+
+                class Person
+                {
+                    /** @var \Vendor\List|\Vendor\String */
+                    private $name;
+                }
+
+                PHP),
+        );
+    }
+
+    /**
+     * Whether a name is the name of a class is told by the code only, the class may not exist yet and isn't loaded
+     */
+    public function testClassesAreDetectedWithoutLoadingThem(): void
+    {
+        $loaded = [];
+        $autoloader = static function (string $class) use (&$loaded): void {
+            $loaded[] = $class;
+        };
+        spl_autoload_register($autoloader, true, true);
+
+        try {
+            $code = Importer::import(<<<'PHP'
+                <?php
+
+                namespace App;
+
+                class Person
+                {
+                    use \Vendor\One, \Vendor\Two {
+                        \Vendor\One::run insteadof \Vendor\Two;
+                    }
+
+                    public function getName()
+                    {
+                        try {
+                            return $this->call(\Vendor\LIMIT);
+                        } catch (\Vendor\Failure | \ValueError) {
+                            return \Vendor\FALLBACK;
+                        }
+                    }
+                }
+
+                PHP);
+        } finally {
+            spl_autoload_unregister($autoloader);
+        }
+
+        $this->assertSame(
+            <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use ValueError;
+            use Vendor\Failure;
+            use Vendor\One;
+            use Vendor\Two;
+
+            class Person
+            {
+                use One, Two {
+                    One::run insteadof Two;
+                }
+
+                public function getName()
+                {
+                    try {
+                        return $this->call(\Vendor\LIMIT);
+                    } catch (Failure | ValueError) {
+                        return \Vendor\FALLBACK;
+                    }
+                }
+            }
+
+            PHP,
+            $code,
+        );
+        $this->assertSame([], $loaded);
+    }
 }
