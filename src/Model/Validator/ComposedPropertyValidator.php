@@ -142,7 +142,8 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     }
 
     /**
-     * Whether a branch of the composition is skipped as long as a plain condition denies the value, see getDenialCondition()
+     * Whether a branch of the composition is skipped as long as a plain condition denies the value (see
+     * getDenialCondition())
      */
     public function deniesBranches(): bool
     {
