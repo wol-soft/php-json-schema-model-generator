@@ -1,0 +1,38 @@
+{
+  "type": "object",
+  "properties": {
+    "label": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "const": "circle"
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "radius"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "maximum": 100
+        }
+      },
+      "required": [
+        "width"
+      ]
+    }
+  ]
+}

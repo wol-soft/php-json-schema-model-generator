@@ -47,9 +47,13 @@ The type hints and annotations of the generated class will be changed to match t
 .. code-block:: php
 
     /**
-     * @param OfferState|string $state
+     * @param string|OfferState|null $state
      */
-    public function setState($state): static;
+    public function setState(string | OfferState | null $state): static;
+
+    /**
+     * @return OfferState|null
+     */
     public function getState(): ?OfferState;
 
 Mapping
@@ -130,6 +134,6 @@ The generated setter exposes the enum class in both the PHPDoc and the native ty
     /**
      * @param string|Status|string[]|Status[]|null $statusFilter
      */
-    public function setStatusFilter(string|Status|array|null $statusFilter): static;
+    public function setStatusFilter(string | Status | array | null $statusFilter): static;
 
 Branches under **not** are intentionally skipped — a value that fails an inner schema is not itself enum-typed and contributes no useful type information.

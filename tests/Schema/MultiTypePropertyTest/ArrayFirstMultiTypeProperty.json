@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "property": {
+      "type": [
+        "array",
+        "string"
+      ],
+      "items": {
+        "type": "integer"
+      }
+    }
+  },
+  "required": [
+    "property"
+  ]
+}

@@ -544,7 +544,7 @@ class EnumPostProcessor extends PostProcessor
 
         $result = file_put_contents(
             $filename = $this->targetDirectory . DIRECTORY_SEPARATOR . $name . '.php',
-            RenderHelper::collapseBlankLines(
+            RenderHelper::finalizeCode(
                 $this->renderer->renderTemplate(
                     'Enum.phptpl',
                     [
