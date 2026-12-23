@@ -409,8 +409,8 @@ If you want to customize the exception handling you can set an own ErrorRegistry
 Exceptions which are no validation errors
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-A generated model only evaluates the results of a validation: a ``ValidationException``, or the error registry which
-collects them. Any other exception raised while a value is validated, for example by a
+A generated model only evaluates the results of a validation: a ``ValidationException``, or with error collection the
+error registry which collects them. Any other exception raised while a value is validated, for example by a
 `custom format validator <types/string.html#custom-formats>`__ which throws instead of returning ``false`` or by the code
 of a `schema hook <generator/custom/customPostProcessor.html#schema-hooks>`__, leaves the model unchanged as the
 original exception object. This applies in both error modes and wherever the value is nested: a nested object, an array

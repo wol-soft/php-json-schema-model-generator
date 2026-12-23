@@ -75,7 +75,7 @@ A property of the merged class is required, so its getter isn't nullable, only i
 
 A ``default`` declared by a branch is applied only if the branch succeeds for the value. If the second branch of the example declares ``"age": {"type": "integer", "default": 18}``, ``getAge()`` returns ``18`` for a CEO matching the second branch, but ``null`` for a CEO matching only the first branch (for example because the second branch forbids additional properties). As the default doesn't apply to every value, ``getAge()`` keeps returning ``?int``. Each branch of an `allOf` applies to the value, so the defaults of every branch are applied.
 
-The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
+The accessors stay ``mixed`` — an `anyOf` does not guarantee that a matching value is an object — so the merged class is named in the annotation instead of the signature. Branches which carry object keywords without ``"type": "object"`` (``{"required": ["name"]}``) accept every value which isn't an object as well, the annotation names them with ``mixed``: ``@return Company_Merged_Ceo|mixed``. Combine the same two objects with `allOf` and no merged class is created at all: the composition does guarantee an object, so it is routed through the object path and the property is typed with a single regular nested class:
 
 * Company.php
 * Company_Ceo.php

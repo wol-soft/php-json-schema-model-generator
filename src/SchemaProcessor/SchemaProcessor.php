@@ -687,6 +687,8 @@ class SchemaProcessor
      * match a single composition property only (anyOf).
      *
      * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param bool $annotateProperty Whether the merged property makes up the annotation of $property, see
+     *                               AbstractCompositionValidatorFactory::branchesAnnotateTheProperty()
      *
      * @throws SchemaException
      */
@@ -696,10 +698,11 @@ class SchemaProcessor
         array $compositionProperties,
         JsonSchema $propertySchema,
         bool $isAllOf,
+        bool $annotateProperty,
     ): ?PropertyInterface {
         $redirectToProperty = $this->redirectMergedProperty($compositionProperties);
         if ($redirectToProperty === null || $redirectToProperty instanceof PropertyInterface) {
-            if ($redirectToProperty) {
+            if ($redirectToProperty && $annotateProperty) {
                 $property->addTypeHintDecorator(new CompositionTypeHintDecorator($redirectToProperty));
             }
 
@@ -715,7 +718,9 @@ class SchemaProcessor
             $isAllOf,
         );
 
-        $property->addTypeHintDecorator(new CompositionTypeHintDecorator($mergedProperty));
+        if ($annotateProperty) {
+            $property->addTypeHintDecorator(new CompositionTypeHintDecorator($mergedProperty));
+        }
 
         return $mergedProperty;
     }

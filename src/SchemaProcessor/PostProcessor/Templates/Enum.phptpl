@@ -8,7 +8,8 @@ namespace {{ namespace }};
     use ValueError;
 {% endif %}
 
-enum {{ name }}{% if backedType %}: {{ backedType }}{% endif %} {
+enum {{ name }}{% if backedType %}: {{ backedType }}{% endif %}
+{
     {% foreach cases as case, value %}
         case {{ case }}{% if backedType %} = {{ value }}{% endif %};
     {% endforeach %}
