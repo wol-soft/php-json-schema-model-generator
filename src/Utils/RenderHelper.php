@@ -135,8 +135,8 @@ class RenderHelper
      * processor) counts as writing.
      *
      * Items which may be written are copied, as an item may be a reference provided by the caller, and iterated by
-     * reference. Items which are only read need neither: each iteration by reference allocates a reference for the item,
-     * which stays in the array of the model.
+     * reference. Items which are only read need neither: each iteration by reference allocates a reference for the
+     * item, which stays in the array of the model.
      *
      * Listing the writing validators instead was rejected: a validator missing in the list would write into the
      * variable of a caller who provides an item as reference, or the item it writes would be lost.
