@@ -142,11 +142,56 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     }
 
     /**
+     * Whether a branch of the composition is skipped as long as a plain condition denies the value (see
+     * getDenialCondition())
+     */
+    public function deniesBranches(): bool
+    {
+        foreach ($this->composedProperties as $compositionProperty) {
+            if ($this->getDenialCondition($compositionProperty) !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A condition which is only fulfilled by a value the branch rejects, without any side effect and without creating
+     * an exception. Empty if there is none, or if the evaluation of the branch has to leave a trace:
+     *
+     * - each branch of an allOf has to match, there is no valid value which is denied by one of them
+     * - the state of the composition of a mutable model holds a result for each branch
+     * - the evaluated properties and items, the filtered values and the filtered items are collected for each branch
+     */
+    public function getDenialCondition(CompositionPropertyDecorator $branch): string
+    {
+        $isBaseValidator = (bool) ($this->templateValues['isBaseValidator'] ?? false);
+
+        if (
+            $this->isAllOf()
+            || $this->hasEvaluationTrackingEnabled()
+            || $this->tracksEvaluatedItems()
+            || $this->hasItemFilteringBranches()
+            || $this->getBranchFilteredKeyMap() !== []
+            || ($isBaseValidator && !$this->generatorConfiguration->isImmutable())
+        ) {
+            return '';
+        }
+
+        return (new BranchDenial($this->generatorConfiguration))->getCondition($branch);
+    }
+
+    /**
      * Initialize all variables which are required to execute a composed property validator.
      */
     public function getValidatorSetUp(): string
     {
         $setUp = ['$succeededCompositionElements = 0;', '$compositionErrorCollection = [];'];
+
+        if ($this->deniesBranches()) {
+            $setUp[] = '$deniedBranches = [];';
+        }
 
         if ($this->getBranchFilteredKeyMap() !== []) {
             // The published values and the components which were evaluated (not answered from the state of the

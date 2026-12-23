@@ -7,9 +7,26 @@
 {% if evaluationGuard %}
     {{ evaluationGuard }} &&
 {% endif %}
+{#
+    A branch which is denied by a plain condition is skipped by the first evaluation. Only if the first evaluation
+    rejects the value the denied branches are evaluated as well: the exception needs the errors of each branch.
+    Always evaluating the branches was rejected: a branch which doesn't match creates exceptions and renders their
+    messages, a oneOf of several branches did so for each valid value. Evaluating all branches again was rejected: the
+    effort for an invalid value doubled with each level of a nested composition.
+#}
+{% if compositionValidator.deniesBranches() %}
+($evaluateBranches = function (
+    &$value,
+    bool $evaluateDeniedBranches
+) use (
+{% else %}
 (function (&$value) use (
+{% endif %}
     &$modelData,
     &$modifiedModelData,
+    {% if compositionValidator.deniesBranches() %}
+        &$deniedBranches,
+    {% endif %}
     &$compositionErrorCollection,
     &$succeededCompositionElements,
     &$validatorIndex{% if publishesFilteredValues %},
@@ -17,7 +34,13 @@
     &$evaluatedComponents{% endif %}{% if filterSourceMap %},
     &$publishedSources{% endif %}
 ) {
-    $succeededCompositionElements = {{ availableAmount }};
+    {% if compositionValidator.deniesBranches() %}
+        $succeededCompositionElements = $evaluateDeniedBranches
+            ? $succeededCompositionElements + count($deniedBranches)
+            : {{ availableAmount }};
+    {% else %}
+        $succeededCompositionElements = {{ availableAmount }};
+    {% endif %}
     $validatorComponentIndex = 0;
     $originalModelData = $value;
     $proposedValue = null;
@@ -121,7 +144,9 @@
                         $branchState = $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex];
 
                         {% if generatorConfiguration.collectErrors() %}
-                            $compositionErrorCollection[] = $branchState === true ? null : $branchState;
+                            $compositionErrorCollection[$validatorComponentIndex] = $branchState === true
+                                ? null
+                                : $branchState;
                         {% endif %}
 
                         if ($branchState !== true) {
@@ -129,7 +154,7 @@
                         }
                         {% if not generatorConfiguration.collectErrors() %}
 
-                            $compositionErrorCollection[] = new \PHPModelGenerator\Exception\ErrorRegistryException();
+                            $compositionErrorCollection[$validatorComponentIndex] = null;
                         {% endif %}
                     } else {
                         {% if compositionValidator.getSlotKey() and compositionProperty.branchHasContains() %}
@@ -148,11 +173,33 @@
                 {% if publishesFilteredValues %}
                     $evaluatedComponents[] = $validatorComponentIndex;
                 {% endif %}
-                {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                {% if compositionValidator.getDenialCondition(compositionProperty) %}
+                    if (
+                        !$evaluateDeniedBranches &&
+                        {{ viewHelper.indent(compositionValidator.getDenialCondition(compositionProperty), 4) }}
+                    ) {
+                        {% if not postPropose %}
+                            $proposedValue = $proposedValue ?? $value;
+                        {% endif %}
+                        $deniedBranches[$validatorComponentIndex] = true;
+                        $succeededCompositionElements--;
+                    } elseif (!$evaluateDeniedBranches || isset($deniedBranches[$validatorComponentIndex])) {
+                        {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
+                    }
+                {% else %}
+                    {% if compositionValidator.deniesBranches() %}
+                        if (!$evaluateDeniedBranches) {
+                            {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 3) }}
+                        }
+                    {% else %}
+                        {{ viewHelper.indent(renderComposedItemBody(schema, compositionProperty, false, hasModifiedValuesMethod, modifiedValuesMethod, postPropose, filterSourceMap), 2) }}
+                    {% endif %}
+                {% endif %}
             {% endif %}
 
             {% if mergedPropertyIsBranch and compositionProperty.getNestedSchema() %}
-                $branchModel = $value;
+                {# a denied branch leaves the provided data #}
+                $branchModel = is_object($value) ? $value : null;
             {% endif %}
 
             {% if compositionValidator.hasItemFilteringBranches() and compositionProperty.filtersArrayItems() %}
@@ -234,8 +281,7 @@
                     composition exception surfaces the underlying reason in direct-exception mode. The collect-errors
                     mode recorded the registry of the branch already, the branch body throws it to count the branch.
                 #}
-                $compositionErrorCollection[] = (new \PHPModelGenerator\Exception\ErrorRegistryException())
-                    ->addError($branchException);
+                $compositionErrorCollection[$validatorComponentIndex] = $branchException;
             {% endif %}
 
             $succeededCompositionElements--;
@@ -277,20 +323,30 @@
     #}
     $compositionSatisfied = {{ composedValueValidation }};
 
-    {% if generatorConfiguration.collectErrors() %}
-        {#
-            The exception of the composition holds a registry for each branch, which is empty for a valid branch.
-            Creating it while the branch is validated was rejected: a registry is an exception, its stack trace was
-            built for each valid branch of valid data.
-        #}
-        if (!$compositionSatisfied) {
-            $compositionErrorCollection = array_map(
+    {#
+        The exception of the composition holds a registry for each branch, which is empty for a valid branch. Creating it
+        while the branch is validated was rejected: a registry is an exception, its stack trace was built for each
+        branch of valid data.
+    #}
+    if (!$compositionSatisfied{% if compositionValidator.deniesBranches() %} && ($deniedBranches === [] || $evaluateDeniedBranches){% endif %}) {
+        {% if compositionValidator.deniesBranches() %}
+            // the errors of the denied branches were added last
+            ksort($compositionErrorCollection);
+        {% endif %}
+        $compositionErrorCollection = array_map(
+            {% if generatorConfiguration.collectErrors() %}
                 static fn(?{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} $branchErrors): {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} =>
                     $branchErrors ?? new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}(),
-                $compositionErrorCollection,
-            );
-        }
-    {% endif %}
+            {% else %}
+                static fn(
+                    ?\PHPModelGenerator\Exception\ValidationException $branchException,
+                ): \PHPModelGenerator\Exception\ErrorRegistryExceptionInterface => $branchException === null
+                    ? new \PHPModelGenerator\Exception\ErrorRegistryException()
+                    : (new \PHPModelGenerator\Exception\ErrorRegistryException())->addError($branchException),
+            {% endif %}
+            $compositionErrorCollection,
+        );
+    }
 
     {% if compositionValidator.tracksEvaluatedItems() and not compositionValidator.isNotComposition() %}
         $this->_evaluatedItemIndices = array_replace_recursive(
@@ -415,4 +471,4 @@
     {% endif %}
 
     return $result;
-})($value)
+})($value{% if compositionValidator.deniesBranches() %}, false) && ($deniedBranches === [] || $evaluateBranches($value, true){% endif %})
