@@ -42,9 +42,8 @@ class BranchDenial
             }
         }
 
-        $discriminatorCondition = $branch->getNestedSchema() === null
-            ? ''
-            : $this->getDiscriminatorCondition($branch->getNestedSchema());
+        $nestedSchema = $branch->getNestedSchema();
+        $discriminatorCondition = $nestedSchema === null ? '' : $this->getDiscriminatorCondition($nestedSchema);
 
         return match (true) {
             $discriminatorCondition === '' && $valueCondition === '' => '',
