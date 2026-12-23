@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Utils;
 
 use PhpToken;
+use ReflectionClass;
 
 /**
  * Writes the imports of a generated file. The generated code refers to each class by its fully qualified name
@@ -18,6 +19,10 @@ use PhpToken;
  * the classes while a schema is processed was rejected: the property which refers to a class may be rendered into
  * several files. Rendering each name through a registry of the file was rejected as well: the code of a validator or a
  * filter may be a string which was built before, and may be provided by the user.
+ *
+ * The code of a post processor may contain names without the leading backslash: a qualified name, as Money::class
+ * returns it, and the plain name of a class of PHP (DateTime). PHP would look for both in the namespace of the model.
+ * They are read as the class they name, unless an import gives them another meaning.
  *
  * Functions: PHP resolves an unqualified call inside of a namespace at runtime, first in the namespace and then in the
  * global one: it can neither evaluate the call when the file is compiled (base64_decode() of a literal) nor replace it
@@ -91,8 +96,17 @@ final class Importer
     /** @var array<string, string> The name of each class in the file, indexed by the lower case class */
     private array $names = [];
 
-    /** @var array<int, string> The references to classes in the file, indexed by their position */
+    /** @var array<string, true> The lower case names which are imported or declared by the rendered code */
+    private array $definedNames = [];
+
+    /** @var array<int, string> The fully qualified names of the classes in the file, indexed by their position */
     private array $references = [];
+
+    /** @var array<int, string> The fully qualified names of functions and constants which lack the backslash */
+    private array $completedNames = [];
+
+    /** @var array<int, int> The length of each name to replace, indexed by its position */
+    private array $lengths = [];
 
     /** @var array<string, true> The lower case names of the classes the annotations name */
     private array $annotatedClasses = [];
@@ -124,6 +138,8 @@ final class Importer
         }
 
         $bodyIndex = $this->readHeader();
+        $this->readDeclaration($bodyIndex);
+        $this->definedNames = array_fill_keys(array_keys($this->classes), true);
 
         foreach ($docComments as $docComment) {
             $this->readDocComment($docComment);
@@ -132,15 +148,18 @@ final class Importer
         $this->readBody($bodyIndex);
         $this->nameClasses();
 
-        ksort($this->references);
+        $names = $this->completedNames + array_map(
+            fn(string $class): string => $this->names[self::normalize($class)] ?? $class,
+            $this->references,
+        );
+        ksort($names);
 
         $body = '';
         $position = $this->bodyStart;
 
-        foreach ($this->references as $referencePosition => $reference) {
-            $body .= substr($this->code, $position, $referencePosition - $position)
-                . ($this->names[self::normalize($reference)] ?? $reference);
-            $position = $referencePosition + strlen($reference);
+        foreach ($names as $namePosition => $name) {
+            $body .= substr($this->code, $position, $namePosition - $position) . $name;
+            $position = $namePosition + $this->lengths[$namePosition];
         }
 
         return substr($this->code, 0, $this->headerEnd) . $this->renderImports()
@@ -179,6 +198,23 @@ final class Importer
         }
 
         return $index;
+    }
+
+    /**
+     * The name of the class the file declares refers to this class, also if PHP has a class of the same name
+     */
+    private function readDeclaration(int $bodyIndex): void
+    {
+        for ($index = $bodyIndex; $index < count($this->tokens) - 1; $index++) {
+            if (
+                $this->tokens[$index]->is([T_CLASS, T_INTERFACE, T_TRAIT, T_ENUM])
+                && $this->tokens[$index + 1]->is(T_STRING)
+            ) {
+                $this->takeName($this->tokens[$index + 1]->text);
+
+                return;
+            }
+        }
     }
 
     /**
@@ -226,8 +262,12 @@ final class Importer
             $this->names[strtolower($imported)] ??= $name;
 
             // the class is found without an import. An import of a class without a namespace has no effect in code
-            // without a namespace and raises a warning
-            if (strtolower($imported) === $this->qualify($name)) {
+            // without a namespace and raises a warning. A class of the own namespace which is named like a class of PHP
+            // is imported to tell which of them the name refers to
+            if (
+                strtolower($imported) === $this->qualify($name)
+                && ($this->namespace === '' || !$this->isClassOfPhp($name))
+            ) {
                 return;
             }
         } elseif ($type === 'function') {
@@ -247,8 +287,12 @@ final class Importer
             preg_match_all(self::NAME_PATTERN, $type, $names, PREG_OFFSET_CAPTURE);
 
             foreach ($names[0] as [$name, $namePosition]) {
-                $this->annotatedClasses[self::normalize($name)] = true;
-                $this->addName($name, $comment->pos + $typePosition + $namePosition);
+                $class = $this->completeName($name);
+                $this->annotatedClasses[self::normalize($class)] = true;
+
+                str_starts_with($class, '\\')
+                    ? $this->addReference($name, $class, $comment->pos + $typePosition + $namePosition)
+                    : $this->takeName($name);
             }
         }
     }
@@ -270,8 +314,19 @@ final class Importer
                 continue;
             }
 
-            if ($this->isClass($index)) {
-                $this->addName($token->text, $token->pos);
+            $name = $this->completeName($token->text);
+
+            if (str_starts_with($name, '\\') && $this->isClass($index)) {
+                $this->addReference($token->text, $name, $token->pos);
+            } elseif ($token->is(T_NAME_QUALIFIED) && $name !== $token->text) {
+                $this->completedNames[$token->pos] = $name;
+                $this->lengths[$token->pos] = strlen($token->text);
+            } elseif (
+                !$token->is(T_NAME_FULLY_QUALIFIED)
+                && (!$this->tokens[$index + 1]->is('(') || $this->tokens[$index - 1]->is(self::CLASSES_AFTER))
+            ) {
+                // a class, but also a named argument or the case of an enum: taken, no matter what it is
+                $this->takeName($token->text);
             } elseif (
                 $this->tokens[$index + 1]->is('(')
                 && isset(self::$internalFunctions[$token->text])
@@ -288,16 +343,35 @@ final class Importer
     }
 
     /**
-     * A plain or a qualified name (Person) keeps its meaning: no other class gets the name
+     * Add the leading backslash to a qualified name and to the plain name of a class of PHP. Any other plain name may
+     * be a class of the own namespace, and stays as it is like the names the rendered code defines.
      */
-    private function addName(string $name, int $position): void
+    private function completeName(string $name): string
     {
-        if (str_starts_with($name, '\\')) {
-            $this->references[$position] = $name;
-
-            return;
+        if (str_starts_with($name, '\\') || isset($this->definedNames[strtolower(strtok($name, '\\'))])) {
+            return $name;
         }
 
+        return str_contains($name, '\\') || $this->isClassOfPhp($name) ? "\\$name" : $name;
+    }
+
+    private function isClassOfPhp(string $name): bool
+    {
+        return (class_exists($name, false) || interface_exists($name, false))
+            && (new ReflectionClass($name))->isInternal();
+    }
+
+    private function addReference(string $name, string $class, int $position): void
+    {
+        $this->references[$position] = $class;
+        $this->lengths[$position] = strlen($name);
+    }
+
+    /**
+     * A plain name (Person) keeps its meaning: no other class gets the name
+     */
+    private function takeName(string $name): void
+    {
         $name = strtok($name, '\\');
 
         if (!isset($this->classes[strtolower($name)])) {
@@ -313,11 +387,6 @@ final class Importer
      */
     private function isClass(int $index): bool
     {
-        // the name of the class, a named argument or the case of an enum: taken, no matter what it is
-        if (!$this->tokens[$index]->is(T_NAME_FULLY_QUALIFIED)) {
-            return !$this->tokens[$index + 1]->is('(') || $this->tokens[$index - 1]->is(self::CLASSES_AFTER);
-        }
-
         if ($this->tokens[$index + 1]->is([T_DOUBLE_COLON, T_VARIABLE, T_ELLIPSIS])) {
             return true;
         }

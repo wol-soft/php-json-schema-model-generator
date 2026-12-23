@@ -831,8 +831,8 @@ class Schema
     /**
      * Import a class for code which refers to it by its short name
      *
-     * @deprecated Refer to the class by its fully qualified name with a leading backslash (\App\Person) instead: the
-     *             import is added when the file is written, and gets an alias if the short name is taken
+     * @deprecated Refer to the class by its full name (App\Person, as returned by Person::class) instead: the import
+     *             is added when the file is written, and gets an alias if the short name is taken
      */
     public function addUsedClass(string $fqcn): self
     {

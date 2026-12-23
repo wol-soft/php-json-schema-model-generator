@@ -123,16 +123,20 @@ The constructor of **PhpAttribute** accepts:
 Referring to classes
 --------------------
 
-Refer to a class by its fully qualified name with a leading backslash in everything a post processor adds to a model: the
-code of methods, validators and schema hooks, the name of a **PropertyType** and type hints. The generator adds the
-``use`` statement when it writes the file and shortens the name. If the short name is taken already the class gets an
-alias.
+Use the name as returned by ``Money::class`` in everything a post processor adds to a model: the code of methods,
+validators and schema hooks, the name of a **PropertyType** and type hints. The generator adds the ``use`` statement when
+it writes the file and shortens the name. If the short name is taken already the class gets an alias.
 
 .. code-block:: php
 
-    $property->setType(new PropertyType('\\' . Money::class));
+    $property->setType(new PropertyType(Money::class));
 
-``PropertyType::getNames()`` returns the names of classes, eg. nested models, in the same form.
+    // the code of a schema hook
+    return sprintf('return %s::fromString($this->price);', Money::class);
+
+A leading backslash is optional: a qualified name always starts at the global namespace, never at the namespace of the
+model. The plain name of a class of PHP (eg. ``DateTime``) refers to this class. Any other plain name refers to a class
+of the namespace of the model. ``PropertyType::getNames()`` returns the names of classes with the leading backslash.
 
 .. note::
 

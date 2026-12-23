@@ -13,6 +13,7 @@ use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintTransferDecorator;
 use PHPModelGenerator\Utils\RenderFactory;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class BuilderClassPostProcessor extends PostProcessor
@@ -73,6 +74,10 @@ class BuilderClassPostProcessor extends PostProcessor
                             [
                                 'namespace'              => $namespace,
                                 'class'                  => $schema->getClassName(),
+                                'modelClass'             => ClassReference::fromSchema(
+                                    $schema,
+                                    $this->generatorConfiguration,
+                                ),
                                 'schema'                 => $schema,
                                 'properties'             => $properties,
                                 'generatorConfiguration' => $this->generatorConfiguration,

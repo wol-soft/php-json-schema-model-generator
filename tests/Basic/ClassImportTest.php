@@ -10,13 +10,16 @@ use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\ValidationException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Model\Property\PropertyType;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\ModelGenerator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\SchemaProcessor\Hook\GetterHookInterface;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\AdditionalPropertiesAccessorPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\BuilderClassPostProcessor;
 use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
@@ -156,6 +159,51 @@ class ClassImportTest extends AbstractPHPModelGeneratorTestCase
         $className = "ClassImportRegistered\\$className";
 
         $this->assertSame('App\Text\JsonPointer2', (new $className([]))->getName());
+    }
+
+    /**
+     * The names of classes are passed on as Name::class returns them
+     */
+    public function testNamesOfClassesInAPostProcessorRequireNoLeadingBackslash(): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new class extends PostProcessor {
+                public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+                {
+                    foreach ($schema->getProperties() as $property) {
+                        $property
+                            ->setType($property->getType(), new PropertyType([ClassReference::class, DateTime::class]))
+                            ->addTypeHintDecorator(new TypeHintDecorator([ClassReference::class, DateTime::class]));
+                    }
+
+                    $schema->addSchemaHook(new class implements GetterHookInterface {
+                        public function getCode(PropertyInterface $property): string
+                        {
+                            return sprintf(
+                                'return new %s(%s::getShortName("2020-01-01"));',
+                                DateTime::class,
+                                ClassReference::class,
+                            );
+                        }
+                    });
+                }
+            });
+        };
+
+        $className = $this->generateClass(
+            '{"type": "object", "properties": {"name": {"type": "string"}}}',
+            (new GeneratorConfiguration())->setNamespacePrefix('ClassImportNames'),
+        );
+        $className = "ClassImportNames\\$className";
+
+        $this->assertEquals(new DateTime('2020-01-01'), (new $className([]))->getName());
+        $this->assertSame(
+            ['ClassReference', 'DateTime', 'null'],
+            array_map(
+                static fn(string $type): string => ClassReference::getShortName($type),
+                $this->getReturnTypeNames($className, 'getName'),
+            ),
+        );
     }
 
     /**

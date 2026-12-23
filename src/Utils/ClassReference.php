@@ -15,7 +15,7 @@ final class ClassReference
 {
     /**
      * A name without a namespace isn't changed: it may be the name of a built-in type, or a class which a post
-     * processor imports with Schema::addUsedClass(). Use '\\' . Name::class for a class without a namespace.
+     * processor imports with Schema::addUsedClass(). The Importer finds the classes of PHP among them.
      */
     public static function fromName(string $name): string
     {

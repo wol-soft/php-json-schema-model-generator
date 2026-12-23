@@ -35,7 +35,7 @@ class {{ class }}Builder implements \PHPModelGenerator\Interfaces\BuilderInterfa
     /**
      * Set up a new instance of {{ class }} with fully validated properties
      */
-    public function validate(): {{ class }}
+    public function validate(): {{ modelClass }}
     {
         $this->_array_walk_recursive_real(
             $this->_rawModelDataInput,
@@ -46,7 +46,7 @@ class {{ class }}Builder implements \PHPModelGenerator\Interfaces\BuilderInterfa
             },
         );
 
-        return new {{ class }}($this->_rawModelDataInput);
+        return new {{ modelClass }}($this->_rawModelDataInput);
     }
 
     // PHPs builtin array_walk_recursive doesn't handle newly inserted arrays which we need to visit

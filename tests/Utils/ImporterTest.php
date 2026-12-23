@@ -195,7 +195,7 @@ class ImporterTest extends TestCase
                     {
                         $key = $this->count() + $this?->current() + self::key() + unknownFunction();
 
-                        return \strlen('a') + (new end())->pos + $key + Other\reset() + PHP_INT_MAX;
+                        return \strlen('a') + (new end())->pos + $key + \Other\reset() + PHP_INT_MAX;
                     }
                 }
                 PHP,
@@ -341,6 +341,7 @@ class ImporterTest extends TestCase
                 namespace App;
 
                 use App\Animal\Item as AnimalItem;
+                use App\Exception;
                 use App\Filter\Media as FilterMedia;
                 use App\Vehicle\Item as VehicleItem;
                 use Lib\Documented as LibDocumented;
@@ -580,5 +581,88 @@ class ImporterTest extends TestCase
             $code,
         );
         $this->assertSame([], $loaded);
+    }
+
+    /**
+     * The code of a post processor may contain the names as they are returned by Money::class, or the plain name of a
+     * class of PHP. Both would refer to a class of the namespace of the model, which is never meant.
+     */
+    public function testNamesWithoutALeadingBackslashReferToTheClassTheyName(): void
+    {
+        $this->assertSame(
+            <<<'PHP'
+            <?php
+
+            namespace App\Model;
+
+            use App\Text;
+            use App\ValueObject\Money;
+            use DateTimeInterface;
+            use Exception;
+            use Vendor\Failure;
+
+            class DateTime
+            {
+                const Countable = 1;
+
+                /** @var Money|DateTimeInterface|null */
+                private ?Money $money = null;
+
+                public function getMoney(DateTimeInterface $date): ?Money
+                {
+                    try {
+                        return Money::from(\App\format($date, \App\LIMIT), Text\trim(''), Text\Name::class);
+                    } catch (Failure | Exception $exception) {
+                        return $date instanceof DateTime ? new Money(self::Countable) : new Person();
+                    }
+                }
+            }
+
+            PHP,
+            Importer::import(<<<'PHP'
+                <?php
+
+                namespace App\Model;
+
+                use App\Text;
+
+                class DateTime
+                {
+                    const Countable = 1;
+
+                    /** @var App\ValueObject\Money|DateTimeInterface|null */
+                    private ?App\ValueObject\Money $money = null;
+
+                    public function getMoney(DateTimeInterface $date): ?\App\ValueObject\Money
+                    {
+                        try {
+                            return App\ValueObject\Money::from(App\format($date, App\LIMIT), Text\trim(''), Text\Name::class);
+                        } catch (Vendor\Failure | Exception $exception) {
+                            return $date instanceof DateTime ? new App\ValueObject\Money(self::Countable) : new Person();
+                        }
+                    }
+                }
+
+                PHP),
+        );
+    }
+
+    public function testPlainNameOfAClassOfPhpKeepsTheRegisteredClass(): void
+    {
+        $code = <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use Vendor\DateTime;
+
+            class Person
+            {
+                private ?DateTime $date = null;
+            }
+
+            PHP;
+
+        $this->assertSame($code, Importer::import($code));
     }
 }
