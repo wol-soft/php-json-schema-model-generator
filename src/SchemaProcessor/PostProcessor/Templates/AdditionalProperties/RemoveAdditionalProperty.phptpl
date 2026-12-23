@@ -21,7 +21,7 @@ private function _removeAdditionalProperty(string $key): bool
 
     {% if generatorConfiguration.collectErrors() %}
         {% if minPropertyValidator or compositionValidatorKeys or dependencyValidators or schema.getPostCompositionValidators() %}
-            $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+            $this->_errorRegistry = null;
         {% endif %}
     {% endif %}
 
@@ -41,7 +41,7 @@ private function _removeAdditionalProperty(string $key): bool
         #}
         {% if generatorConfiguration.collectErrors() %}
             {% if not compositionValidatorKeys and not dependencyValidators and not schema.getPostCompositionValidators() %}
-                if (count($this->_errorRegistry->getErrors())) {
+                if ($this->_errorRegistry?->getErrors()) {
                     throw $this->_errorRegistry;
                 }
             {% endif %}

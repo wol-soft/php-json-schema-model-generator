@@ -62,7 +62,7 @@ trait CompanionGeneratorTrait
 
         $result = file_put_contents(
             $filename,
-            RenderHelper::collapseBlankLines(
+            RenderHelper::finalizeCode(
                 RenderFactory::create(__DIR__ . DIRECTORY_SEPARATOR . 'Templates' . DIRECTORY_SEPARATOR)
                     ->renderTemplate($templatePath, $templateVars),
             ),

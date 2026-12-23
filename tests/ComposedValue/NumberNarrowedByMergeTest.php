@@ -227,6 +227,9 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getNarrowedByPattern'));
         $this->assertSame(['int', 'null'], $this->getReturnTypeNames($className, 'getNarrowedByAllOf'));
+        // The annotations follow the narrowed type, not the number the type list declares
+        $this->assertSame('int|null', $this->getReturnTypeAnnotation($className, 'getNarrowedByPattern'));
+        $this->assertSame('int|null', $this->getReturnTypeAnnotation($className, 'getNarrowedByAllOf'));
 
         $object = new $className(['narrowedByPattern' => null, 'narrowedByAllOf' => null]);
         $this->assertNull($object->getNarrowedByPattern());
@@ -283,6 +286,11 @@ class NumberNarrowedByMergeTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(3, $object->getWithACompositionMatchingAPattern());
         $this->assertSame(3, $object->getObject()->getWithNullNextToTheReference());
         $this->assertSame(3, $object->getObject()->getWithACompositionNextToTheReference());
+        // The annotation follows the narrowed type, not the number the referenced type list declares
+        $this->assertSame(
+            'int|null',
+            $this->getReturnTypeAnnotation($object->getObject(), 'getWithNullNextToTheReference'),
+        );
 
         $emptyObject = new $className(['object' => []]);
         $this->assertNull($emptyObject->getWithACompositionNextToTheReference());

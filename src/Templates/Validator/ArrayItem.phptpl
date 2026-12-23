@@ -1,11 +1,22 @@
 is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelData) {
+    {% if viewHelper.mayModifyItems(nestedProperty) %}
+        {#
+            An item may be a PHP reference (e.g. the last item after a `foreach ($items as &$item)` of the caller). A
+            filter would write the transformed item into the variable of the caller, into the raw input and into the
+            value the next branch of a composition validates. Copying the items by value drops the references. Copying
+            the complete input once in the constructor was rejected: every model would pay for it, also if nothing
+            writes to the values.
+        #}
+        $items = array_map(static fn(mixed $item): mixed => $item, $items);
+    {% endif %}
+
     {% if generatorConfiguration.collectErrors() %}
         $originalErrorRegistry = $this->_errorRegistry;
     {% endif %}
 
     foreach ($items as $index => &$value) {
         {% if generatorConfiguration.collectErrors() %}
-            $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+            $this->_errorRegistry = null;
         {% endif %}
 
         try {
@@ -14,11 +25,11 @@ is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelD
             {{ viewHelper.renderValidators(nestedProperty, schema, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidItems{{ suffix }}[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
-        } catch (\Exception $exception) {
+        } catch ({{ viewHelper.validationResultExceptions() }} $exception) {
             // collect all errors concerning invalid items
             isset($invalidItems{{ suffix }}[$index])
                 ? $invalidItems{{ suffix }}[$index][] = $exception

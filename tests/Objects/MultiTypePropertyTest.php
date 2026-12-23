@@ -98,6 +98,22 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
+    /**
+     * The items of the array replace the plain array whichever position the array takes in the list of types.
+     * Announcing the plain array next to its items ("array|int[]|string") was rejected: the array is always an array
+     * of the items.
+     */
+    public function testArrayFirstMultiTypeAnnotation(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ArrayFirstMultiTypeProperty.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $this->assertSame('int[]|string', $this->getReturnTypeAnnotation($className, 'getProperty'));
+        $this->assertSame('int[]|string', $this->getParameterTypeAnnotation($className, 'setProperty'));
+    }
+
     public function testNullableMultiTypeAnnotation(): void
     {
         $className = $this->generateClassFromFile(
@@ -624,6 +640,17 @@ class MultiTypePropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame(4.5, $object->getNotEnum());
         $this->assertSame('a', $object->getNotConstItems()[0]->getName());
         $this->assertSame(4.5, $object->getNotConstItems()[1]);
+
+        // the annotations name the class of the object values, not the class of the branch of the `not`, which
+        // describes the declined values (notEnum was annotated with the class of the branch of notConst)
+        $notEnumObject = (new $className(['notEnum' => ['name' => 'b']]))->getNotEnum();
+        foreach (['NotConst' => $object->getNotConst(), 'NotEnum' => $notEnumObject] as $name => $value) {
+            $this->assertSame($value::class . '|float|null', $this->getReturnTypeAnnotation($className, "get$name"));
+        }
+        $this->assertSame(
+            $object->getNotConstItems()[0]::class . '[]|float[]|null',
+            $this->getReturnTypeAnnotation($className, 'getNotConstItems'),
+        );
 
         // the value the not declines
         foreach (['notConst' => 5, 'notEnum' => 6] as $propertyName => $declinedValue) {

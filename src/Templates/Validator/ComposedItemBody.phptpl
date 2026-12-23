@@ -1,6 +1,6 @@
 {% if generatorConfiguration.collectErrors() %}
     // collect errors for each composition element
-    $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+    $this->_errorRegistry = null;
 {% endif %}
 
 {% if not postPropose %}
@@ -14,18 +14,19 @@
 {% endforeach %}
 
 {% if generatorConfiguration.collectErrors() %}
-    $compositionErrorCollection[] = $this->_errorRegistry;
+    $compositionErrorCollection[$validatorComponentIndex] = $this->_errorRegistry;
 
     {% if isMutableBaseValidator %}
         if (isset($validatorIndex)) {
-            $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $this->_errorRegistry;
+            $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] =
+                !$this->_errorRegistry?->getErrors();
         }
     {% endif %}
 
-    // an error inside the composed validation occurred. Throw an exception to count the validity of the
-    // composition item
-    if ($this->_errorRegistry->getErrors()) {
-        throw new \Exception();
+    // An error inside the composed validation occurred: throw the errors of the composition item to count it as
+    // failed. The registry, not a bare \Exception: the composition only catches validation results.
+    if ($this->_errorRegistry?->getErrors()) {
+        throw $this->_errorRegistry;
     }
 {% endif %}
 
@@ -34,13 +35,13 @@
         Mirror the collect-errors path: every branch - not just failing ones - must contribute an
         entry to $compositionErrorCollection so InvalidComposedValueException::getErrorMessage()
         numbers elements by their real schema position instead of by position among failures. A
-        branch reaching this point ran to completion without throwing, so it is valid; an empty
-        ErrorRegistryException renders as "Valid". The failing counterpart is appended in the
-        catch block in ComposedItem.phptpl. A branch of a mutable base validator which is answered
-        from the validation state instead of being evaluated skips this body: ComposedItem.phptpl
-        appends its entry where the state is read.
+        branch reaching this point ran to completion without throwing, so it is valid: null becomes an
+        empty registry, which renders as "Valid", if the composition is rejected. The failing
+        counterpart is appended in the catch block in ComposedItem.phptpl. A branch of a mutable base
+        validator which is answered from the validation state instead of being evaluated skips this
+        body: ComposedItem.phptpl adds its entry where the state is read.
     #}
-    $compositionErrorCollection[] = new \PHPModelGenerator\Exception\ErrorRegistryException();
+    $compositionErrorCollection[$validatorComponentIndex] = null;
 {% endif %}
 
 {% if postPropose %}

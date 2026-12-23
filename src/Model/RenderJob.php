@@ -136,7 +136,7 @@ class RenderJob
             // @codeCoverageIgnoreEnd
         }
 
-        return RenderHelper::collapseBlankLines($class);
+        return RenderHelper::finalizeCode($class);
     }
 
     /**

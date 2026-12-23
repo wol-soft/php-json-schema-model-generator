@@ -49,6 +49,7 @@ use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyDecoratorInte
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\PropertyTransferDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
+use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\UnionMemberTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
@@ -2308,7 +2309,7 @@ class PropertyFactory
         $required         = $property->isRequired();
         $isArrayItem      = $property->isArrayItem();
         $collectedTypes   = [];
-        $typeHints        = [];
+        $memberProperties = [];
         $resolvedSubCount = 0;
         $totalSubCount    = count($types);
 
@@ -2386,7 +2387,7 @@ class PropertyFactory
                 $type,
                 $hasSchemaLevelComposition,
                 &$collectedTypes,
-                &$typeHints,
+                &$memberProperties,
                 &$resolvedSubCount,
             ): void {
                 foreach ($subProperty->getValidators() as $validatorContainer) {
@@ -2425,7 +2426,7 @@ class PropertyFactory
                     $property->addDecorator(new PropertyTransferDecorator($subProperty));
                 }
 
-                $typeHints[] = $subProperty->getTypeHint();
+                $memberProperties[TypeConverter::jsonSchemaToPHP($type)] = $subProperty;
 
                 if (++$resolvedSubCount < $totalSubCount || empty($collectedTypes)) {
                     return;
@@ -2434,7 +2435,7 @@ class PropertyFactory
                 $this->finalizeMultiTypeProperty(
                     $property,
                     array_unique($collectedTypes),
-                    $typeHints,
+                    $memberProperties,
                     $schemaProcessor,
                     $schema,
                     $propertySchema,
@@ -2478,18 +2479,18 @@ class PropertyFactory
      * Adds the consolidated MultiTypeCheckValidator, sets the union PropertyType,
      * attaches the type-hint decorator, and runs universal modifiers.
      *
-     * @param string[] $collectedTypes
-     * @param string[] $typeHints
-     * @param bool     $hasSchemaLevelComposition True when this property's own JSON carries
-     *                                             oneOf/anyOf/allOf/if - see the matching flag
-     *                                             in createMultiTypeProperty().
+     * @param string[]                         $collectedTypes
+     * @param array<string, PropertyInterface> $memberProperties          PHP type => the sub-property declaring it
+     * @param bool                             $hasSchemaLevelComposition True when this property's own JSON carries
+     *                                                                    oneOf/anyOf/allOf/if - see the matching flag
+     *                                                                    in createMultiTypeProperty().
      *
      * @throws SchemaException
      */
     private function finalizeMultiTypeProperty(
         PropertyInterface $property,
         array $collectedTypes,
-        array $typeHints,
+        array $memberProperties,
         SchemaProcessor $schemaProcessor,
         Schema $schema,
         JsonSchema $propertySchema,
@@ -2521,7 +2522,12 @@ class PropertyFactory
             );
         }
 
-        $property->addTypeHintDecorator(new TypeHintDecorator($typeHints));
+        // The sub-properties annotate the members of the union they declare, e.g. an array by its items. The members
+        // are taken from the type when the hint is rendered, so a later change of the type (a filter's output type,
+        // a narrowed number, the type of another composition branch) is annotated as well. Rejected: adding the hints
+        // of the sub-properties to the type names announced the plain array next to its items ("array|string[]");
+        // replacing the type names by the hints the sub-properties had at this point dropped the later changes.
+        $property->addTypeHintDecorator(new UnionMemberTypeHintDecorator($property, $memberProperties));
 
         $this->applyModifiers($schemaProcessor, $schema, $property, $propertySchema, true);
     }

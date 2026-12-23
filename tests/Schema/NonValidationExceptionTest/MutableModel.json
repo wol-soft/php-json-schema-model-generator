@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "$defs": {
+    "throwingString": {
+      "type": "string",
+      "format": "throwing"
+    },
+    "throwingObject": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/throwingString"
+        }
+      }
+    }
+  },
+  "properties": {
+    "count": {
+      "type": "integer"
+    },
+    "arrayItem": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/throwingString"
+      }
+    },
+    "oneOfBranch": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/throwingString"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "objectArrayItem": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/throwingObject"
+      }
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "value": {
+          "$ref": "#/$defs/throwingString"
+        }
+      },
+      "required": [
+        "value"
+      ]
+    },
+    {
+      "required": [
+        "count"
+      ]
+    }
+  ]
+}
