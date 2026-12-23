@@ -38,8 +38,9 @@ private function {{ conversionMethod }}($value, array $modelData, bool $serializ
 
     {% if mergedClass %}
         // Several dependencies which declare different objects apply: the value is an instance of the class merging
-        // the objects
-        if (count($declarations) > 1 && !in_array(false, array_column($declarations, 3), true)) {
+        // the objects. A value which isn't an object passes the probes only if they allow it unchanged (null with
+        // implicit null), there's nothing to merge.
+        if (is_array($value) && count($declarations) > 1 && !in_array(false, array_column($declarations, 3), true)) {
             $mergedValues = $value;
 
             try {

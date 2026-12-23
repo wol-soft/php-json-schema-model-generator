@@ -51,6 +51,11 @@ use PHPModelGenerator\Utils\ReservedClassNames;
 
 class SchemaProcessor
 {
+    /**
+     * The minimum number of the objects of a merged class applying to a value if every object applies (allOf)
+     */
+    private const EVERY_OBJECT_APPLIES = PHP_INT_MAX;
+
     protected string $currentClassPath;
     protected string $currentClassName;
 
@@ -419,15 +424,17 @@ class SchemaProcessor
             )),
         ]);
 
-        // Not every declaring dependency applies to a value, the merged class requires a property only if every
-        // object requires it (like the class merging the objects of anyOf branches).
+        // Not every declaring dependency applies to a value, but the conversion uses the merged class only while at
+        // least two of the objects apply. Treating the objects like anyOf branches (a single object applies) was
+        // rejected: it left the properties declared by every object but one untyped and optional, although any two
+        // applying objects validate them.
         $mergedProperty = $this->getMergedProperty(
             $schema,
             $propertyName,
             array_values($objectDeclarations),
             $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
             $schema->getClassName(),
-            false,
+            2,
         );
 
         // The merged class declares the properties of the objects: it needs the imports of their classes.
@@ -802,7 +809,7 @@ class SchemaProcessor
             $compositionProperties,
             $propertySchema,
             $this->getCurrentClassName(),
-            $isAllOf,
+            $isAllOf ? self::EVERY_OBJECT_APPLIES : 1,
         );
 
         if ($annotateProperty) {
@@ -820,7 +827,8 @@ class SchemaProcessor
      * @param PropertyInterface[] $compositionProperties
      * @param JsonSchema $propertySchema A schema wrapping the merged schema under the key 'propertySchema', which
      *                                   names and deduplicates the class
-     * @param bool $isAllOf Whether every property applies to a value, see transferPropertiesToMergedSchema()
+     * @param int $minimumApplyingObjects The minimum number of the objects applying to a value, see
+     *                                    transferPropertiesToMergedSchema()
      *
      * @throws SchemaException
      */
@@ -830,11 +838,20 @@ class SchemaProcessor
         array $compositionProperties,
         JsonSchema $propertySchema,
         string $currentClassName,
-        bool $isAllOf,
+        int $minimumApplyingObjects,
     ): PropertyInterface {
         /** @var JsonSchema $jsonSchema */
         $jsonSchema = $propertySchema->getJson()['propertySchema'];
         $schemaSignature = $this->getDeduplicationKey($jsonSchema, $schema->getSchemaDictionary());
+
+        // The composition keyword of the merged schema implies the minimum number of applying objects of an anyOf
+        // (one) and an allOf (every object) only. The objects of several dependencies are merged with an anyOf as well,
+        // but two of them apply: their merged class types other properties, it must not be shared with the class of an
+        // anyOf of the same objects. Adding the minimum to every signature was rejected: it changes the hash appended
+        // to the names of colliding merged classes of compositions.
+        if (!in_array($minimumApplyingObjects, [1, self::EVERY_OBJECT_APPLIES], true)) {
+            $schemaSignature = md5($schemaSignature . $minimumApplyingObjects);
+        }
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
             $mergedClassName = $this->getMergedClassName(
@@ -860,7 +877,11 @@ class SchemaProcessor
                 ->addDecorator(new ObjectInstantiationDecorator($mergedClassName, $this->getGeneratorConfiguration()))
                 ->setNestedSchema($mergedPropertySchema);
 
-            $this->transferPropertiesToMergedSchema($mergedPropertySchema, $compositionProperties, $isAllOf);
+            $this->transferPropertiesToMergedSchema(
+                $mergedPropertySchema,
+                $compositionProperties,
+                $minimumApplyingObjects,
+            );
 
             // make sure the merged schema knows all imports of the parent schema
             $mergedPropertySchema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($schema));
@@ -944,7 +965,8 @@ class SchemaProcessor
      * The properties are transferred once the properties of every nested schema are resolved: whether a property of
      * the merged class is required and which values it holds depends on all nested schemas. A value matching a single
      * anyOf composition property is validated by the nested schema of this composition property only, each allOf
-     * composition property applies to the value.
+     * composition property applies to the value. $minimumApplyingObjects is the minimum number of the (different)
+     * nested schemas applying to a value: one for anyOf, every nested schema for allOf (EVERY_OBJECT_APPLIES).
      *
      * A property is required if the nested schemas which don't require it can't make up the composition properties
      * applying to a value: for anyOf if every nested schema requires it, for allOf if a single one does. Keeping the
@@ -969,14 +991,21 @@ class SchemaProcessor
     private function transferPropertiesToMergedSchema(
         Schema $mergedPropertySchema,
         array $compositionProperties,
-        bool $isAllOf,
+        int $minimumApplyingObjects,
     ): void {
-        $nestedSchemas = array_values(array_filter(array_map(
-            static fn(PropertyInterface $property): ?Schema => $property->getNestedSchema(),
-            $compositionProperties,
-        )));
+        // Identical objects share their nested schema, they count as a single object
+        $nestedSchemas = [];
+        foreach ($compositionProperties as $compositionProperty) {
+            $nestedSchema = $compositionProperty->getNestedSchema();
+
+            if ($nestedSchema !== null) {
+                $nestedSchemas[spl_object_id($nestedSchema)] = $nestedSchema;
+            }
+        }
+
+        $nestedSchemas = array_values($nestedSchemas);
         $unresolvedSchemas = count($nestedSchemas);
-        $minimumApplyingSchemas = $isAllOf ? count($nestedSchemas) : 1;
+        $minimumApplyingSchemas = min($minimumApplyingObjects, count($nestedSchemas));
 
         $transferProperties = function () use (
             &$unresolvedSchemas,
@@ -1590,7 +1619,7 @@ class SchemaProcessor
                 $branchProperties,
                 $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
                 $schema->getClassName(),
-                $validator->isAllOf(),
+                $validator->isAllOf() ? self::EVERY_OBJECT_APPLIES : 1,
             );
 
             // The merged class declares the properties of the objects: it needs the imports of their classes.

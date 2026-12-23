@@ -188,6 +188,9 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
         $input = ['seller' => 1, 'buyer' => 2, 'partner' => $partner, 'signed' => $signed];
         $object = new $className($input);
         $this->assertSame(['Hannes', 5], [$object->getPartner()->getName(), $object->getPartner()->getNumber()]);
+        // The merged class is used only while both objects apply, each of them provides its required property
+        $this->assertSame(['string'], $this->getReturnTypeNames($object->getPartner(), 'getName'));
+        $this->assertSame(['int'], $this->getReturnTypeNames($object->getPartner(), 'getNumber'));
         $this->assertInstanceOf(DateTime::class, $object->getSigned());
         $this->assertSame($input, $object->toArray());
 
@@ -209,6 +212,86 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
         $object = new $className(['partner' => $partner]);
         $object->populate(['buyer' => 2]);
         $this->assertSame(5, $object->getPartner()->getNumber());
+    }
+
+    /**
+     * Without a value for the property every probe holds with implicit null: there's no object to merge, the property
+     * stays null.
+     */
+    public function testPropertyOfSeveralDependencySchemasWithoutValueStaysNull(): void
+    {
+        $className = $this->generateClassFromFile(
+            'MultipleDependencies.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+        );
+
+        $this->assertNull((new $className(['seller' => 1, 'buyer' => 2]))->getPartner());
+        $this->assertNull((new $className(['seller' => 1, 'buyer' => 2, 'partner' => null]))->getPartner());
+
+        $partner = (new $className(['seller' => 1, 'buyer' => 2, 'partner' => ['name' => 'Hannes', 'number' => 5]]))
+            ->getPartner();
+        $this->assertSame(['Hannes', 5], [$partner->getName(), $partner->getNumber()]);
+    }
+
+    /**
+     * The merged class of several dependency objects is used only while at least two of them apply. A property is
+     * typed and required if at most one object lacks the declaration or the requirement: any two applying objects
+     * validated it. A property of a single object keeps the value as provided while two other objects apply.
+     */
+    public function testMergedClassOfThreeDependencyObjectsTypesThePropertiesOfTwoObjects(): void
+    {
+        $className = $this->generateClassFromFile(
+            'ThreeObjectDependencies.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            false,
+            false,
+        );
+
+        $partner = (new $className(
+            ['seller' => 1, 'buyer' => 2, 'partner' => ['id' => 1, 'name' => 'Ann', 'number' => 2, 'code' => 'zzz']],
+        ))->getPartner();
+        $this->assertSame(['int'], $this->getReturnTypeNames($partner, 'getId'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($partner, 'getName'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($partner, 'getNumber'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($partner, 'getCode'));
+        $this->assertSame(
+            [1, 'Ann', 2, 'zzz'],
+            [$partner->getId(), $partner->getName(), $partner->getNumber(), $partner->getCode()],
+        );
+        $mergedClassName = $partner::class;
+
+        $partner = (new $className(
+            ['seller' => 1, 'broker' => 3, 'partner' => ['id' => 1, 'number' => 'x', 'code' => 3]],
+        ))->getPartner();
+        $this->assertSame($mergedClassName, $partner::class);
+        $this->assertSame([1, 'x', 3], [$partner->getId(), $partner->getNumber(), $partner->getCode()]);
+    }
+
+    /**
+     * An anyOf of the same objects as several dependencies merges them into another class: a single anyOf branch
+     * applies to a value, two dependencies apply while the merged class of the dependencies is used.
+     */
+    public function testAnyOfOfTheDependencyObjectsDoesNotShareTheMergedClass(): void
+    {
+        $className = $this->generateClassFromFile(
+            'AnyOfOfTheDependencyObjects.json',
+            (new GeneratorConfiguration())->setCollectErrors(false),
+            false,
+            false,
+        );
+
+        $object = new $className([
+            'seller' => 1,
+            'buyer' => 2,
+            'owner' => ['name' => 7, 'number' => 5],
+            'partner' => ['name' => 'Ann', 'number' => 5],
+        ]);
+
+        $this->assertNotSame($object->getOwner()::class, $object->getPartner()::class);
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($object->getOwner(), 'getName'));
+        $this->assertSame(7, $object->getOwner()->getName());
+        $this->assertSame(['string'], $this->getReturnTypeNames($object->getPartner(), 'getName'));
+        $this->assertSame(['Ann', 5], [$object->getPartner()->getName(), $object->getPartner()->getNumber()]);
     }
 
     /**
