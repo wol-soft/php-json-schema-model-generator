@@ -159,7 +159,9 @@ class RenderHelperTest extends TestCase
             . "(\$value ?? null, ...['Person', '', 2]))->withPlaceholderPropertyName()";
 
         $this->assertSame(
-            $collectErrors ? "\$this->_errorRegistry->addError($constructor);" : "throw $constructor;",
+            $collectErrors
+                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                : "throw $constructor;",
             $renderHelper->validationError($baseValidator),
         );
 
@@ -173,7 +175,9 @@ class RenderHelperTest extends TestCase
             . "(\$value ?? null, ...['name', '', 2])";
 
         $this->assertSame(
-            $collectErrors ? "\$this->_errorRegistry->addError($constructor);" : "throw $constructor;",
+            $collectErrors
+                ? "(\$this->_errorRegistry ??= new ErrorRegistryException())->addError($constructor);"
+                : "throw $constructor;",
             $renderHelper->validationError($propertyValidator),
         );
     }

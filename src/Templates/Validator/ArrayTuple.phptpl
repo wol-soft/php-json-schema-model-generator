@@ -16,7 +16,7 @@ is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
             }
 
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             $value = &$items[$index];
@@ -25,7 +25,7 @@ is_array($value) && (function (&$items) use (&$invalidTuples, $modelData) {
             {{ viewHelper.renderValidators(tuple, schema, 2) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidTuples[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}

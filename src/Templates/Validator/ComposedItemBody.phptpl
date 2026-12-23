@@ -1,6 +1,6 @@
 {% if generatorConfiguration.collectErrors() %}
     // collect errors for each composition element
-    $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+    $this->_errorRegistry = null;
 {% endif %}
 
 {% if not postPropose %}
@@ -18,13 +18,13 @@
 
     {% if isMutableBaseValidator %}
         if (isset($validatorIndex)) {
-            $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $this->_errorRegistry;
+            $this->_propertyValidationState[$validatorIndex][$validatorComponentIndex] = $this->_errorRegistry ?? true;
         }
     {% endif %}
 
     // An error inside the composed validation occurred: throw the errors of the composition item to count it as
     // failed. The registry, not a bare \Exception: the composition only catches validation results.
-    if ($this->_errorRegistry->getErrors()) {
+    if ($this->_errorRegistry?->getErrors()) {
         throw $this->_errorRegistry;
     }
 {% endif %}

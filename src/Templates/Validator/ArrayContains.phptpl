@@ -14,7 +14,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
     foreach ($items as $index => &$value) {
         try {
             {% if generatorConfiguration.collectErrors() %}
-                $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+                $this->_errorRegistry = null;
             {% endif %}
 
             {{ viewHelper.resolvePropertyDecorator(property, false, 3) }}
@@ -22,7 +22,7 @@ is_array($value) && (function (&$items){{ capturedVariables }} {
             {{ viewHelper.renderExtractedValidators(property, schema, validationMethod, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     continue;
                 }
 

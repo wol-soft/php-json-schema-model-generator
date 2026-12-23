@@ -5,7 +5,7 @@ is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelD
 
     foreach ($items as $index => &$value) {
         {% if generatorConfiguration.collectErrors() %}
-            $this->_errorRegistry = new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}();
+            $this->_errorRegistry = null;
         {% endif %}
 
         try {
@@ -14,7 +14,7 @@ is_array($value) && (function (&$items) use (&$invalidItems{{ suffix }}, $modelD
             {{ viewHelper.renderValidators(nestedProperty, schema, 3) }}
 
             {% if generatorConfiguration.collectErrors() %}
-                if ($this->_errorRegistry->getErrors()) {
+                if ($this->_errorRegistry?->getErrors()) {
                     $invalidItems{{ suffix }}[$index] = $this->_errorRegistry->getErrors();
                 }
             {% endif %}
