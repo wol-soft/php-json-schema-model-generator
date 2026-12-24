@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "properties": {
+    "text": {
+      "$ref": "#/definitions/alias"
+    },
+    "sameText": {
+      "$ref": "#/definitions/alias"
+    },
+    "tree": {
+      "$ref": "#/definitions/treeAlias"
+    },
+    "list": {
+      "$ref": "#/definitions/list"
+    }
+  },
+  "definitions": {
+    "alias": {
+      "$ref": "#/definitions/secondAlias"
+    },
+    "secondAlias": {
+      "$ref": "#/definitions/text"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 2
+    },
+    "treeAlias": {
+      "$ref": "#/definitions/tree"
+    },
+    "tree": {
+      "type": "object",
+      "properties": {
+        "child": {
+          "$ref": "#/definitions/treeAlias"
+        }
+      }
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/list"
+      }
+    }
+  }
+}

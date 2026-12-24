@@ -1,0 +1,7 @@
+{
+  "definitions": {
+    "second": {
+      "$ref": "First.json#/definitions/first"
+    }
+  }
+}

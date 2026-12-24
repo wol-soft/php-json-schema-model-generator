@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "$ref": "../ReferenceCycleTest_external/First.json#/definitions/first"
+    }
+  }
+}

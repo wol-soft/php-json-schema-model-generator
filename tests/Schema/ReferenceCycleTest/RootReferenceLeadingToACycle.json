@@ -1,0 +1,8 @@
+{
+  "$ref": "#/definitions/node",
+  "definitions": {
+    "node": {
+      "$ref": "#/definitions/node"
+    }
+  }
+}
