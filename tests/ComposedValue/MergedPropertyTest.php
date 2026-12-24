@@ -97,4 +97,76 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertNull($object->getOwner()->getId());
         $this->assertSame(['owner' => ['name' => 'Ann']], $object->toArray());
     }
+
+    /**
+     * The default of an anyOf branch applies only if the branch succeeds for the value. The merged class doesn't apply
+     * the default itself: the merged class holds the properties of every branch, it would apply the default also if
+     * only another branch succeeds.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMergedClassAppliesTheDefaultsOfTheSuccessfulAnyOfBranchesOnly(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfBranchDefault.json',
+            $configuration->setSerialization(true)->setImmutable(false),
+            true,
+            false,
+        );
+        $mergedClassName = "{$className}_Merged_Owner";
+
+        $this->assertEqualsCanonicalizing(['bool', 'null'], $this->getReturnTypeNames($mergedClassName, 'getVerified'));
+
+        // Only the branch without the default succeeds: the other branch rejects the additional property 'name'
+        $person = new $className(['owner' => ['name' => 'Ann']]);
+        $this->assertSame($mergedClassName, $person->getOwner()::class);
+        $this->assertSame('Ann', $person->getOwner()->getName());
+        $this->assertNull($person->getOwner()->getEmail());
+        $this->assertNull($person->getOwner()->getVerified());
+        $this->assertSame(['owner' => ['name' => 'Ann']], $person->toArray());
+
+        // The branch declaring the default succeeds
+        $contact = new $className(['owner' => ['email' => 'ann@example.com']]);
+        $this->assertNull($contact->getOwner()->getName());
+        $this->assertSame('ann@example.com', $contact->getOwner()->getEmail());
+        $this->assertFalse($contact->getOwner()->getVerified());
+        $this->assertSame(['owner' => ['email' => 'ann@example.com', 'verified' => false]], $contact->toArray());
+
+        // A provided value replaces the default
+        $verifiedContact = new $className(['owner' => ['email' => 'ann@example.com', 'verified' => true]]);
+        $this->assertTrue($verifiedContact->getOwner()->getVerified());
+
+        // An update builds the merged object from the branches which succeed for the new value
+        $contact->setOwner(['name' => 'Bob']);
+        $this->assertSame('Bob', $contact->getOwner()->getName());
+        $this->assertNull($contact->getOwner()->getVerified());
+
+        $person->setOwner(['email' => 'bob@example.com']);
+        $this->assertSame('bob@example.com', $person->getOwner()->getEmail());
+        $this->assertFalse($person->getOwner()->getVerified());
+    }
+
+    /**
+     * Every allOf branch applies to the value: the default of each branch is provided to the merged class.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMergedClassAppliesTheDefaultsOfEveryAllOfBranch(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile(
+            'AllOfBranchDefault.json',
+            $configuration->setSerialization(true),
+            true,
+            false,
+        );
+        $mergedClassName = "{$className}_Merged_Owner";
+
+        $object = new $className(['owner' => ['name' => 'Ann']]);
+        $this->assertSame($mergedClassName, $object->getOwner()::class);
+        $this->assertSame('Ann', $object->getOwner()->getName());
+        $this->assertFalse($object->getOwner()->getVerified());
+        $this->assertSame(['owner' => ['name' => 'Ann', 'verified' => false]], $object->toArray());
+
+        $verified = new $className(['owner' => ['name' => 'Ann', 'verified' => true]]);
+        $this->assertTrue($verified->getOwner()->getVerified());
+    }
 }
