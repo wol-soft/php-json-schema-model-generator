@@ -936,6 +936,10 @@ class SchemaProcessor
                     // A property referencing a definition delegates to the property shared by every reference to
                     // the definition: it is detached, changing a clone would change every property referencing
                     // the definition.
+                    // The default of a branch is applied only if the branch succeeds: the composition hands the
+                    // values the objects of the successful branches produced, defaults included, to the merged
+                    // class. Keeping the default on the merged property was rejected: the merged class applied it
+                    // also to a value matching only another anyOf branch.
                     $declaration = $nestedProperty instanceof PropertyProxy
                         ? $nestedProperty->detach()
                         : clone $nestedProperty;
@@ -943,7 +947,9 @@ class SchemaProcessor
                         $declaration->getValidators(),
                         static fn(Validator $wrapper): bool => $wrapper->getValidator() instanceof FilterValidator,
                     ));
-                    $declaration->filterValidators(static fn(): bool => false);
+                    $declaration
+                        ->filterValidators(static fn(): bool => false)
+                        ->setDefaultValue(null);
 
                     if ($mergedProperty === null) {
                         $mergedProperty = $declaration;
