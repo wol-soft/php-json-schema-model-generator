@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Model\SchemaDefinition;
 
 use ArrayObject;
+use Exception;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
@@ -325,10 +326,10 @@ class SchemaDefinitionDictionary extends ArrayObject
         // prefix back off - getRef() only builds a network URL from it when it's itself a full
         // URL, so a plain internal id (e.g. '#person') falls through to local-path resolution
         // exactly as no $id at all would.
-        $jsonSchema = $schemaProcessor->getSchemaProvider()->getRef(
-            $this->schema->getFile(),
-            $baseId === '#' ? null : substr($baseId, 1),
+        $jsonSchema = $this->loadExternalFile(
+            $schemaProcessor,
             $jsonSchemaFile,
+            $baseId === '#' ? null : substr($baseId, 1),
         );
 
         $canonicalKey = $jsonSchema->getFile();
@@ -390,5 +391,39 @@ class SchemaDefinitionDictionary extends ArrayObject
         $this->rawRefToCanonical[$baseId][$jsonSchemaFile] = $canonicalKey;
 
         return $schema->getSchemaDictionary()->getDefinition($externalKey, $schemaProcessor, $path);
+    }
+
+    /**
+     * A custom schema provider may fail with any exception. Each static inspection of a reference relies on a
+     * SchemaException for a file which can't be loaded (see getReferencedSchema()), so other exceptions are converted
+     * here. Catching every exception in the inspections instead was rejected: they would also swallow a failure while
+     * the loaded file is processed, which isn't reported again as the file is registered as processed.
+     *
+     * @throws SchemaException
+     */
+    private function loadExternalFile(
+        SchemaProcessor $schemaProcessor,
+        string $jsonSchemaFile,
+        ?string $baseId,
+    ): JsonSchema {
+        $currentFile = $this->schema->getFile();
+
+        try {
+            return $schemaProcessor->getSchemaProvider()->getRef($currentFile, $baseId, $jsonSchemaFile);
+        } catch (SchemaException $exception) {
+            throw $exception;
+        } catch (Exception $exception) {
+            throw new SchemaException(
+                sprintf(
+                    "Failed to load referenced JSON-Schema file '%s' from '%s': %s",
+                    $jsonSchemaFile,
+                    $currentFile,
+                    $exception->getMessage(),
+                ),
+                null,
+                0,
+                $exception,
+            );
+        }
     }
 }
