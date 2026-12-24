@@ -367,6 +367,33 @@ final class TestStructureTest extends TestCase
             }
         };
 
+        $firstProperty = new class {
+            private static array $values = ['first'];
+
+            public static function values(): array
+            {
+                return self::$values;
+            }
+        };
+
+        $copyOfFirstProperty = new class {
+            private static array $values = ['first'];
+
+            public static function values(): array
+            {
+                return self::$values;
+            }
+        };
+
+        $secondProperty = new class {
+            private static array $values = ['second'];
+
+            public static function values(): array
+            {
+                return self::$values;
+            }
+        };
+
         $firstRecursiveHelper = new class {
             public static function values(int $depth = 1): array
             {
@@ -386,6 +413,8 @@ final class TestStructureTest extends TestCase
             'different helpers with the same name' => [$firstHelper, $secondHelper, false],
             'different helpers called by a helper' => [$firstNestedHelper, $secondNestedHelper, false],
             'different constants with the same name' => [$firstConstant, $secondConstant, false],
+            'copied static property' => [$firstProperty, $copyOfFirstProperty, true],
+            'different static properties with the same name' => [$firstProperty, $secondProperty, false],
             'abstract helper' => [AbstractHelperDataProvider::class, $firstNestedHelper, false],
             'copied recursive provider' => [$firstRecursiveHelper, $copyOfFirstRecursiveHelper, true],
         ];
@@ -448,8 +477,8 @@ final class TestStructureTest extends TestCase
 
     /**
      * The code of the method body, regardless of its formatting and comments, followed by the code of the methods and
-     * the values of the constants it uses via self, static or parent. Comparing the body only would treat providers as
-     * copies which call different helpers with the same name.
+     * the values of the constants and static properties it uses via self, static or parent. Comparing the body only
+     * would treat providers as copies which call different helpers with the same name.
      *
      * @param ReflectionClass $calledClass the class static refers to
      * @param array<string, true> $includedMembers the members which are already part of the code
@@ -508,7 +537,12 @@ final class TestStructureTest extends TestCase
         array &$includedMembers,
     ): string {
         if (!$isCall) {
-            return $class->hasConstant($member) ? var_export($class->getConstant($member), true) : '';
+            // the default value of a property, as the current value may depend on the tests executed before
+            $value = str_starts_with($member, '$')
+                ? $class->getDefaultProperties()[substr($member, 1)] ?? null
+                : ($class->hasConstant($member) ? $class->getConstant($member) : null);
+
+            return var_export($value, true);
         }
 
         if (!$class->hasMethod($member)) {
