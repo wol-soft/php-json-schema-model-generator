@@ -49,14 +49,7 @@ class CustomSchemaProviderFailureTest extends TestCase
             'Unresolved Reference external.json#/definitions/item in file /schemas/Main.json',
             $exception->getMessage(),
         );
-
-        $previous = $exception->getPrevious();
-        $this->assertInstanceOf(SchemaException::class, $previous);
-        $this->assertSame(
-            "Failed to load referenced JSON-Schema file 'external.json' from '/schemas/Main.json': HTTP 500",
-            $previous->getMessage(),
-        );
-        $this->assertSame($failure, $previous->getPrevious());
+        $this->assertSame($failure, $exception->getPrevious());
     }
 
     public static function referenceProvider(): array

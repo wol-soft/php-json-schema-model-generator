@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\PropertyProcessor\Composition;
 
+use Exception;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -85,7 +86,7 @@ final class CompositionCycleDetector
     public function findReferenceCycle(JsonSchema $schema, SchemaDefinitionDictionary $dictionary): array
     {
         $chain = [];
-        $referencedSchema = $dictionary->getReferencedSchema($schema, $this->schemaProcessor);
+        $referencedSchema = $this->getReferencedSchema($schema, $dictionary);
 
         while ($referencedSchema !== null) {
             [$target, $targetDictionary] = $referencedSchema;
@@ -103,10 +104,38 @@ final class CompositionCycleDetector
             }
 
             $chain[$location] = $description;
-            $referencedSchema = $targetDictionary->getReferencedSchema($target, $this->schemaProcessor);
+            $referencedSchema = $this->getReferencedSchema($target, $targetDictionary);
         }
 
         return [];
+    }
+
+    /**
+     * The lookup loads and processes a referenced file which isn't processed yet, before the reference resolution does.
+     * A custom schema provider, for example, may fail with any exception, which is reported like the reference
+     * resolution reports it.
+     *
+     * Treating the reference as unresolvable instead, to leave the report to the reference resolution, was rejected: a
+     * file which failed while it was processed is registered as processed already, the failure would be lost.
+     *
+     * @return array{0: JsonSchema, 1: SchemaDefinitionDictionary}|null
+     *
+     * @throws SchemaException
+     */
+    private function getReferencedSchema(JsonSchema $schema, SchemaDefinitionDictionary $dictionary): ?array
+    {
+        try {
+            return $dictionary->getReferencedSchema($schema, $this->schemaProcessor);
+        } catch (SchemaException $exception) {
+            throw $exception;
+        } catch (Exception $exception) {
+            throw new SchemaException(
+                "Unresolved Reference {$schema->getJson()['$ref']} in file {$schema->getFile()}",
+                null,
+                0,
+                $exception,
+            );
+        }
     }
 
     /**
@@ -219,7 +248,7 @@ final class CompositionCycleDetector
         $sameInstanceSchemas = [];
 
         if (is_string($json['$ref'] ?? null)) {
-            $referencedSchema = $dictionary->getReferencedSchema($schema, $this->schemaProcessor);
+            $referencedSchema = $this->getReferencedSchema($schema, $dictionary);
 
             if ($referencedSchema !== null) {
                 $sameInstanceSchemas[] = [

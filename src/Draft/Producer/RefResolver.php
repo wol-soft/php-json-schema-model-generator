@@ -125,36 +125,30 @@ class RefResolver implements PropertyProducerInterface
                 return $property;
             }
         } catch (Exception $exception) {
-            throw $this->describeResolutionFailure($propertySchema, $exception);
+            // A failure raised while eagerly generating the REFERENCED schema's own class already
+            // names that schema and the real cause, so replacing it with "Unresolved Reference"
+            // would blame the reference site for a fault in its target - the reference resolved
+            // perfectly well. Only a genuine resolution failure (missing file, malformed JSON)
+            // means the reference itself is broken, which is what the message below says.
+            if ($exception instanceof SchemaException && $exception->isReferencedSchemaFailure()) {
+                throw $exception;
+            }
+
+            throw new SchemaException(
+                "Unresolved Reference $reference in file {$propertySchema->getFile()}",
+                null,
+                0,
+                $exception,
+            );
         }
 
         throw new SchemaException("Unresolved Reference $reference in file {$propertySchema->getFile()}");
     }
 
-    private function describeResolutionFailure(JsonSchema $propertySchema, Exception $exception): SchemaException
-    {
-        // A failure raised while eagerly generating the REFERENCED schema's own class already
-        // names that schema and the real cause, so replacing it with "Unresolved Reference"
-        // would blame the reference site for a fault in its target - the reference resolved
-        // perfectly well. Only a genuine resolution failure (missing file, malformed JSON)
-        // means the reference itself is broken, which is what the message below says.
-        if ($exception instanceof SchemaException && $exception->isReferencedSchemaFailure()) {
-            return $exception;
-        }
-
-        return new SchemaException(
-            "Unresolved Reference {$propertySchema->getJson()['$ref']} in file {$propertySchema->getFile()}",
-            null,
-            0,
-            $exception,
-        );
-    }
-
     /**
      * Reject a reference which leads to a cycle of references: a definition which is nothing but a (chain of)
      * reference(s) to itself never provides a property the reference could be resolved to. The check runs before the
-     * definition is resolved, as the resolution never returns for such a definition. The lookup processes a referenced
-     * file which isn't processed yet, so a failure of the lookup is reported like a failure of the resolution.
+     * definition is resolved, as the resolution never returns for such a definition.
      *
      * @throws SchemaException
      */
@@ -164,12 +158,8 @@ class RefResolver implements PropertyProducerInterface
         string $propertyName,
         JsonSchema $propertySchema,
     ): void {
-        try {
-            $cycle = $schemaProcessor->getCompositionCycleDetector()
-                ->findReferenceCycle($propertySchema, $schema->getSchemaDictionary());
-        } catch (Exception $exception) {
-            throw $this->describeResolutionFailure($propertySchema, $exception);
-        }
+        $cycle = $schemaProcessor->getCompositionCycleDetector()
+            ->findReferenceCycle($propertySchema, $schema->getSchemaDictionary());
 
         if ($cycle === []) {
             return;
