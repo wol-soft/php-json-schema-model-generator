@@ -1,14 +1,14 @@
 Test infrastructure
 ===================
 
-The library is tested with PHPUnit using atomic integration tests. Each test generates one or more PHP model classes from a JSON Schema string or file, instantiates those classes, and asserts on the resulting validation behaviour and generated type signatures. There are no unit tests that stub out internal components — every test exercises the full generation pipeline end-to-end.
+The library is tested with PHPUnit. Most tests are atomic integration tests: a test generates one or more PHP model classes from a JSON Schema string or file, instantiates those classes, and asserts on the resulting validation behaviour and generated type signatures. Unit tests cover single classes of the generator (e.g. the helpers in ``src/Utils``) without generating a model.
 
 Test output directories
 -----------------------
 
 During a test run two directories are used automatically:
 
-* **Temp directory** — generated JSON Schema files and PHP classes are written to ``{sys_get_temp_dir()}/PHPModelGeneratorTest_<uniqid>/Models/``. The ``<uniqid>`` suffix is generated once per test *process* (in ``tests/bootstrap.php``), so concurrent test runs/processes don't collide; within a single process, every test method shares that same directory, which ``setUp()`` wipes and regenerates before each test so each test still starts from a clean, empty directory.
+* **Temp directory** — generated JSON Schema files and PHP classes are written to ``{sys_get_temp_dir()}/PHPModelGeneratorTest_<uniqid>/Schema/Models/``. The ``<uniqid>`` suffix is generated once per test *process* (in ``tests/bootstrap.php``), so concurrent test runs/processes don't collide; within a single process, every test method shares the ``Schema`` directory, which ``setUp()`` wipes and regenerates before each test so each test still starts from a clean, empty directory. External schemas (``EXTERNAL_JSON_DIRECTORIES``) are copied next to it. The directory of the process is removed when the process exits.
 * ``./failed-classes/`` — when a test fails, all JSON Schema files and the generated PHP classes produced by that test are copied here for post-mortem inspection. The directory is cleaned automatically on bootstrap.
 
 Running the tests
@@ -64,7 +64,7 @@ reports an error or a warning. Check your changes before pushing:
 Base test class
 ---------------
 
-All test classes extend ``AbstractPHPModelGeneratorTestCase``. The base class provides:
+All test classes which generate models extend ``AbstractPHPModelGeneratorTestCase``. The base class provides:
 
 **Class generation methods**
 
@@ -75,9 +75,11 @@ All test classes extend ``AbstractPHPModelGeneratorTestCase``. The base class pr
 
 All generation methods automatically apply the active JSON Schema draft when the test is running as part of a multi-draft expansion (see below).
 
+Each class is generated only once per test class: if a test calls one of the ``generateClass*`` methods with a schema and a configuration which a previous test of the same class already used, it gets the existing class. A test which calls the method twice with the same arguments always gets two classes, so it can compare two generations. A class is not reused if the test sets ``$modifyModelGenerator``, or if the configuration contains a logger or an object whose state can't be compared (e.g. a closure).
+
 **Assertion helpers**
 
-* ``expectValidationError(GeneratorConfiguration $config, array|string $messages)`` — asserts that the provided callable throws a ``ValidationException`` or ``ErrorRegistryException`` containing the expected messages, depending on whether error collection is enabled in the configuration.
+* ``expectValidationError(GeneratorConfiguration $config, array|string $messages)`` — expects the test to end with a ``ValidationException`` or ``ErrorRegistryException`` containing the expected messages, depending on whether error collection is enabled in the configuration.
 * ``expectValidationErrorRegExp(...)`` — regex variant of the above.
 * ``assertErrorRegistryContainsException(...)`` — locates a specific exception type within an ``ErrorRegistryException``.
 * ``assertClassHasJsonPointer()``, ``assertPropertyHasJsonPointer()`` — verify ``JsonPointer`` PHP attributes on generated classes and properties.
@@ -90,11 +92,33 @@ All generation methods automatically apply the active JSON Schema draft when the
 **Built-in data providers**
 
 * ``validationMethodDataProvider()`` — yields two ``GeneratorConfiguration`` instances: one with direct exception throwing and one with error collection. Use this provider for tests that must pass under both error-handling modes.
-* ``implicitNullDataProvider()`` — yields configurations with implicit null enabled and disabled.
+* ``collectErrorsDataProvider()`` — yields the two error-handling modes as a flag, for tests which need further settings in their configuration.
+* ``collectErrorsWithExceptionDataProvider()`` — yields the flag together with the exception class to expect.
+* ``implicitNullDataProvider()`` — yields a flag for implicit null enabled and disabled.
+* ``validationMethodWithImplicitNullDataProvider()`` — yields both error-handling modes combined with both settings of implicit null.
 * ``namespaceDataProvider()`` — yields no-namespace and custom-namespace variants.
 * ``combineDataProvider(array $a, array $b)`` — returns the Cartesian product of two data providers.
 
-JSON Schema fixtures are stored under ``tests/Schema/`` in subdirectories named after the test class (e.g. ``tests/Schema/ArrayContainsTest/``).
+JSON Schema fixtures are stored under ``tests/Schema/`` in subdirectories named after the test class (e.g. ``tests/Schema/ArrayContainsTest/``). Tests which need the path of a schema file use ``getSchemaFilePath()`` or the constant ``TEST_SCHEMA_DIR`` instead of a path relative to the test.
+
+Using data providers
+^^^^^^^^^^^^^^^^^^^^
+
+* Put the values of a test into a data provider with a named key per case. A failure then names the value, and a further value doesn't cost a further generation.
+* Add a dimension (e.g. the error-handling mode) only if it changes the generated class or the expected result. Tests which only provide valid values usually don't need both error-handling modes.
+* Don't combine independent dimensions to a full product. Test each dimension on its own and add the combinations which matter.
+* Use the providers of the base class. If two classes need the same provider, move it to a place both can use instead of copying it.
+
+Structure of the tests
+^^^^^^^^^^^^^^^^^^^^^^
+
+``TestStructureTest`` checks rules for the tests themselves:
+
+* Each directory in ``tests/Schema/`` belongs to a test class, and no two test classes share one.
+* Each test which generates a model declares its drafts (see below).
+* No data provider is copied.
+
+Violations which existed when a rule was introduced are listed as exceptions in the test. The lists may only get shorter: the test also fails if an exception isn't needed anymore. Don't add new exceptions for your tests.
 
 Multi-draft testing
 -------------------
@@ -111,7 +135,7 @@ Mark a test class or test method with the ``#[ApplicableDrafts]`` attribute to o
 .. code-block:: php
 
     use PHPModelGenerator\Tests\Support\ApplicableDrafts;
-    use PHPModelGenerator\Draft\JsonSchemaDraft;
+    use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
 
     #[ApplicableDrafts]
     class BasicSchemaGenerationTest extends AbstractPHPModelGeneratorTestCase

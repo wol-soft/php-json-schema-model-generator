@@ -8,7 +8,6 @@ use DateTime;
 use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\ComposedValue\ConditionalException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
-use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Filter\InvalidFilterValueException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Exception\ValidationException;
@@ -432,7 +431,7 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
      * branch property to the parent (scoping its filter to the branch, handing over the value) must not change the
      * definition, otherwise the other properties referencing it lose their filter or validators.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testSharedDefinitionReferencedByOneOfBranchesKeepsWorkingForEveryReference(
         bool $collectErrors,
         string $expectedException,
@@ -521,14 +520,6 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
     // A failing update leaves the model untouched
     // -------------------------------------------------------------------------
 
-    public static function collectErrorsProvider(): array
-    {
-        return [
-            'exception on the first violation' => [false, ValidationException::class],
-            'collect errors' => [true, ErrorRegistryException::class],
-        ];
-    }
-
     /**
      * The update switches the active branch, so the property which depends on the branch is validated again. Its
      * filtered value violates a constraint of the schema: the update is rejected before anything is assigned, the
@@ -536,7 +527,7 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
      *
      * @param class-string<Throwable> $expectedException
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testUpdateRejectedByThePropertyWhichDependsOnTheBranchLeavesTheModelUntouched(
         bool $collectErrors,
         string $expectedException,
@@ -591,7 +582,7 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
      * keep the result of their previous evaluation. The filtered value which the unchanged active branch handed
      * over must survive an update which only touches another branch.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testUpdateOfAnInactiveOneOfBranchKeepsTheFilteredValueOfTheActiveBranch(
         bool $collectErrors,
     ): void {
@@ -636,7 +627,7 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
      * Same as above for the components of an allOf: an update which only affects the second conditional must not
      * drop the filtered value which the first (unchanged) conditional handed over.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testUpdateOfOneAllOfComponentKeepsTheFilteredValueOfTheOtherComponent(
         bool $collectErrors,
     ): void {
@@ -708,7 +699,7 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
      *
      * @param class-string<Throwable> $expectedException
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsWithExceptionDataProvider')]
     public function testFailedUpdateLeavesTheBranchStateUntouchedAndSuccessfulUpdateSwitchesTheBranch(
         bool $collectErrors,
         string $expectedException,
@@ -1267,13 +1258,5 @@ class FilterCompositionBranchScopeTest extends AbstractFilterTestCase
                 ->addFilter($this->getCustomFilter([self::class, 'uppercaseFilterStringOnly'], 'upper')),
             false,
         );
-    }
-
-    public static function collectErrorsDataProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
     }
 }

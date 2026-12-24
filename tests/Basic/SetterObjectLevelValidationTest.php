@@ -63,7 +63,7 @@ class SetterObjectLevelValidationTest extends AbstractPHPModelGeneratorTestCase
      * A property declared only by a composition branch isn't declared by the schema itself: the additionalProperties
      * constraint of the schema applies to it.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testSetterOfPropertyNotDeclaredByTheSchemaIsRejectedLikeTheConstructor(bool $collectErrors): void
     {
         $this->addPopulatePostProcessor();
@@ -105,7 +105,7 @@ class SetterObjectLevelValidationTest extends AbstractPHPModelGeneratorTestCase
      * A setter which provides the current value of a property returns early, but if the property isn't stored yet the
      * setter adds the key to the model: it must be validated like any other added key.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testSetterAddingAKeyWithTheCurrentValueIsRejectedLikeTheConstructor(bool $collectErrors): void
     {
         $className = $this->generateClassFromFileTemplate(
@@ -125,14 +125,6 @@ class SetterObjectLevelValidationTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame($expectedException::class, $actualException::class);
         $this->assertSame($expectedException->getMessage(), $actualException->getMessage());
         $this->assertSame(['kind' => 'k'], $object->meta()->rawInput());
-    }
-
-    public static function collectErrorsProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
     }
 
     public static function noObjectLevelValidationProvider(): array

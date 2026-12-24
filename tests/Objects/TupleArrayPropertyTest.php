@@ -1480,11 +1480,6 @@ class TupleArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    public static function validationMethodWithImplicitNullDataProvider(): array
-    {
-        return self::combineDataProvider(self::validationMethodDataProvider(), self::implicitNullDataProvider());
-    }
-
     /**
      * The additional items of an array are all items behind the tuple. The pattern properties of the object which
      * declares the array describe the keys of the object and have nothing to do with the indices of the array.

@@ -50,7 +50,7 @@ class BuilderClassPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         mkdir($firstDestination, 0777, true);
         mkdir($secondDestination, 0777, true);
 
-        $schemaDirectory = __DIR__ . '/../Schema/BuilderClassPostProcessorTest/ReusedGenerator/';
+        $schemaDirectory = TEST_SCHEMA_DIR . '/BuilderClassPostProcessorTest/ReusedGenerator/';
 
         try {
             $configuration->setNamespacePrefix('ReusedBuilderFirst');

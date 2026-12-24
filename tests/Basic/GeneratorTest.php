@@ -74,7 +74,7 @@ class GeneratorTest extends TestCase
         });
 
         $baseDirectory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . uniqid('ReusedGenerator', true);
-        $schemaProvider = new RecursiveDirectoryProvider(__DIR__ . '/../Schema/GeneratorTest/ReusedGenerator');
+        $schemaProvider = new RecursiveDirectoryProvider(TEST_SCHEMA_DIR . '/GeneratorTest/ReusedGenerator');
 
         try {
             $runs = [

@@ -144,7 +144,7 @@ class ComposedObjectLevelKeywordUpdateTest extends AbstractPHPModelGeneratorTest
      * well: the removal must be rejected like the constructor rejects the remaining data, and the cached result of
      * the branch must not survive the removal.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testRemovalOfPropertyRequiredOnlyByBranchIsRejectedLikeTheConstructor(bool $collectErrors): void
     {
         $this->addUpdatePostProcessors();
@@ -247,14 +247,6 @@ class ComposedObjectLevelKeywordUpdateTest extends AbstractPHPModelGeneratorTest
         $this->assertUpdatesAreRejectedLikeTheConstructor($className, false);
     }
 
-    public static function collectErrorsProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
-    }
-
     /**
      * A post processor may add properties after the composition validation was set up. The setter of such a property
      * must validate a composition which depends on all properties as well.
@@ -344,7 +336,7 @@ class ComposedObjectLevelKeywordUpdateTest extends AbstractPHPModelGeneratorTest
      * Treating the true branch like a branch with unknown validators (depending on the value of every key) was
      * rejected: a single true branch made every setter of the model validate the composition.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testAlwaysTrueBranchKeepsCachedValidation(bool $collectErrors): void
     {
         $this->addUpdatePostProcessors();
@@ -398,7 +390,7 @@ class ComposedObjectLevelKeywordUpdateTest extends AbstractPHPModelGeneratorTest
 
         $dataSets = [];
         foreach ($branches as $label => $branch) {
-            foreach (self::collectErrorsProvider() as $errorMode => [$collectErrors]) {
+            foreach (self::collectErrorsDataProvider() as $errorMode => [$collectErrors]) {
                 $dataSets["$label ($errorMode)"] = [$branch, $collectErrors];
             }
         }
@@ -464,7 +456,7 @@ class ComposedObjectLevelKeywordUpdateTest extends AbstractPHPModelGeneratorTest
      * a key makes it match besides the first branch. The update must evaluate the branch again although no branch
      * declares the added key.
      */
-    #[DataProvider('collectErrorsProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testAddingAKeyEvaluatesABranchDependingOnTheNumberOfPropertiesAgain(bool $collectErrors): void
     {
         $this->addUpdatePostProcessors();
@@ -533,7 +525,7 @@ class ComposedObjectLevelKeywordUpdateTest extends AbstractPHPModelGeneratorTest
 
         $dataSets = [];
         foreach ($deniedKeys as $label => $dataSet) {
-            foreach (self::collectErrorsProvider() as $errorMode => [$collectErrors]) {
+            foreach (self::collectErrorsDataProvider() as $errorMode => [$collectErrors]) {
                 $dataSets["$label ($errorMode)"] = [...$dataSet, $collectErrors];
             }
         }

@@ -12,6 +12,6 @@ abstract class AbstractIssueTestCase extends AbstractPHPModelGeneratorTestCase
     {
         preg_match('/(?P<issue>\d+)/', $this->getStaticClassName(), $matches);
 
-        return __DIR__ . '/../Schema/Issues/' . $matches['issue'] . '/' . $file;
+        return TEST_SCHEMA_DIR . '/Issues/' . $matches['issue'] . '/' . $file;
     }
 }

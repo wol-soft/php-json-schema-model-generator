@@ -1957,17 +1957,6 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
     }
 
     /**
-     * @return array<string, array{0: bool}>
-     */
-    public static function collectErrorsModeProvider(): array
-    {
-        return [
-            'direct exception mode' => [false],
-            'error collection mode' => [true],
-        ];
-    }
-
-    /**
      * A dependent subschema's `patternProperties` cannot be credited. A pattern match counts as
      * evaluated only when the key is recorded in the enclosing class's own `_patternProperties`
      * with the value that is currently in the model, because that record is what tells a key whose
@@ -1986,7 +1975,7 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
      * Spec-wise `{trigger, p_a}` is valid. This test pins the rejection and says so, so the day
      * the contribution is implemented it fails and names what to update.
      */
-    #[DataProvider('collectErrorsModeProvider')]
+    #[DataProvider('collectErrorsDataProvider')]
     public function testDependentPatternPropertiesWarnAndDoNotCredit(bool $collectErrors): void
     {
         $logger = new RecordingLogger();

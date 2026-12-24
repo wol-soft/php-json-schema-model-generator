@@ -796,11 +796,6 @@ class SharedDefinitionPropertyNameTest extends AbstractPHPModelGeneratorTestCase
         );
     }
 
-    public static function validationMethodWithImplicitNullDataProvider(): array
-    {
-        return self::combineDataProvider(self::validationMethodDataProvider(), self::implicitNullDataProvider());
-    }
-
     /**
      * The const of an object definition is validated by the property which references the class, not by the class
      * (the class is shared by every schema with the same structure). Each referencing property validates the const,

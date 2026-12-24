@@ -764,12 +764,4 @@ class FilterNestedArrayItemsTest extends AbstractFilterTestCase
         $object->setTags([[4, new DateTime('2022-02-02')]]);
         $this->assertEquals([[4, new DateTime('2022-02-02')]], $object->getTags());
     }
-
-    public static function collectErrorsDataProvider(): array
-    {
-        return [
-            'direct exception' => [false],
-            'collect errors' => [true],
-        ];
-    }
 }
