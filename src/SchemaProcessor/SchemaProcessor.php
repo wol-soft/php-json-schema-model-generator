@@ -23,6 +23,7 @@ use PHPModelGenerator\Model\Validator\ArrayContainsValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
+use PHPModelGenerator\Model\Validator\DependencyPropertyConversionValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
@@ -52,6 +53,11 @@ use PHPModelGenerator\Utils\ReservedClassNames;
 
 class SchemaProcessor
 {
+    /**
+     * The minimum number of the objects of a merged class applying to a value if every object applies (allOf)
+     */
+    private const EVERY_OBJECT_APPLIES = PHP_INT_MAX;
+
     protected string $currentClassPath;
     protected string $currentClassName;
 
@@ -66,7 +72,7 @@ class SchemaProcessor
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
     /**
-     * The merged classes of the keywords next to a reference by their target file, see
+     * The merged classes of the keywords next to a reference by the deduplication key of the property schema, see
      * createObjectRefSiblingMergedSchema()
      *
      * @var array<string, Schema>
@@ -263,7 +269,7 @@ class SchemaProcessor
             );
         }
 
-        $schemaSignature = $jsonSchema->getSignature();
+        $schemaSignature = $this->getDeduplicationKey($jsonSchema, $dictionary);
 
         if (!$initialClass && isset($this->processedSchema[$schemaSignature])) {
             $processedJsonSchema = $this->processedSchema[$schemaSignature]->getJsonSchema();
@@ -354,11 +360,93 @@ class SchemaProcessor
             $jsonSchema->withJson($json),
         );
 
+        // A property referencing a definition which is still being processed isn't resolved yet
+        $schema->onAllPropertiesResolved(fn() => $this->mergeDependencyObjects($schema));
         $schema->finishCreation();
 
         $this->generateClassFile($schema);
 
         return $schema;
+    }
+
+    /**
+     * Creates the class merging the objects which several dependency schemas declare for a property: if the triggers
+     * of several such dependencies are present, all of them apply, and the property holds an instance of the merged
+     * class like the property declared by several allOf branches (see DependencyPropertyConversionValidator). The class
+     * is created once every dependency schema of the schema is known: creating it whenever another declaring dependency
+     * is added was rejected, a property declared by three dependencies would leave an unused class behind.
+     *
+     * A dependency schema referencing a definition which is still being processed gets its probe once the definition
+     * is processed, which may happen after this schema is complete: the objects are merged as soon as every
+     * declaration knows its probe. Merging the objects known when the schema is complete was rejected: the object of
+     * such a dependency was left out, so the value converted by several dependencies stayed as provided, depending on
+     * the order of the properties (see DependencyPropertyConversionTest, a declaration referencing the definition in
+     * process).
+     *
+     * @throws SchemaException
+     */
+    private function mergeDependencyObjects(Schema $schema): void
+    {
+        foreach ($schema->getProperties() as $property) {
+            $conversion = DependencyPropertyConversionValidator::of($schema, $property->getName());
+
+            $conversion?->onDeclarationsSettled(
+                fn() => $this->mergeDependencyObject($schema, $property->getName(), $conversion),
+            );
+        }
+    }
+
+    /**
+     * @throws SchemaException
+     */
+    private function mergeDependencyObject(
+        Schema $schema,
+        string $propertyName,
+        DependencyPropertyConversionValidator $conversion,
+    ): void {
+        $objectDeclarations = $conversion->getObjectDeclarations();
+
+        $nestedSchemas = [];
+        foreach ($objectDeclarations as $objectDeclaration) {
+            $nestedSchema = $objectDeclaration->getNestedSchema();
+            $nestedSchemas[spl_object_id($nestedSchema)] = $nestedSchema;
+        }
+
+        // Identical objects share one class (see generateModel()), which represents the value of every dependency.
+        if (count($nestedSchemas) < 2) {
+            return;
+        }
+
+        $mergeSchema = reset($objectDeclarations)->getJsonSchema();
+        $mergeSchema = $mergeSchema->withJson([
+            'anyOf' => array_values(array_map(
+                static fn(PropertyInterface $objectDeclaration): array =>
+                    $objectDeclaration->getJsonSchema()->getJson(),
+                $objectDeclarations,
+            )),
+        ]);
+
+        // Not every declaring dependency applies to a value, but the conversion uses the merged class only while at
+        // least two of the objects apply. Treating the objects like anyOf branches (a single object applies) was
+        // rejected: it left the properties declared by every object but one untyped and optional, although any two
+        // applying objects validate them.
+        $mergedProperty = $this->getMergedProperty(
+            $schema,
+            $propertyName,
+            array_values($objectDeclarations),
+            $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
+            $schema->getClassName(),
+            2,
+        );
+
+        // The merged class declares the properties of the objects: it needs the imports of their classes.
+        foreach ($nestedSchemas as $nestedSchema) {
+            $mergedProperty->getNestedSchema()->addNamespaceTransferDecorator(
+                new SchemaNamespaceTransferDecorator($nestedSchema),
+            );
+        }
+
+        $conversion->setMergedProperty($mergedProperty);
     }
 
     /**
@@ -466,8 +554,11 @@ class SchemaProcessor
      * semantics for name collisions) by completeObjectRefSiblingMergedSchema() once the ref has
      * resolved.
      *
-     * The same keywords next to the same reference share one merged Schema (e.g. a property declared
-     * identically on the root and in a composition branch), see getReferenceSiblingSignature().
+     * The same keywords next to a reference to the same schema share one merged Schema (e.g. a property declared
+     * identically on the root and in a composition branch, or in two files which reference one shared definition), see
+     * getDeduplicationKey(). Looking the class up by its target file was rejected: the class of an identical merge in
+     * another directory has another target file, so each directory would generate a class of its own, unlike the
+     * identical nested objects of generateModel() and the merged classes of compositions.
      *
      * @throws SchemaException
      */
@@ -477,19 +568,20 @@ class SchemaProcessor
         JsonSchema $propertySchema,
         array $siblingJson,
     ): Schema {
+        $deduplicationKey = $this->getDeduplicationKey($propertySchema, $parentSchema->getSchemaDictionary());
+
+        if (isset($this->referenceSiblingSchemas[$deduplicationKey])) {
+            return $this->referenceSiblingSchemas[$deduplicationKey];
+        }
+
         $mergedClassName = $this->getMergedClassName(
             $propertyName,
             $propertySchema,
             $parentSchema->getClassPath(),
-            $this->getReferenceSiblingSignature($propertySchema),
+            $deduplicationKey,
             $this->currentClassName,
         );
         $targetFile = $this->getTargetFileName($parentSchema->getClassPath(), $mergedClassName);
-
-        // Two schemas only get the same class name if their signatures are equal, see getMergedClassName().
-        if (isset($this->referenceSiblingSchemas[$targetFile])) {
-            return $this->referenceSiblingSchemas[$targetFile];
-        }
 
         // Exclude keywords that belong to the outer property (not the merged class body).
         // Mirrors the exclusions that createObjectProperty() applies before passing the schema
@@ -510,7 +602,7 @@ class SchemaProcessor
         );
 
         // Registered before the siblings are processed: they may lead back to the same property.
-        $this->referenceSiblingSchemas[$targetFile] = $mergedSchema;
+        $this->referenceSiblingSchemas[$deduplicationKey] = $mergedSchema;
         // Finished by completeObjectRefSiblingMergedSchema()
         $mergedSchema->startCreation();
 
@@ -532,6 +624,27 @@ class SchemaProcessor
         }
 
         return $mergedSchema;
+    }
+
+    /**
+     * The key under which identical schemas share one class: the signature of the schema, in which every reference is
+     * replaced by the location of the schema it points to (see JsonSchema::getSignature()). The references are located
+     * by the dictionary of the document the schema is written in, which resolves them as well. Also compares the
+     * declarations of a property in several schema dependencies, which convert a value alike if their keys are equal.
+     *
+     * Keying a schema which contains a reference by its document (or every schema by its document) was rejected: the
+     * identical nested objects of different files are documented to share one class, including those which reference
+     * the same schema of a shared file, possibly through different relative paths.
+     */
+    public function getDeduplicationKey(JsonSchema $jsonSchema, SchemaDefinitionDictionary $dictionary): string
+    {
+        return $jsonSchema->getSignature(
+            fn(string $reference, string $baseId): string => $dictionary->getReferenceLocation(
+                $reference,
+                $this,
+                $baseId,
+            ),
+        );
     }
 
     /**
@@ -591,23 +704,6 @@ class SchemaProcessor
         $segments = explode('/', $jsonSchema->getPointer());
 
         return count($segments) >= 2 && in_array($segments[count($segments) - 2], ['definitions', '$defs'], true);
-    }
-
-    /**
-     * The signature of a reference and the keywords next to it. Equal JSON isn't enough: the same reference leads to
-     * another definition in another file or below another $id, sharing a class would validate the object against the
-     * wrong definition. The file is relative to the directory of the schemas, the signature may become a part of the
-     * class name and must not depend on the location of the project.
-     */
-    private function getReferenceSiblingSignature(JsonSchema $propertySchema): string
-    {
-        $file = str_replace(
-            $this->normaliseFileKey($this->schemaProvider->getBaseDirectory()),
-            '',
-            $this->normaliseFileKey($propertySchema->getFile()),
-        );
-
-        return md5(join(' ', [$propertySchema->getSignature(), $propertySchema->getBaseId(), $file]));
     }
 
     /**
@@ -715,7 +811,7 @@ class SchemaProcessor
             $compositionProperties,
             $propertySchema,
             $this->getCurrentClassName(),
-            $isAllOf,
+            $isAllOf ? self::EVERY_OBJECT_APPLIES : 1,
         );
 
         if ($annotateProperty) {
@@ -733,7 +829,8 @@ class SchemaProcessor
      * @param PropertyInterface[] $compositionProperties
      * @param JsonSchema $propertySchema A schema wrapping the merged schema under the key 'propertySchema', which
      *                                   names and deduplicates the class
-     * @param bool $isAllOf Whether every property applies to a value, see transferPropertiesToMergedSchema()
+     * @param int $minimumApplyingObjects The minimum number of the objects applying to a value, see
+     *                                    transferPropertiesToMergedSchema()
      *
      * @throws SchemaException
      */
@@ -743,11 +840,20 @@ class SchemaProcessor
         array $compositionProperties,
         JsonSchema $propertySchema,
         string $currentClassName,
-        bool $isAllOf,
+        int $minimumApplyingObjects,
     ): PropertyInterface {
         /** @var JsonSchema $jsonSchema */
         $jsonSchema = $propertySchema->getJson()['propertySchema'];
-        $schemaSignature = $jsonSchema->getSignature();
+        $schemaSignature = $this->getDeduplicationKey($jsonSchema, $schema->getSchemaDictionary());
+
+        // The composition keyword of the merged schema implies the minimum number of applying objects of an anyOf
+        // (one) and an allOf (every object) only. The objects of several dependencies are merged with an anyOf as well,
+        // but two of them apply: their merged class types other properties, it must not be shared with the class of an
+        // anyOf of the same objects. Adding the minimum to every signature was rejected: it changes the hash appended
+        // to the names of colliding merged classes of compositions.
+        if (!in_array($minimumApplyingObjects, [1, self::EVERY_OBJECT_APPLIES], true)) {
+            $schemaSignature = md5($schemaSignature . $minimumApplyingObjects);
+        }
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
             $mergedClassName = $this->getMergedClassName(
@@ -773,7 +879,11 @@ class SchemaProcessor
                 ->addDecorator(new ObjectInstantiationDecorator($mergedClassName, $this->getGeneratorConfiguration()))
                 ->setNestedSchema($mergedPropertySchema);
 
-            $this->transferPropertiesToMergedSchema($mergedPropertySchema, $compositionProperties, $isAllOf);
+            $this->transferPropertiesToMergedSchema(
+                $mergedPropertySchema,
+                $compositionProperties,
+                $minimumApplyingObjects,
+            );
 
             // make sure the merged schema knows all imports of the parent schema
             $mergedPropertySchema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($schema));
@@ -857,7 +967,8 @@ class SchemaProcessor
      * The properties are transferred once the properties of every nested schema are resolved: whether a property of
      * the merged class is required and which values it holds depends on all nested schemas. A value matching a single
      * anyOf composition property is validated by the nested schema of this composition property only, each allOf
-     * composition property applies to the value.
+     * composition property applies to the value. $minimumApplyingObjects is the minimum number of the (different)
+     * nested schemas applying to a value: one for anyOf, every nested schema for allOf (EVERY_OBJECT_APPLIES).
      *
      * A property is required if the nested schemas which don't require it can't make up the composition properties
      * applying to a value: for anyOf if every nested schema requires it, for allOf if a single one does. Keeping the
@@ -882,14 +993,21 @@ class SchemaProcessor
     private function transferPropertiesToMergedSchema(
         Schema $mergedPropertySchema,
         array $compositionProperties,
-        bool $isAllOf,
+        int $minimumApplyingObjects,
     ): void {
-        $nestedSchemas = array_values(array_filter(array_map(
-            static fn(PropertyInterface $property): ?Schema => $property->getNestedSchema(),
-            $compositionProperties,
-        )));
+        // Identical objects share their nested schema, they count as a single object
+        $nestedSchemas = [];
+        foreach ($compositionProperties as $compositionProperty) {
+            $nestedSchema = $compositionProperty->getNestedSchema();
+
+            if ($nestedSchema !== null) {
+                $nestedSchemas[spl_object_id($nestedSchema)] = $nestedSchema;
+            }
+        }
+
+        $nestedSchemas = array_values($nestedSchemas);
         $unresolvedSchemas = count($nestedSchemas);
-        $minimumApplyingSchemas = $isAllOf ? count($nestedSchemas) : 1;
+        $minimumApplyingSchemas = min($minimumApplyingObjects, count($nestedSchemas));
 
         $transferProperties = function () use (
             &$unresolvedSchemas,
@@ -1127,6 +1245,36 @@ class SchemaProcessor
     private function normaliseFileKey(string $fileKey): string
     {
         return str_replace('\\', '/', $fileKey);
+    }
+
+    /**
+     * The location of a schema file which is the same wherever the schemas are generated from: the path relative to
+     * the base directory of the provider, a URL as it is. The location of a referenced file enters the hash which a
+     * colliding class name gets appended (see claimClassName()), so the absolute path would make the generated code
+     * depend on the directory the schemas are checked out to.
+     */
+    public function getPortableFileLocation(string $file): string
+    {
+        $file = $this->normaliseFileKey($file);
+
+        if (str_contains($file, '://')) {
+            return $file;
+        }
+
+        $baseDirectory = rtrim($this->normaliseFileKey($this->schemaProvider->getBaseDirectory()), '/');
+        $baseDirectorySegments = explode('/', $baseDirectory);
+        $fileSegments = explode('/', $file);
+        $commonSegments = 0;
+
+        while (
+            $commonSegments < count($baseDirectorySegments)
+            && ($fileSegments[$commonSegments] ?? null) === $baseDirectorySegments[$commonSegments]
+        ) {
+            $commonSegments++;
+        }
+
+        return str_repeat('../', count($baseDirectorySegments) - $commonSegments)
+            . implode('/', array_slice($fileSegments, $commonSegments));
     }
 
     /**
@@ -1557,7 +1705,7 @@ class SchemaProcessor
                 $branchProperties,
                 $mergeSchema->withJson(['propertySchema' => $mergeSchema]),
                 $schema->getClassName(),
-                $validator->isAllOf(),
+                $validator->isAllOf() ? self::EVERY_OBJECT_APPLIES : 1,
             );
 
             // The merged class declares the properties of the objects: it needs the imports of their classes.

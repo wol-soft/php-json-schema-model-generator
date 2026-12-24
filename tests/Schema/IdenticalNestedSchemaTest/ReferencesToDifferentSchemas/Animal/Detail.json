@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "legs": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "legs"
+  ]
+}

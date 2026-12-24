@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "pet": {
+      "type": "string"
+    },
+    "car": {
+      "type": "string"
+    }
+  },
+  "dependencies": {
+    "pet": {
+      "$ref": "PetDependency.json"
+    },
+    "car": {
+      "$ref": "CarDependency.json"
+    }
+  }
+}

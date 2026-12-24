@@ -1,0 +1,31 @@
+{
+  "definitions": {
+    "contactDependency": {
+      "type": "object",
+      "properties": {
+        "contact": {
+          "$ref": "#/definitions/contact"
+        }
+      }
+    },
+    "billingBranch": {
+      "properties": {
+        "billing": {
+          "$ref": "#/definitions/contact"
+        }
+      }
+    },
+    "contact": {
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 3
+        }
+      },
+      "required": [
+        "email"
+      ]
+    }
+  }
+}

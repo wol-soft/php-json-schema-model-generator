@@ -1,0 +1,5 @@
+(function (&$value) use ($modelData): bool {
+    $value = $this->{{ conversionMethod }}($value, $modelData);
+
+    return false;
+})($value)

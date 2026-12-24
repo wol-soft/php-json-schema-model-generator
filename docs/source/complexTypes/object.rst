@@ -914,7 +914,8 @@ Generated interface:
     public function getCreditCard(): ?int;
 
     // inherited properties
-    // the inherited properties will not be type hinted as they may contain any value if credit_card isn't present.
+    // the inherited properties will not be type hinted as they may contain any value if credit_card isn't present
+    // (see the conversion of transferred properties below).
     public function setBillingAddress($billingAddress): static;
     public function getBillingAddress();
     public function setDateOfBirth($dateOfBirth): static;
@@ -922,9 +923,7 @@ Generated interface:
 
 .. hint::
 
-    Basically this means your base object gets getters and setters for the additional properties transferred from the schema dependency but this getters and setters won't perform any validation. If you require type checks and validations performed on the properties define them in your main schema as not required properties and require them as a property dependency.
-
-    The same applies to filters: a filter of a property inside the dependency schema runs inside the dependency schema (the validators of the property see the filtered value) but the base object returns the value as provided. If the base object should return the filtered value declare the property including the filter in your main schema. A property which is declared by the main schema keeps the declaration of the main schema, independent of the order of the properties.
+    Basically this means your base object gets getters and setters for the additional properties transferred from the schema dependency but this getters and setters won't report any validation error. If the property which defines the dependency is present, an invalid value is reported by the dependency schema (once, as part of the *InvalidSchemaDependencyException*). If the property isn't present the dependency imposes no constraint, so an invalid value is accepted. If you require type checks and validations performed on the properties independent of the dependency define them in your main schema as not required properties and require them as a property dependency. A property which is declared by the main schema keeps the declaration of the main schema, independent of the order of the properties.
 
 The schema of a dependency may reference the definition which owns the dependency. The following definition describes a node which holds a child node if the property ``a`` is provided; the child is validated by the same definition, so the dependency is evaluated on every level of the nesting:
 
@@ -982,6 +981,60 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\Dependency\\Invali
     public function getJsonPointer(): JsonPointer
 
 Multiple violations against the schema dependency may be included.
+
+The value of a transferred property is converted like the value of a property your main schema declares (nested objects, filters, array items, compositions) whenever the complete schema of the property inside the dependency schema holds, also if the property which defines the dependency isn't present. A value which violates the schema of the property stays as provided, it is never converted partially (e.g. an array with an invalid item keeps all items as provided). The serialization of the base object serializes a converted value like the property of the dependency schema (e.g. a ``dateTime`` filter serializes the ``DateTime`` object back into a string). Consequently the getters of the transferred properties are not type hinted, as the value may be converted or not:
+
+.. code-block:: json
+
+    {
+        "type": "object",
+        "title": "CreditCardOwner",
+        "properties": {
+            "credit_card": {
+                "type": "integer"
+            }
+        },
+        "dependencies": {
+            "credit_card": {
+                "properties": {
+                    "owner": {
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string",
+                                "minLength": 3
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+.. code-block:: php
+
+    $owner = new CreditCardOwner(['owner' => ['name' => 'Hannes']]);
+    // the schema of the property holds: the value is an object, also without credit_card
+    $owner->getOwner()->getName();
+
+    $owner = new CreditCardOwner(['owner' => ['name' => 'ab']]);
+    // the schema of the property doesn't hold: without credit_card the value stays as provided
+    $owner->getOwner(); // ['name' => 'ab']
+
+    // with credit_card the dependency schema rejects the value
+    new CreditCardOwner(['credit_card' => 12345, 'owner' => ['name' => 'ab']]);
+
+The value is converted by a class which contains only the properties of the dependency schema. The class is generated next to the base class and named ``{BaseClass}_{property}_DependencyProperties``; if the dependency schema declares nothing besides its properties (as in the example above), the class generated for the dependency schema is used instead. The conversion uses the declaration of the property which is unambiguous: a property declared by the ``properties`` of the dependency schema (also of a referenced schema), by a single ``allOf`` branch or by a dependency of the dependency schema itself (converted like a dependency of the base schema) is converted. A property declared several times or inside ``anyOf``, ``oneOf`` or ``if``/``then``/``else`` branches of the dependency schema (also nested in an ``allOf`` branch) stays as provided, as the applying declaration depends on the whole object.
+
+If several dependency schemas declare the same property, the dependencies whose defining property is present decide about the conversion:
+
+- no defining property is present: no declaration is unambiguous, the value stays as provided
+- one defining property is present: the declaration of its dependency converts the value
+- several defining properties are present whose dependencies declare the property identically: the common declaration converts the value. References are compared by the schema they point to, so declarations written alike in different files (e.g. ``{"$ref": "#/definitions/item"}``) are different declarations if their definitions differ
+- several defining properties are present whose dependencies declare different objects: the value is converted into an object of a merged class which contains the properties of all declared objects (like the objects of the branches of an ``allOf`` composition). The merged class is used only while at least two of the objects apply, and it doesn't validate its properties: a property is typed (and required) only if at most one of the objects doesn't declare (require) it. With three dependencies the property declared by a single object holds any value (``mixed``), as two other objects may apply without validating it. The ``default`` of a property of an object applies only while the dependency of the object applies
+- several defining properties are present whose dependencies declare the property differently but not all as an object: the value stays as provided
+
+A defining property added by a setter or by ``populate`` converts the values of the properties which depend on it again.
 
 Boolean dependencies
 ^^^^^^^^^^^^^^^^^^^^

@@ -18,6 +18,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
 use PHPModelGenerator\Model\Validator\ArrayTupleValidator;
+use PHPModelGenerator\Model\Validator\DependencyPropertyConversionValidator;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\UnevaluatedPropertiesValidator;
@@ -190,6 +191,11 @@ class SerializationPostProcessor extends PostProcessor
             }
 
             $this->addArrayItemsTransformingFilterSerializer($schema, $generatorConfiguration, $property);
+
+            $conversion = DependencyPropertyConversionValidator::of($schema, $property->getName());
+            if ($conversion !== null) {
+                $this->addDependencyPropertySerializer($schema, $generatorConfiguration, $property, $conversion);
+            }
         }
 
         foreach ($schema->getBaseValidators() as $validator) {
@@ -224,6 +230,35 @@ class SerializationPostProcessor extends PostProcessor
                 )
             );
         }
+    }
+
+    /**
+     * A property taken over from schema dependencies holds the value as the probe of the declaring dependency
+     * converted it (see DependencyPropertyConversionValidator), which is serialized like the property of the probe if
+     * a probe has a serializer of its own for the property (e.g. of a transforming filter). Every other converted value
+     * is returned as it is and serialized like the value of any property.
+     *
+     * Whether a probe has a serializer is known once the probes are post processed, so the method decides it when it is
+     * rendered. Rendering the method only if a probe has a serializer was rejected: the method is registered in any
+     * case, and the code which reads the registered methods (the direct serialization of DirectSerializerMethod,
+     * DependencyPropertyConversionValidator::hasProbeSerializer() for a probe) took the empty method for a serializer,
+     * the serialization of a converted object called a method the class doesn't have.
+     */
+    private function addDependencyPropertySerializer(
+        Schema $schema,
+        GeneratorConfiguration $generatorConfiguration,
+        PropertyInterface $property,
+        DependencyPropertyConversionValidator $conversion,
+    ): void {
+        $schema->addMethod(
+            "_serialize{$property->getAttribute()}",
+            new RenderedMethod(
+                $schema,
+                $generatorConfiguration,
+                join(DIRECTORY_SEPARATOR, ['Serialization', 'DependencyPropertySerializer.phptpl']),
+                ['property' => $property, 'conversion' => $conversion],
+            ),
+        );
     }
 
     /**

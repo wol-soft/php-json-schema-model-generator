@@ -270,10 +270,11 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
             (new GeneratorConfiguration())->setCollectErrors(true),
         );
 
-        // Generation emits three nested classes: the dependency wrapper (named
-        // *_credit_card_Dependency) plus one class per allOf branch. Only the wrapper
-        // appears in the composition-decline error, so filter for it explicitly.
-        $nestedClasses = $this->resolveNestedClassName($className, 3);
+        // Generation emits four nested classes: the dependency wrapper (named
+        // *_credit_card_Dependency), one class per allOf branch and the probe class which converts
+        // the properties of the dependency on the base model. Only the wrapper appears in the
+        // composition-decline error, so filter for it explicitly.
+        $nestedClasses = $this->resolveNestedClassName($className, 4);
         $wrapperMatches = array_values(array_filter(
             $nestedClasses,
             static fn(string $name): bool => str_ends_with($name, '_credit_card_Dependency'),
@@ -381,15 +382,17 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
         array $propertyValue,
         string $message,
     ): void {
-        $this->expectException(ErrorRegistryException::class);
-        $this->expectExceptionMessageMatches("/$message/m");
-
         $className = $this->generateClassFromFile(
             'NestedObjectSchemaDependency.json',
             (new GeneratorConfiguration())->setCollectErrors(true),
         );
 
-        new $className($propertyValue);
+        $exception = $this->catchException(static fn() => new $className($propertyValue));
+
+        // The invalid owner is reported by the dependency schema only: the base model converts the transferred
+        // property without validating it, so the error isn't reported a second time.
+        $this->assertInstanceOf(ErrorRegistryException::class, $exception);
+        $this->assertSame($message, $exception->getMessage());
     }
 
     public static function invalidSchemaDependencyNestedObjectDataProvider(): array
@@ -525,25 +528,30 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * A filter of a property inside a dependency schema runs inside the dependency schema (the validators of the
-     * property see the filtered value), the base model keeps the value as provided. Consistent with the condition of
-     * an if/then/else. A property which should be filtered has to be declared in the main schema.
+     * property see the filtered value). The base model holds the filtered value whenever the declaration of the
+     * dependency schema holds, also without the trigger: the value a property of the base model with this declaration
+     * would hold. A value which violates the declaration stays as provided if the dependency is inactive.
      */
-    public function testFilterInDependencySchemaRunsInsideTheDependencySchemaOnly(): void
+    public function testFilterInDependencySchemaConvertsTheValueOfTheBaseModelIfTheDeclarationHolds(): void
     {
         $className = $this->generateClassFromFile(
             'DependencySchemaWithFilter.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        // The dependency is active, the filtered value satisfies the minLength; the base model keeps the raw value.
+        // The dependency is active, the filtered value satisfies the minLength.
         $object = new $className(['credit_card' => 12345, 'note' => '  ab  ']);
-        $this->assertSame('  ab  ', $object->getNote());
+        $this->assertSame('ab', $object->getNote());
 
-        // The dependency is inactive: the dependency schema isn't validated.
+        // The dependency is inactive, the declaration holds: the base model holds the filtered value.
+        $object = new $className(['note' => '  ab  ']);
+        $this->assertSame('ab', $object->getNote());
+
+        // The dependency is inactive, the filtered value ('a') violates the minLength: the value stays as provided.
         $object = new $className(['note' => ' a ']);
         $this->assertSame(' a ', $object->getNote());
 
-        // The filtered value ('a') violates the minLength of the dependency schema.
+        // The dependency is active: the filtered value violates the minLength of the dependency schema.
         try {
             new $className(['credit_card' => 12345, 'note' => ' a ']);
             $this->fail('Expected the minLength violation of the dependency schema');
@@ -646,6 +654,17 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
 
         $this->assertNull((new $className([]))->getTree());
 
+        // The property of the dependency schema holds an instance of the definition if its declaration holds, also
+        // without the trigger of the dependency; an invalid value without the trigger stays as provided
+        $tree = (new $className(['tree' => ['a' => 1, 'child' => ['a' => 2]]]))->getTree();
+        $this->assertInstanceOf($tree::class, $tree->getChild());
+        $this->assertSame(2, $tree->getChild()->getA());
+        $this->assertInstanceOf(
+            $tree::class,
+            (new $className(['tree' => ['child' => ['a' => 2]]]))->getTree()->getChild(),
+        );
+        $this->assertSame(['a' => 'x'], (new $className(['tree' => ['child' => ['a' => 'x']]]))->getTree()->getChild());
+
         $this->assertInstantiationFailsWithMessage(
             $className,
             ['tree' => ['a' => 1, 'child' => ['a' => 'x']]],
@@ -677,11 +696,8 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * With error collection the sibling property of the reference is validated by the dependency schema as well, a
-     * violation inside the recursion is reported as an error of the model.
-     *
-     * Only the class of the exception is asserted for the violation inside the recursion: the transferred property of
-     * the dependency schema instantiates the nested object a second time, so the messages of such a violation report
-     * the nested object twice.
+     * violation inside the recursion is reported as an error of the model. The transferred property of the dependency
+     * schema only converts a valid value (see DependencyPropertyConversionTest), so each violation is reported once.
      */
     public function testSchemaDependencyReferencingTheOwningDefinitionCollectsTheViolations(): void
     {
@@ -701,11 +717,19 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
             MSG,
         );
 
-        $this->expectException(ErrorRegistryException::class);
-
-        new $className([
-            'tree' => ['a' => 1, 'label' => 'x', 'child' => ['a' => 2, 'label' => 'y', 'child' => ['a' => 'z']]],
-        ]);
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tree' => ['a' => 1, 'label' => 'x', 'child' => ['a' => 2, 'label' => 'y', 'child' => ['a' => 'z']]]],
+            ErrorRegistryException::class,
+            <<<'MSG'
+            Invalid nested object for property 'tree':
+              - Invalid schema which is dependant on 'a':
+                  - Invalid nested object for property 'child':
+                      - Invalid schema which is dependant on 'a':
+                          - Invalid nested object for property 'child':
+                              - Invalid type for 'a': requires 'int', got 'string'
+            MSG,
+        );
     }
 
     /**
@@ -764,29 +788,33 @@ class SchemaDependencyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Known gap: an object property which is declared only inside the schema of a dependency is instantiated and
-     * validated although the property owning the dependency is absent. The dependency does not apply then and the
-     * value should be accepted as an unconstrained additional value, like the value of a property of any scalar type
-     * declared in the dependency schema is. The test pins the current behaviour; it must be updated together with the
-     * fix: the value is accepted for an absent owner and the nested class is only instantiated for a present owner.
+     * An object property which is declared only inside the schema of a dependency is validated and instantiated only if
+     * the dependency applies. For an absent owner the value is accepted as an unconstrained additional value, like the
+     * value of a property of any scalar type declared in the dependency schema.
      */
-    public function testKnownGapObjectPropertyOfTheDependencySchemaIsValidatedIfTheDependencyDoesNotApply(): void
+    public function testObjectPropertyOfTheDependencySchemaIsValidatedOnlyIfTheDependencyApplies(): void
     {
         $className = $this->generateClassFromFile('ObjectPropertyDeclaredOnlyInTheDependencySchema.json');
 
         // the dependency applies
-        $this->assertSame('s', (new $className(['a' => 's', 'b' => ['x' => 's']]))->getA());
+        $object = new $className(['a' => 's', 'b' => ['x' => 's']]);
+        $this->assertSame('s', $object->getA());
+        $this->assertIsObject($object->getB());
+        $this->assertSame('s', $object->getB()->getX());
 
-        // the owner of the dependency is absent, the dependency doesn't apply
         $this->assertInstantiationFailsWithMessage(
             $className,
-            ['b' => []],
-            NestedObjectException::class,
+            ['a' => 's', 'b' => []],
+            InvalidSchemaDependencyException::class,
             <<<'MSG'
-            Invalid nested object for property 'b':
-              - Missing required value for 'x'
+            Invalid schema which is dependant on 'a':
+              - Invalid nested object for property 'b':
+                  - Missing required value for 'x'
             MSG,
         );
+
+        // the owner of the dependency is absent, the dependency doesn't apply
+        $this->assertSame([], (new $className(['b' => []]))->getB());
     }
 
     /**
