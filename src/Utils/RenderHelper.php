@@ -154,6 +154,22 @@ class RenderHelper
     }
 
     /**
+     * Applies $expression, which reads the variable `$value`, to $input: the operand of a decorator, whose input is the
+     * expression of the previous decorator of the property.
+     *
+     * The first decorator transforms the variable itself and needs no call. It is parenthesized as the next decorator
+     * may nest it into a ternary. Any other input is handed to a closure, which evaluates it once. Replacing `$value`
+     * inside of the expression by the input was rejected: the expression reads the value several times, a nested object
+     * would be instantiated for each of them.
+     */
+    public static function applyToValue(string $expression, string $input): string
+    {
+        return $input === '$value'
+            ? "($expression)"
+            : "(static fn(mixed \$value): mixed => $expression)($input)";
+    }
+
+    /**
      * Whether validating the items of an array by the given properties may write to the items: a filter, an object
      * instantiation or a cast replaces the item, an array or a composition may do so for its own items. Only the checks
      * known to read the value are excluded, any other validator (e.g. one added by a custom post processor) counts as
