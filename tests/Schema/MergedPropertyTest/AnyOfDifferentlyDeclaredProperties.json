@@ -1,0 +1,50 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "anyOf": [
+        {
+          "title": "Person",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "address": {
+              "type": "object",
+              "properties": {
+                "street": {
+                  "type": "string"
+                }
+              }
+            },
+            "nickname": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "title": "Company",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer"
+            },
+            "address": {
+              "type": "object",
+              "properties": {
+                "zip": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "zip"
+              ]
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}

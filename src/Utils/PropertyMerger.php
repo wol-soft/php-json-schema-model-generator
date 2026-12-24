@@ -99,6 +99,12 @@ class PropertyMerger
             return false;
         }
 
+        if (!$isAllOf) {
+            $this->mergeIntoUnion($existing, $incoming);
+
+            return false;
+        }
+
         // Use getType(true) for the stored output type.
         // getType(false) returns a synthesised union type and cannot be decomposed into its parts.
         //
@@ -111,10 +117,7 @@ class PropertyMerger
         // (minimum, minLength, …) that $existing never received, since $existing was built
         // independently from the sibling's own JSON with no knowledge of $incoming's. Its own
         // effective-type guard makes this a no-op whenever there's nothing to reapply.
-        if (
-            $isAllOf
-            && $incoming->getType(true) === null
-        ) {
+        if ($incoming->getType(true) === null) {
             $this->reconcileAllOfDefaults($existing, $incoming);
             $this->reapplyTypeSpecificConstraintsIfNeeded(
                 $existing,
@@ -132,47 +135,51 @@ class PropertyMerger
         // string, which the null sibling rejects. An untyped existing declaration has no type set to intersect
         // with: it keeps the property untyped (mergeNullableBranch()), like a declaration of any other type
         // next to it, while the null declaration still rejects every other value through its own branch.
-        $nullTypeInAllOf = $isAllOf
-            && $existing->getType(true) !== null
+        $nullTypeInAllOf = $existing->getType(true) !== null
             && (self::isNullType($existing->getType(true)) || self::isNullType($incoming->getType(true)));
 
         if (
             !$nullTypeInAllOf
             && ($this->mergeNullableBranch($existing, $incoming) || $this->mergeIntoExistingNull($existing, $incoming))
         ) {
-            if ($isAllOf) {
-                $this->reconcileAllOfDefaults($existing, $incoming);
-                $this->reapplyTypeSpecificConstraintsIfNeeded(
-                    $existing,
-                    $incoming,
-                    $rebuildFrom,
-                    $schemaProcessor,
-                    $schema,
-                );
-            }
-            return false;
-        }
-
-        if ($isAllOf) {
-            $this->narrowToIntersection(
+            $this->reconcileAllOfDefaults($existing, $incoming);
+            $this->reapplyTypeSpecificConstraintsIfNeeded(
                 $existing,
                 $incoming,
-                sprintf(
-                    "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
-                        . ' constraints to hold simultaneously, making this schema unsatisfiable',
-                    $incoming->getName(),
-                ),
                 $rebuildFrom,
                 $schemaProcessor,
                 $schema,
             );
-            $this->reconcileAllOfDefaults($existing, $incoming);
+
             return false;
         }
 
-        $this->applyAnyOfOneOfUnion($existing, $incoming);
+        $this->narrowToIntersection(
+            $existing,
+            $incoming,
+            sprintf(
+                "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
+                    . ' constraints to hold simultaneously, making this schema unsatisfiable',
+                $incoming->getName(),
+            ),
+            $rebuildFrom,
+            $schemaProcessor,
+            $schema,
+        );
+        $this->reconcileAllOfDefaults($existing, $incoming);
 
         return false;
+    }
+
+    /**
+     * Widens the type of $existing to hold the values of $incoming as well: an untyped declaration leaves the
+     * property untyped, a null type makes it nullable, other types are united (classes included).
+     */
+    public function mergeIntoUnion(PropertyInterface $existing, PropertyInterface $incoming): void
+    {
+        if (!$this->mergeNullableBranch($existing, $incoming) && !$this->mergeIntoExistingNull($existing, $incoming)) {
+            $this->applyAnyOfOneOfUnion($existing, $incoming);
+        }
     }
 
     /**

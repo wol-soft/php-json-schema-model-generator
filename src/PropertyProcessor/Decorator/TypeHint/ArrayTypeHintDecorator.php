@@ -14,9 +14,12 @@ class ArrayTypeHintDecorator implements TypeHintDecoratorInterface
     {}
 
     /**
-     * The items replace the array member of a union (e.g. "array|string" becomes "int[]|string"), the other members
-     * are kept. An input without an array member is replaced by the items: an array property without a type or a
-     * hint which a preceding decorator already refined (a later item declaration overrides it).
+     * The items replace the array members of a union (e.g. "array|string" becomes "int[]|string"), the other members
+     * are kept. An array member is "array" or the items a preceding decorator announced ("string[]"): a later item
+     * declaration overrides them. Replacing the whole input once a preceding decorator refined the array member was
+     * rejected: it dropped the other members, e.g. the class of an object which the property holds next to the items
+     * ("Merged|Contact[]" became "MergedItem[]"). An input without an array member (an array property without a type)
+     * is replaced by the items.
      *
      * @inheritdoc
      */
@@ -37,12 +40,16 @@ class ArrayTypeHintDecorator implements TypeHintDecoratorInterface
         );
 
         $inputTypeHints = explode('|', $input);
-        $result = in_array('array', $inputTypeHints, true)
+        $isArrayMember = static fn(string $typeHint): bool => $typeHint === 'array' || str_ends_with($typeHint, '[]');
+
+        $result = array_filter($inputTypeHints, $isArrayMember)
             ? implode(
                 '|',
-                array_map(
-                    static fn(string $typeHint): string => $typeHint === 'array' ? $itemTypeHints : $typeHint,
-                    $inputTypeHints,
+                array_unique(
+                    array_map(
+                        static fn(string $typeHint): string => $isArrayMember($typeHint) ? $itemTypeHints : $typeHint,
+                        $inputTypeHints,
+                    ),
                 ),
             )
             : $itemTypeHints;

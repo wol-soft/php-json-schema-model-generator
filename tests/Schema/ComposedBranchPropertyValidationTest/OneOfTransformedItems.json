@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "oneOf": [
+    {
+      "properties": {
+        "list": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "filter": "dateTime"
+          }
+        },
+        "pair": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "string",
+              "filter": "dateTime"
+            },
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "evaluated": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "string"
+            }
+          ],
+          "unevaluatedItems": {
+            "type": "string",
+            "filter": "dateTime"
+          }
+        }
+      },
+      "required": [
+        "a"
+      ]
+    },
+    {
+      "required": [
+        "b"
+      ]
+    }
+  ]
+}

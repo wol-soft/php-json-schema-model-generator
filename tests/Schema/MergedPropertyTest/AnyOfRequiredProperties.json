@@ -14,6 +14,17 @@
             },
             "shared": {
               "type": "string"
+            },
+            "address": {
+              "type": "object",
+              "properties": {
+                "zip": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "zip"
+              ]
             }
           },
           "required": [

@@ -32,7 +32,10 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     private ?string $slotKey = null;
 
     /**
-     * @var array<string, array{PropertyInterface, array<int, PropertyInterface>, string}> See addMergedBranchProperty()
+     * A list, not keyed by the property name: the branches may merge the objects of a property and the items of the
+     * same property (see addMergedBranchProperty()).
+     *
+     * @var array<int, array{string, PropertyInterface, array<int, PropertyInterface>, string, bool}>
      */
     private array $mergedBranchProperties = [];
 
@@ -444,7 +447,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         array $branchProperties,
         bool $mergesItems,
     ): void {
-        $this->mergedBranchProperties[$propertyName] = [
+        $this->mergedBranchProperties[] = [
+            $propertyName,
             $mergedProperty,
             $branchProperties,
             $schema->reserveMethodName('_getMergedValues_' . substr(md5($propertyName), 0, 5)),
@@ -464,7 +468,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
             return false;
         }
 
-        foreach ($this->mergedBranchProperties as [, $branchProperties]) {
+        foreach ($this->mergedBranchProperties as [, , $branchProperties]) {
             if (array_key_exists($componentIndex, $branchProperties)) {
                 return true;
             }
@@ -489,11 +493,8 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         $mergedBranchProperties = [];
 
         foreach (
-            $this->mergedBranchProperties as $propertyKey => [$mergedProperty, $branchProperties, $method, $mergesItems]
+            $this->mergedBranchProperties as [$propertyName, $mergedProperty, $branchProperties, $method, $mergesItems]
         ) {
-            // PHP stores a numeric property name ("1000") as an integer key of the map.
-            $propertyName = (string) $propertyKey;
-
             if (!array_key_exists($propertyName, $publishedKeys)) {
                 continue;
             }

@@ -138,6 +138,36 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $other = new $className(['c' => 1, 'owner' => ['free' => true]]);
         $this->assertSame(['free' => true], $other->getOwner());
 
+        // A property declared by a single branch object holds any value: the second branch fails, its id stays as
+        // provided
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getId'));
+        $failedBranch = new $className(['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 'x']]);
+        $this->assertSame('Ann', $failedBranch->getOwner()->getName());
+        $this->assertSame('x', $failedBranch->getOwner()->getId());
+        $this->assertSame(['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 'x']], $failedBranch->toArray());
+
+        // An address declared by both branch objects holds the object of either class, the object of the second
+        // branch while both branches apply
+        $personAddressClass = $this->getReturnTypeNames("{$className}_Person", 'getAddress')[0];
+        $companyAddressClass = $this->getReturnTypeNames("{$className}_Company", 'getAddress')[0];
+        $this->assertEqualsCanonicalizing(
+            [$personAddressClass, $companyAddressClass, 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getAddress'),
+        );
+        $personAddress = new $className(['a' => 1, 'owner' => ['name' => 'Ann', 'address' => ['street' => 'Main']]]);
+        $this->assertSame($personAddressClass, $personAddress->getOwner()->getAddress()::class);
+        $this->assertSame('Main', $personAddress->getOwner()->getAddress()->getStreet());
+
+        $bothAddresses = new $className(
+            [
+                'a' => 1,
+                'b' => 2,
+                'owner' => ['name' => 'Ann', 'id' => 5, 'address' => ['street' => 'Main', 'zip' => 1]],
+            ],
+        );
+        $this->assertSame($companyAddressClass, $bothAddresses->getOwner()->getAddress()::class);
+        $this->assertSame(1, $bothAddresses->getOwner()->getAddress()->getZip());
+
         // An update which lets another branch succeed provides the properties of its object
         $person->populate(['b' => 2, 'owner' => ['id' => 7]]);
         $this->assertSame($mergedClassName, $person->getOwner()::class);
@@ -180,6 +210,18 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Ann', $object->getOwner()->getName());
         $this->assertSame(5, $object->getOwner()->getId());
         $this->assertSame(['owner' => ['name' => 'Ann', 'id' => 5]], $object->toArray());
+
+        // Both branch objects apply and declare an address: the merged object holds the object of the second branch
+        $companyAddressClass = $this->getReturnTypeNames("{$className}_Company", 'getAddress')[0];
+        $this->assertEqualsCanonicalizing(
+            [$this->getReturnTypeNames("{$className}_Person", 'getAddress')[0], $companyAddressClass, 'null'],
+            $this->getReturnTypeNames("{$className}_Merged_Owner", 'getAddress'),
+        );
+        $address = new $className(
+            ['owner' => ['name' => 'Ann', 'id' => 5, 'address' => ['street' => 'Main', 'zip' => 1]]],
+        );
+        $this->assertSame($companyAddressClass, $address->getOwner()->getAddress()::class);
+        $this->assertSame(1, $address->getOwner()->getAddress()->getZip());
 
         // An update which evaluates only the first branch answers the second one from its known state: the merged
         // object keeps the values the object of the second branch produced
@@ -562,5 +604,63 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
                 ERROR,
             $rejection?->getMessage(),
         );
+    }
+
+    /**
+     * Some branches declare the property with different objects, others with arrays of different item objects: an
+     * object is an instance of the class merging the objects, the items of an array are instances of the class merging
+     * the item objects. Each merge collects the values of the branches of its own kind.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testAnyOfPropertyDeclaredAsObjectAndAsArrayHoldsTheMergedValueOfItsKind(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfObjectsAndArrayItems.json',
+            $configuration->setSerialization(true),
+            true,
+            false,
+        );
+        $mergedClassName = "{$className}_Merged_Owner";
+        $mergedItemClassName = "{$className}_Merged_OwnerItem";
+        $describeOwner = static fn(object $owner): array => [$owner::class, $owner->getName(), $owner->getVat()];
+        $describeItem = static fn(object $item): array => [$item::class, $item->getEmail(), $item->getNumber()];
+
+        $this->assertSame(
+            "{$mergedItemClassName}[]|{$mergedClassName}|null",
+            $this->getReturnTypeAnnotation($className, 'getOwner'),
+        );
+
+        // An object which one object branch accepts
+        $person = new $className(['owner' => ['name' => 'Ann']]);
+        $this->assertSame([$mergedClassName, 'Ann', null], $describeOwner($person->getOwner()));
+        $this->assertSame(['owner' => ['name' => 'Ann']], $person->toArray());
+
+        // An object which both object branches accept
+        $both = new $className(['owner' => ['name' => 'Ann', 'vat' => 'DE1']]);
+        $this->assertSame([$mergedClassName, 'Ann', 'DE1'], $describeOwner($both->getOwner()));
+        $this->assertSame(['owner' => ['name' => 'Ann', 'vat' => 'DE1']], $both->toArray());
+
+        // An array whose items both item branches accept
+        $contactItems = [
+            ['email' => 'ann@example.com', 'number' => '1'],
+            ['email' => 'bob@example.com', 'number' => '2'],
+        ];
+        $contacts = new $className(['owner' => $contactItems]);
+        $this->assertSame(
+            [[$mergedItemClassName, 'ann@example.com', '1'], [$mergedItemClassName, 'bob@example.com', '2']],
+            array_map($describeItem, $contacts->getOwner()),
+        );
+        $this->assertSame(['owner' => $contactItems], $contacts->toArray());
+
+        // An array whose items one item branch accepts
+        $phones = new $className(['owner' => [['number' => '1']]]);
+        $this->assertSame([[$mergedItemClassName, null, '1']], array_map($describeItem, $phones->getOwner()));
+        $this->assertSame(['owner' => [['number' => '1']]], $phones->toArray());
+
+        // An empty array: both item branches accept it, no object branch does
+        $empty = new $className(['owner' => []]);
+        $this->assertSame([], $empty->getOwner());
+        $this->assertSame(['owner' => []], $empty->toArray());
     }
 }
