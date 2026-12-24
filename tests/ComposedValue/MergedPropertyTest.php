@@ -416,6 +416,24 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
 
         $second->getOwner()->setSince('2023-01-01');
         $this->assertSame('2023-01-01', $second->getOwner()->getSince());
+
+        // The branches filter the property with different chains which share the transforming filter: the merged
+        // class serializes the value of either branch and keeps a value provided to the setter
+        $this->assertEqualsCanonicalizing(
+            ['string', 'DateTime', 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getFrom'),
+        );
+
+        $trimmed = new $className(['owner' => ['id' => 1, 'from' => ' 2020-01-01T00:00:00+00:00 ']]);
+        $this->assertInstanceOf(DateTime::class, $trimmed->getOwner()->getFrom());
+        $this->assertSame(['owner' => ['id' => 1, 'from' => '2020-01-01T00:00:00+0000']], $trimmed->toArray());
+
+        $plain = new $className(['owner' => ['name' => 'Ann', 'from' => '2021-01-01T00:00:00+00:00']]);
+        $this->assertInstanceOf(DateTime::class, $plain->getOwner()->getFrom());
+        $this->assertSame(['owner' => ['from' => '2021-01-01T00:00:00+0000', 'name' => 'Ann']], $plain->toArray());
+
+        $plain->getOwner()->setFrom(' x ');
+        $this->assertSame(' x ', $plain->getOwner()->getFrom());
     }
 
     /**

@@ -200,6 +200,34 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
     }
 
+    /**
+     * The merged object holds the default which the object of a successful branch applied.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testAnyOfPropertyHoldsTheDefaultsOfTheBranchObjects(GeneratorConfiguration $configuration): void
+    {
+        $className = $this->generateClassFromFile(
+            'AnyOfObjectsWithDefault.json',
+            $configuration->setSerialization(true),
+            true,
+            false,
+        );
+
+        $company = new $className(['b' => 1, 'owner' => ['id' => 5]]);
+        $this->assertSame("{$className}_Merged_Owner", $company->getOwner()::class);
+        $this->assertFalse($company->getOwner()->getVerified());
+        $this->assertSame(['b' => 1, 'owner' => ['id' => 5, 'verified' => false]], $company->toArray());
+
+        $both = new $className(['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'verified' => true]]);
+        $this->assertSame('Ann', $both->getOwner()->getName());
+        $this->assertTrue($both->getOwner()->getVerified());
+
+        // The second branch fails, its object applies no default
+        $person = new $className(['a' => 1, 'owner' => ['name' => 'Ann']]);
+        $this->assertNull($person->getOwner()->getVerified());
+        $this->assertSame(['a' => 1, 'owner' => ['name' => 'Ann']], $person->toArray());
+    }
+
     #[DataProvider('validationMethodDataProvider')]
     public function testAllOfPropertyHoldsTheMergedObject(GeneratorConfiguration $configuration): void
     {
