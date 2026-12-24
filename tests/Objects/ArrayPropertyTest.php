@@ -1231,6 +1231,36 @@ class ArrayPropertyTest extends AbstractPHPModelGeneratorTestCase
         ];
     }
 
+    /**
+     * The type hint of a recursive array unrolls the recursion once. Rendering a recursive hint doesn't change the
+     * hints rendered afterwards: the setter, which is rendered after the getter, announces the same values.
+     */
+    public function testRecursiveArrayTypeHintsDontDependOnTheRenderOrder(): void
+    {
+        $className = $this->generateClassFromFile(
+            'RecursiveArrayTypeHints.json',
+            (new GeneratorConfiguration())->setImmutable(false),
+        );
+
+        $expectedTypeHints = [
+            'OneOfItems' => 'string[]|string[][]|array[][]',
+            // A second property referencing the same definition
+            'SameDefinition' => 'string[]|string[][]|array[][]',
+            'AllOfItems' => 'array[][]',
+            'DirectItems' => 'array[][]',
+            'AnyOfNode' => 'string|string[]|array[][]',
+        ];
+
+        foreach ($expectedTypeHints as $property => $typeHint) {
+            $this->assertSame("$typeHint|null", $this->getReturnTypeAnnotation($className, "get$property"), $property);
+            $this->assertSame(
+                "$typeHint|null",
+                $this->getParameterTypeAnnotation($className, "set$property"),
+                $property,
+            );
+        }
+    }
+
     #[DataProvider('invalidRecursiveArrayDataProvider')]
     public function testInvalidRecursiveArrayThrowsAnException(string $expectedException, array $input): void
     {

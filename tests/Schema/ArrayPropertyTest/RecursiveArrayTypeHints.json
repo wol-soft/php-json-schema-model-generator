@@ -1,0 +1,64 @@
+{
+  "definitions": {
+    "oneOfItems": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/definitions/oneOfItems"
+          }
+        ]
+      }
+    },
+    "allOfItems": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {
+            "$ref": "#/definitions/allOfItems"
+          }
+        ]
+      }
+    },
+    "directItems": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/directItems"
+      }
+    },
+    "anyOfNode": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/anyOfNode"
+          }
+        }
+      ]
+    }
+  },
+  "type": "object",
+  "properties": {
+    "oneOfItems": {
+      "$ref": "#/definitions/oneOfItems"
+    },
+    "sameDefinition": {
+      "$ref": "#/definitions/oneOfItems"
+    },
+    "allOfItems": {
+      "$ref": "#/definitions/allOfItems"
+    },
+    "directItems": {
+      "$ref": "#/definitions/directItems"
+    },
+    "anyOfNode": {
+      "$ref": "#/definitions/anyOfNode"
+    }
+  }
+}
