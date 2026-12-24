@@ -130,10 +130,6 @@ final class TestStructureTest extends TestCase
             'ComposedOneOfTest::nullDataProvider',
         ],
         [
-            'ComposedAnyOfTest::invalidObjectPropertyWithReferencedPersonSchemaDataProvider',
-            'ComposedOneOfTest::invalidObjectPropertyWithReferencedPersonSchemaDataProvider',
-        ],
-        [
             'ComposedAnyOfTest::validComposedObjectDataProviderRequired',
             'ComposedOneOfTest::validComposedObjectDataProvider',
         ],
@@ -235,7 +231,7 @@ final class TestStructureTest extends TestCase
         $providersByCode = [];
         foreach ($this->getTestClasses() as $class) {
             foreach ($this->getDeclaredDataProviders($class) as $method) {
-                $providersByCode[$this->getNormalizedCode($method)][] =
+                $providersByCode[$this->getNormalizedCode($method, $class)][] =
                     $class->getShortName() . '::' . $method->getName();
             }
         }
@@ -258,6 +254,139 @@ final class TestStructureTest extends TestCase
             'The identical data providers have changed. More: use the provider of AbstractPHPModelGeneratorTestCase or'
                 . ' move the provider to a place both tests can use. Less: adjust the exceptions',
         );
+    }
+
+    /**
+     * The members called by a provider belong to its code: the same call may lead to different data in each class.
+     */
+    #[DataProvider('providersUsingOwnMembersDataProvider')]
+    public function testMembersUsedByADataProviderAreCompared(
+        object $firstClass,
+        object $secondClass,
+        bool $expectIdentical,
+    ): void {
+        $getCode = fn(object $testClass): string => $this->getNormalizedCode(
+            new ReflectionMethod($testClass, 'values'),
+            new ReflectionClass($testClass),
+        );
+
+        $this->assertSame($expectIdentical, $getCode($firstClass) === $getCode($secondClass));
+    }
+
+    public static function providersUsingOwnMembersDataProvider(): array
+    {
+        $firstHelper = new class {
+            public static function values(): array
+            {
+                return self::helper();
+            }
+
+            private static function helper(): array
+            {
+                return ['first'];
+            }
+        };
+
+        $copyOfFirstHelper = new class {
+            public static function values(): array
+            {
+                return self::helper();
+            }
+
+            private static function helper(): array
+            {
+                // neither comments nor the formatting make a difference
+                return [
+                    'first'
+                ];
+            }
+        };
+
+        $secondHelper = new class {
+            public static function values(): array
+            {
+                return self::helper();
+            }
+
+            private static function helper(): array
+            {
+                return ['second'];
+            }
+        };
+
+        $firstNestedHelper = new class {
+            public static function values(): array
+            {
+                return static::helper();
+            }
+
+            protected static function helper(): array
+            {
+                return static::nestedHelper();
+            }
+
+            protected static function nestedHelper(): array
+            {
+                return ['first'];
+            }
+        };
+
+        $secondNestedHelper = new class {
+            public static function values(): array
+            {
+                return static::helper();
+            }
+
+            protected static function helper(): array
+            {
+                return static::nestedHelper();
+            }
+
+            protected static function nestedHelper(): array
+            {
+                return ['second'];
+            }
+        };
+
+        $firstConstant = new class {
+            private const array VALUES = ['first'];
+
+            public static function values(): array
+            {
+                return self::VALUES;
+            }
+        };
+
+        $secondConstant = new class {
+            private const array VALUES = ['second'];
+
+            public static function values(): array
+            {
+                return self::VALUES;
+            }
+        };
+
+        $firstRecursiveHelper = new class {
+            public static function values(int $depth = 1): array
+            {
+                return $depth === 0 ? [] : self::values($depth - 1);
+            }
+        };
+
+        $copyOfFirstRecursiveHelper = new class {
+            public static function values(int $depth = 1): array
+            {
+                return $depth === 0 ? [] : self::values($depth - 1);
+            }
+        };
+
+        return [
+            'copied helper' => [$firstHelper, $copyOfFirstHelper, true],
+            'different helpers with the same name' => [$firstHelper, $secondHelper, false],
+            'different helpers called by a helper' => [$firstNestedHelper, $secondNestedHelper, false],
+            'different constants with the same name' => [$firstConstant, $secondConstant, false],
+            'copied recursive provider' => [$firstRecursiveHelper, $copyOfFirstRecursiveHelper, true],
+        ];
     }
 
     /**
@@ -316,21 +445,78 @@ final class TestStructureTest extends TestCase
     }
 
     /**
-     * The code of the method body, regardless of its formatting and comments.
+     * The code of the method body, regardless of its formatting and comments, followed by the code of the methods and
+     * the values of the constants it uses via self, static or parent. Comparing the body only would treat providers as
+     * copies which call different helpers with the same name.
+     *
+     * @param ReflectionClass $calledClass the class static refers to
+     * @param array<string, true> $includedMembers the members which are already part of the code
      */
-    private function getNormalizedCode(ReflectionMethod $method): string
-    {
+    private function getNormalizedCode(
+        ReflectionMethod $method,
+        ReflectionClass $calledClass,
+        array &$includedMembers = [],
+    ): string {
         $lines = array_slice(
             file($method->getFileName()),
             $method->getStartLine() - 1,
             $method->getEndLine() - $method->getStartLine() + 1,
         );
         $code = join('', $lines);
-        $tokens = array_filter(
+        $tokens = array_values(array_filter(
             PhpToken::tokenize('<?php ' . substr($code, strpos($code, '{'))),
             static fn(PhpToken $token): bool => !$token->isIgnorable(),
-        );
+        ));
 
-        return join(' ', array_map(static fn(PhpToken $token): string => $token->text, $tokens));
+        $includedMembers["{$method->class}::{$method->getName()}()"] = true;
+        $codeParts = array_map(static fn(PhpToken $token): string => $token->text, $tokens);
+
+        foreach ($tokens as $index => $token) {
+            if (!$token->is(T_DOUBLE_COLON)) {
+                continue;
+            }
+
+            $class = match ($tokens[$index - 1]->text) {
+                'self' => $method->getDeclaringClass(),
+                'static' => $calledClass,
+                'parent' => $method->getDeclaringClass()->getParentClass(),
+                default => null,
+            };
+
+            if ($class !== null) {
+                $isCall = $tokens[$index + 2]->text === '(';
+                $codeParts[] = $this->getMemberCode(
+                    $class,
+                    $tokens[$index + 1]->text,
+                    $isCall,
+                    $calledClass,
+                    $includedMembers,
+                );
+            }
+        }
+
+        return join(' ', $codeParts);
+    }
+
+    private function getMemberCode(
+        ReflectionClass $class,
+        string $member,
+        bool $isCall,
+        ReflectionClass $calledClass,
+        array &$includedMembers,
+    ): string {
+        if (!$isCall) {
+            return $class->hasConstant($member) ? var_export($class->getConstant($member), true) : '';
+        }
+
+        if (!$class->hasMethod($member)) {
+            return '';
+        }
+
+        $method = $class->getMethod($member);
+
+        return $method->isInternal() || isset($includedMembers["{$method->class}::{$method->getName()}()"])
+            ? ''
+            : $this->getNormalizedCode($method, $calledClass, $includedMembers);
     }
 }
