@@ -295,10 +295,12 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A property the dependency schema declares in its own properties (also of a referenced schema) or in a single
-     * allOf branch, which always applies, is converted by that declaration. A property the dependency schema declares
-     * several times or only inside anyOf/oneOf/if branches stays as provided: which declaration applies depends on the
-     * whole object, which the base model doesn't validate against the dependency schema without the trigger.
+     * A property the dependency schema declares in its own properties (also of a referenced schema), in a single
+     * allOf branch, which always applies, or in a dependency of its own (also of an allOf branch) is converted by that
+     * declaration: a dependency of the dependency schema converts the value like a dependency of the base schema. A
+     * property the dependency schema declares several times or inside anyOf/oneOf/if branches (also nested in an allOf
+     * branch) stays as provided: which declaration applies depends on the whole object, which the base model doesn't
+     * validate against the dependency schema without the trigger.
      */
     public function testPropertyReachedThroughTheStructureOfTheDependencySchema(): void
     {
@@ -313,12 +315,23 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
             'billing' => $address,
             'shipping' => $address,
             'invoice' => $address,
+            'badge' => $address,
+            'tag' => $address,
+            'contact' => $address,
         ]);
 
         $this->assertSame('Main Street', $object->getAddress()->getStreet());
         $this->assertSame('Main Street', $object->getBilling()->getStreet());
         $this->assertSame($address, $object->getShipping());
         $this->assertSame($address, $object->getInvoice());
+        $this->assertSame('Main Street', $object->getBadge()->getStreet());
+        $this->assertSame('Main Street', $object->getTag()->getStreet());
+        $this->assertSame($address, $object->getContact());
+
+        // A value the declaration inside the dependency of the dependency schema rejects stays as provided
+        $object = new $className(['badge' => ['street' => 5], 'tag' => []]);
+        $this->assertSame(['street' => 5], $object->getBadge());
+        $this->assertSame([], $object->getTag());
     }
 
     /**

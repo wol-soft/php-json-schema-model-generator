@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Model\Validator\Factory\Object;
 
+use LogicException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\Property\Property;
 use PHPModelGenerator\Model\Property\PropertyInterface;
@@ -352,12 +353,12 @@ trait PropertyDependencyTrait
                 ? [$dependencyJsonSchema, $dependencySchema->getSchemaDictionary()]
                 : [
                     reset($declarations)->getJsonSchema()->withPointer($dependencyJsonSchema->getPointer()),
-                    $schemaProcessor->getProcessedFileSchema($file)?->getSchemaDictionary(),
+                    // The file of a declaration is registered as processed before a schema of the file is resolved
+                    // (SchemaProcessor::generateModel(), the external schema of SchemaDefinitionDictionary). Skipping
+                    // the declaration was rejected: the property would silently stay unconverted.
+                    $schemaProcessor->getProcessedFileSchema($file)?->getSchemaDictionary()
+                        ?? throw new LogicException("The file '$file' of a dependency declaration wasn't processed"),
                 ];
-
-            if ($dictionary === null) {
-                continue;
-            }
 
             $probe = $schemaProcessor->processSchema(
                 $anchor->withJson([
