@@ -19,9 +19,13 @@ class PropertyType
      */
     public function __construct(string|array $name, private readonly ?bool $nullable = null)
     {
-        $this->names = array_values(
-            array_unique(array_map(ClassReference::fromName(...), (array) $name)),
-        );
+        $names = array_unique(array_map(ClassReference::fromName(...), (array) $name));
+
+        // DateTime next to \DateTime: the same class, PHP doesn't permit it twice in a type
+        $this->names = array_values(array_filter(
+            $names,
+            static fn(string $typeName): bool => !in_array("\\$typeName", $names, true),
+        ));
     }
 
     /**

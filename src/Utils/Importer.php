@@ -22,7 +22,9 @@ use ReflectionClass;
  *
  * The code of a post processor may contain names without the leading backslash: a qualified name, as Money::class
  * returns it, and the plain name of a class of PHP (DateTime). PHP would look for both in the namespace of the model.
- * They are read as the class they name, unless an import gives them another meaning.
+ * They are read as the class they name, unless an import gives them another meaning. Any other plain name refers to the
+ * class of this name the file refers to anyway (`JSONModelInterface`, a nested model of another namespace), or to a
+ * class of the namespace of the model.
  *
  * Functions: PHP resolves an unqualified call inside of a namespace at runtime, first in the namespace and then in the
  * global one: it can neither evaluate the call when the file is compiled (base64_decode() of a literal) nor replace it
@@ -44,9 +46,13 @@ final class Importer
     private const string NAME_PATTERN
         = '/(?<![\w\\\\$\x80-\xff])(?:\\\\?[a-zA-Z_\x80-\xff][\w\x80-\xff]*)++(?![\w\\\\\x80-\xff])/';
 
-    /** The names PHP permits neither for a class nor for an alias, although they are no keywords */
+    /**
+     * The names PHP permits neither for a class nor for an alias, although they are no keywords. The name Enum is
+     * permitted, but read as the keyword in front of a word (`$value instanceof Enum and`)
+     */
     private const array RESERVED_NAMES = [
         'bool',
+        'enum',
         'false',
         'float',
         'int',
@@ -71,8 +77,11 @@ final class Importer
         T_DOUBLE_COLON,
     ];
 
+    /** The tokens in front of a single name which make it the name of a class. A name behind a comma isn't covered */
+    private const array CLASS_AFTER = [T_NEW, T_INSTANCEOF];
+
     /** The tokens in front of a list of names which make them the names of classes */
-    private const array CLASSES_AFTER = [T_NEW, T_INSTANCEOF, T_EXTENDS, T_IMPLEMENTS, T_USE, T_INSTEADOF, T_ATTRIBUTE];
+    private const array CLASSES_AFTER = [T_EXTENDS, T_IMPLEMENTS, T_USE, T_INSTEADOF, T_ATTRIBUTE];
 
     private const array NAMES = [T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED, T_ARRAY, T_STATIC];
 
@@ -101,6 +110,9 @@ final class Importer
 
     /** @var array<int, string> The fully qualified names of the classes in the file, indexed by their position */
     private array $references = [];
+
+    /** @var array<int, string> The names of classes without any namespace, indexed by their position */
+    private array $plainNames = [];
 
     /** @var array<int, string> The fully qualified names of functions and constants which lack the backslash */
     private array $completedNames = [];
@@ -146,6 +158,7 @@ final class Importer
         }
 
         $this->readBody($bodyIndex);
+        $this->resolvePlainNames();
         $this->nameClasses();
 
         $names = $this->completedNames + array_map(
@@ -292,7 +305,7 @@ final class Importer
 
                 str_starts_with($class, '\\')
                     ? $this->addReference($name, $class, $comment->pos + $typePosition + $namePosition)
-                    : $this->takeName($name);
+                    : $this->plainNames[$comment->pos + $typePosition + $namePosition] = $name;
             }
         }
     }
@@ -321,9 +334,14 @@ final class Importer
             } elseif ($token->is(T_NAME_QUALIFIED) && $name !== $token->text) {
                 $this->completedNames[$token->pos] = $name;
                 $this->lengths[$token->pos] = strlen($token->text);
+            } elseif ($token->is(T_STRING) && $this->isClass($index)) {
+                $this->plainNames[$token->pos] = $name;
             } elseif (
                 !$token->is(T_NAME_FULLY_QUALIFIED)
-                && (!$this->tokens[$index + 1]->is('(') || $this->tokens[$index - 1]->is(self::CLASSES_AFTER))
+                && (
+                    !$this->tokens[$index + 1]->is('(')
+                    || $this->tokens[$index - 1]->is([...self::CLASS_AFTER, ...self::CLASSES_AFTER])
+                )
             ) {
                 // a class, but also a named argument or the case of an enum: taken, no matter what it is
                 $this->takeName($token->text);
@@ -381,20 +399,54 @@ final class Importer
     }
 
     /**
+     * A plain name refers to the class of this name the file refers to by its fully qualified name, if there is exactly
+     * one and none of the own namespace. It would refer to a class nobody declared otherwise, which PHP doesn't report
+     * for an `instanceof`.
+     */
+    private function resolvePlainNames(): void
+    {
+        $candidates = [];
+
+        foreach ($this->references as $class) {
+            $candidates[strtolower(ClassReference::getShortName($class))][self::normalize($class)] = $class;
+        }
+
+        foreach ($this->plainNames as $position => $name) {
+            $classes = $candidates[strtolower($name)] ?? [];
+
+            if (
+                count($classes) === 1
+                && !isset($classes[$this->qualify($name)])
+                && !isset($this->definedNames[strtolower($name)])
+            ) {
+                $this->addReference($name, reset($classes), $position);
+            } else {
+                $this->takeName($name);
+            }
+        }
+    }
+
+    /**
      * A name may be the name of a function or a constant as well. A fully qualified name which can't be told to be the
      * name of a class stays as it is. Looking up the class was rejected: it loads the class, and a model which isn't
      * written yet is unknown.
      */
     private function isClass(int $index): bool
     {
-        if ($this->tokens[$index + 1]->is([T_DOUBLE_COLON, T_VARIABLE, T_ELLIPSIS])) {
+        if (
+            $this->tokens[$index + 1]->is([T_DOUBLE_COLON, T_VARIABLE, T_ELLIPSIS])
+            || $this->tokens[$index - 1]->is(self::CLASS_AFTER)
+        ) {
             return true;
         }
 
         // the first name of a list or a union
         for ($start = $index - 1; $this->tokens[$start]->is([...self::NAMES, ',', '|', '?']); $start--);
 
-        if ($this->tokens[$start]->is(self::CLASSES_AFTER) || $this->tokens[$start - 1]->is(T_CATCH)) {
+        if (
+            $this->tokens[$start]->is(self::CLASSES_AFTER)
+            || $this->tokens[$start]->is('(') && $this->tokens[$start - 1]->is(T_CATCH)
+        ) {
             return true;
         }
 

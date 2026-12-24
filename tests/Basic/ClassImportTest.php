@@ -207,6 +207,45 @@ class ClassImportTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * A hook may use a class the model imports by its short name, and extend a type which contains the class already
+     */
+    public function testHookUsesTheClassesOfTheModelByTheirShortName(): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator->addPostProcessor(new class extends PostProcessor {
+                public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+                {
+                    foreach ($schema->getProperties() as $property) {
+                        $property->setType(
+                            $property->getType(),
+                            new PropertyType([...$property->getType(true)->getNames(), 'DateTime', 'bool']),
+                        );
+                    }
+
+                    $schema->addSchemaHook(new class implements GetterHookInterface {
+                        public function getCode(PropertyInterface $property): string
+                        {
+                            return 'return $this instanceof JSONModelInterface;';
+                        }
+                    });
+                }
+            });
+        };
+
+        $className = $this->generateClass(
+            '{"type": "object", "properties": {"date": {"type": "string", "filter": "dateTime"}}}',
+            (new GeneratorConfiguration())->setNamespacePrefix('ClassImportShortNames'),
+        );
+        $className = "ClassImportShortNames\\$className";
+
+        $this->assertTrue((new $className([]))->getDate());
+        $this->assertEqualsCanonicalizing(
+            ['DateTime', 'bool', 'null'],
+            $this->getReturnTypeNames($className, 'getDate'),
+        );
+    }
+
+    /**
      * A description is part of the annotations, a tag in its text may be followed by anything
      */
     public function testDescriptionWithTagsWhichNameNoClass(): void

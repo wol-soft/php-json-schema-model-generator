@@ -12,8 +12,8 @@ use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintTransferDecorator;
-use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\ClassReference;
+use PHPModelGenerator\Utils\RenderFactory;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class BuilderClassPostProcessor extends PostProcessor

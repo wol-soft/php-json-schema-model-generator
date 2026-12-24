@@ -328,6 +328,7 @@ class ImporterTest extends TestCase
                         \Lib\Item::x(\Lib\Used::X, \Lib\Documented::X, \App\Free::X, \Lib\Free::X, \Exception::X);
                         \App\Vehicle\Item::x(\App\Animal\Item::X, \Zoo\Animal\Item::X, \App\Exception::X);
                         \Lib\Mentioned::x(\Other\Mentioned::X, \App\Filter\Media::X);
+                        \App\Used::x(\App\Documented::X);
                     }
 
                     /** @return \Lib\Media */
@@ -360,6 +361,7 @@ class ImporterTest extends TestCase
                         LibItem::x(LibUsed::X, LibDocumented::X, Free::X, LibFree::X, \Exception::X);
                         VehicleItem::x(AnimalItem::X, ZooAnimalItem::X, Exception::X);
                         Mentioned::x(OtherMentioned::X, FilterMedia::X);
+                        Used::x(Documented::X);
                     }
 
                     /** @return Media */
@@ -438,6 +440,11 @@ class ImporterTest extends TestCase
                     public function get(bool $value): mixed
                     {
                         return [\strlen('a'), \Lib\call(), \PHP_INT_MAX, ($value) ? (1) : \Lib\VALUE, \Lib\FLAG | 1];
+                    }
+
+                    public function check(mixed $value): bool
+                    {
+                        return call($value instanceof self, \Lib\LIMIT) && call(new self, \Lib\LIMIT);
                     }
                 }
                 PHP,
@@ -664,5 +671,87 @@ class ImporterTest extends TestCase
             PHP;
 
         $this->assertSame($code, Importer::import($code));
+    }
+
+    /**
+     * The code of a post processor could always use the classes a model imports by their plain name. It has to keep
+     * working: an `instanceof` with a class which doesn't exist is false, PHP doesn't report it.
+     */
+    public function testPlainNameRefersToTheOnlyClassOfThisNameTheFileRefersTo(): void
+    {
+        $this->assertSame(
+            <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use Lib\Item as LibItem;
+            use Lib\Meta;
+            use Lib\Twice;
+            use Other\Twice as OtherTwice;
+            use Vendor\Enum as VendorEnum;
+
+            class Person implements Meta
+            {
+                public function check(Item | LibItem $item, Twice | OtherTwice $twice, VendorEnum $enum): bool
+                {
+                    /** @var Meta $this */
+                    return $this instanceof Meta && $enum instanceof VendorEnum and $this instanceof Unknown;
+                }
+            }
+
+            PHP,
+            Importer::import(<<<'PHP'
+                <?php
+
+                namespace App;
+
+                class Person implements \Lib\Meta
+                {
+                    public function check(\App\Item | \Lib\Item $item, \Lib\Twice | \Other\Twice $twice, \Vendor\Enum $enum): bool
+                    {
+                        /** @var Meta $this */
+                        return $this instanceof Meta && $enum instanceof \Vendor\Enum and $this instanceof Unknown;
+                    }
+                }
+
+                PHP),
+        );
+    }
+
+    /**
+     * A plain name isn't guessed: with two classes of this name, or one in the own namespace, it stays the class of the
+     * own namespace
+     */
+    public function testAmbiguousPlainNameRefersToTheOwnNamespace(): void
+    {
+        $this->assertSame(
+            <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use Lib\Item as LibItem;
+            use Lib\Twice as LibTwice;
+            use Other\Twice as OtherTwice;
+
+            class Person
+            {
+                public array $all = [Item::X, Item::X, LibItem::X, Twice::X, LibTwice::X, OtherTwice::X];
+            }
+
+            PHP,
+            Importer::import(<<<'PHP'
+                <?php
+
+                namespace App;
+
+                class Person
+                {
+                    public array $all = [Item::X, \App\Item::X, \Lib\Item::X, Twice::X, \Lib\Twice::X, \Other\Twice::X];
+                }
+
+                PHP),
+        );
     }
 }
