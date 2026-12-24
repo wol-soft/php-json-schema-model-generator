@@ -40,6 +40,10 @@
             },
             "number": {
               "type": "integer"
+            },
+            "rating": {
+              "type": "integer",
+              "default": 3
             }
           },
           "required": [

@@ -236,7 +236,8 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
     /**
      * The merged class of several dependency objects is used only while at least two of them apply. A property is
      * typed and required if at most one object lacks the declaration or the requirement: any two applying objects
-     * validated it. A property of a single object keeps the value as provided while two other objects apply.
+     * validated it. A property of a single object keeps the value as provided while two other objects apply, the
+     * default of an object applies only while the object applies.
      */
     public function testMergedClassOfThreeDependencyObjectsTypesThePropertiesOfTwoObjects(): void
     {
@@ -258,6 +259,7 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
             [1, 'Ann', 2, 'zzz'],
             [$partner->getId(), $partner->getName(), $partner->getNumber(), $partner->getCode()],
         );
+        $this->assertSame(3, $partner->getRating());
         $mergedClassName = $partner::class;
 
         $partner = (new $className(
@@ -265,6 +267,7 @@ class DependencyPropertyConversionTest extends AbstractPHPModelGeneratorTestCase
         ))->getPartner();
         $this->assertSame($mergedClassName, $partner::class);
         $this->assertSame([1, 'x', 3], [$partner->getId(), $partner->getNumber(), $partner->getCode()]);
+        $this->assertNull($partner->getRating());
     }
 
     /**
