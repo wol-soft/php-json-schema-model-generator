@@ -182,7 +182,9 @@ The input ``{"kind": "other", "owner": 5}`` matches the third branch, so ``getOw
 ``mixed`` and provides the ``5``.
 
 If every branch which doesn't declare the property declares ``additionalProperties: false``, the
-generator knows no conflicting value can arrive and preserves the branch type (as nullable).
+generator knows no conflicting value can arrive and preserves the branch type (as nullable). A
+``patternProperties`` entry of such a branch which matches the name of the property accepts a value
+of its own type, so the property is widened to ``mixed`` again.
 
 An ``if``/``then``/``else`` which defines only one of ``then`` and ``else`` behaves as if the missing
 branch was another branch without any constraint: a property which is only defined in the present branch is

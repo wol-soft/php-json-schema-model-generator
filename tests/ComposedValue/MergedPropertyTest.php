@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
+use DateTime;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -184,5 +185,145 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
         $this->assertSame('Ann', $object->getOwner()->getName());
         $this->assertNull($object->getOwner()->getId());
         $this->assertSame(['owner' => ['name' => 'Ann']], $object->toArray());
+    }
+
+    /**
+     * A property which one branch declares as an object and another branch declares untyped or as an array holds the
+     * value of the other branch as provided while only the other branch applies. The merged class doesn't instantiate
+     * the class of the object for it: the value may be invalid for the class ({"zip": "x"}) or an empty array, which
+     * the class rejects for its required property. Keeping the instantiation of the first declaration was rejected:
+     * it rejected the valid value, depending on the order of the branches.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testObjectDeclaredBySomeAnyOfBranchesIsNotInstantiatedForTheValueOfAnotherDeclaration(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('AnyOfObjectAndOtherDeclarations.json', $configuration, true);
+        $mergedClassName = "{$className}_Merged_Owner";
+
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getAddress'));
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getContact'));
+        $this->assertEqualsCanonicalizing(
+            ["{$className}_Tags", 'array', 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getTags'),
+        );
+
+        // Only the second branch applies: the address is untyped, the tags are an array
+        $untypedAddress = new $className(['owner' => ['name' => 'Ann', 'address' => ['zip' => 'x']]]);
+        $this->assertSame($mergedClassName, $untypedAddress->getOwner()::class);
+        $this->assertSame(['zip' => 'x'], $untypedAddress->getOwner()->getAddress());
+
+        $emptyTags = new $className(['owner' => ['name' => 'Ann', 'tags' => []]]);
+        $this->assertSame([], $emptyTags->getOwner()->getTags());
+
+        $contact = new $className(['owner' => ['name' => 'Ann', 'contact' => ['email' => 'a@b']]]);
+        $this->assertSame("{$className}_Contact", $contact->getOwner()->getContact()::class);
+
+        // Only the first branch applies: the contact is untyped
+        $firstBranch = new $className([
+            'owner' => ['id' => 1, 'address' => ['zip' => 1], 'tags' => ['label' => 'x'], 'contact' => ['email' => 5]],
+        ]);
+        $this->assertSame("{$className}_Address", $firstBranch->getOwner()->getAddress()::class);
+        $this->assertSame(1, $firstBranch->getOwner()->getAddress()->getZip());
+        $this->assertSame("{$className}_Tags", $firstBranch->getOwner()->getTags()::class);
+        $this->assertSame(['email' => 5], $firstBranch->getOwner()->getContact());
+
+        // Both branches apply: each object is the object of its declaration
+        $both = new $className(
+            ['owner' => ['id' => 1, 'name' => 'Ann', 'address' => ['zip' => 1], 'contact' => ['email' => 'a@b']]],
+        );
+        $this->assertSame("{$className}_Address", $both->getOwner()->getAddress()::class);
+        $this->assertSame("{$className}_Contact", $both->getOwner()->getContact()::class);
+    }
+
+    /**
+     * An object branch which doesn't allow additional properties holds a property it doesn't declare if one of its
+     * patternProperties matches the name: the merged class keeps the value of such a property untyped. Counting the
+     * branch as unable to hold the property was rejected: the getter typed by the other branch threw a TypeError for
+     * the valid value {"name": 5}, which matches the pattern of the closed branch only. A property whose name only a
+     * pattern with the schema `false` matches stays typed: the pattern rejects every value.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testClosedAnyOfBranchHoldsThePropertyMatchingItsPatternProperties(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('AnyOfClosedBranchWithPatternProperties.json', $configuration, true);
+        $mergedClassName = "{$className}_Merged_Owner";
+
+        $this->assertEqualsCanonicalizing(['mixed', 'null'], $this->getReturnTypeNames($mergedClassName, 'getName'));
+        $this->assertEqualsCanonicalizing(['string', 'null'], $this->getReturnTypeNames($mergedClassName, 'getLabel'));
+
+        $declared = new $className(['owner' => ['name' => 'Ann', 'label' => 'x']]);
+        $this->assertSame($mergedClassName, $declared->getOwner()::class);
+        $this->assertSame('Ann', $declared->getOwner()->getName());
+        $this->assertSame('x', $declared->getOwner()->getLabel());
+
+        // Only the closed branch applies: its pattern accepts the integer
+        $pattern = new $className(['owner' => ['name' => 5]]);
+        $this->assertSame($mergedClassName, $pattern->getOwner()::class);
+        $this->assertSame(5, $pattern->getOwner()->getName());
+        $this->assertNull($pattern->getOwner()->getLabel());
+    }
+
+    /**
+     * The merged class holds the value a filter of a branch transformed and serializes it with the serializer of the
+     * filter. A property which every branch filters in the same way (until) is filtered by the merged class like by a
+     * regular class: a setter transforms the provided string. A property which only some branches filter (since)
+     * holds the value of a branch without the filter as provided, the filter only serializes the values it produced.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMergedClassSerializesTheValuesTransformedByTheFiltersOfTheBranches(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfFilteredProperties.json',
+            $configuration->setImmutable(false)->setSerialization(true),
+            true,
+            false,
+        );
+        $mergedClassName = "{$className}_Merged_Owner";
+
+        $this->assertEqualsCanonicalizing(
+            ['DateTime', 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getUntil'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['string', 'DateTime', 'null'],
+            $this->getParameterTypeNames($mergedClassName, 'setUntil'),
+        );
+        $this->assertEqualsCanonicalizing(
+            ['string', 'DateTime', 'null'],
+            $this->getReturnTypeNames($mergedClassName, 'getSince'),
+        );
+
+        // Only the first branch applies: both dates are transformed
+        $first = new $className(
+            ['owner' => ['id' => 1, 'since' => '2020-01-01T00:00:00+00:00', 'until' => '2021-01-01T00:00:00+00:00']],
+        );
+        $this->assertInstanceOf(DateTime::class, $first->getOwner()->getSince());
+        $this->assertInstanceOf(DateTime::class, $first->getOwner()->getUntil());
+        $this->assertSame(
+            ['owner' => ['id' => 1, 'since' => '2020-01-01T00:00:00+0000', 'until' => '2021-01-01T00:00:00+0000']],
+            $first->toArray(),
+        );
+
+        // Only the second branch applies: since isn't filtered by it and stays as provided
+        $second = new $className(
+            ['owner' => ['name' => 'Ann', 'since' => 'not a date', 'until' => '2021-01-01T00:00:00+00:00']],
+        );
+        $this->assertSame('not a date', $second->getOwner()->getSince());
+        $this->assertInstanceOf(DateTime::class, $second->getOwner()->getUntil());
+        $this->assertSame(
+            ['owner' => ['since' => 'not a date', 'until' => '2021-01-01T00:00:00+0000', 'name' => 'Ann']],
+            $second->toArray(),
+        );
+
+        // The setter of the property every branch filters transforms the provided string
+        $second->getOwner()->setUntil('2022-01-01T00:00:00+00:00');
+        $this->assertInstanceOf(DateTime::class, $second->getOwner()->getUntil());
+        $this->assertSame('2022-01-01', $second->getOwner()->getUntil()->format('Y-m-d'));
+
+        $second->getOwner()->setSince('2023-01-01');
+        $this->assertSame('2023-01-01', $second->getOwner()->getSince());
     }
 }
