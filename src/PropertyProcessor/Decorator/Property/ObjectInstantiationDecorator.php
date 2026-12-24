@@ -41,6 +41,16 @@ class ObjectInstantiationDecorator implements PropertyDecoratorInterface
      */
     public function decorate(string $input, PropertyInterface $property, bool $nestedProperty): string
     {
+        // Only what an exception of the nested object is converted to requires to catch it: an exception with the
+        // context of the nested property, or errors in the registry of this object.
+        if (!$nestedProperty && !$this->generatorConfiguration->collectErrors()) {
+            return RenderHelper::applyToValue(
+                "is_array(\$value) && (!array_is_list(\$value) || \$value === [])"
+                    . " ? new {$this->className}(\$value) : \$value",
+                $input,
+            );
+        }
+
         return RenderFactory::create(
             join(DIRECTORY_SEPARATOR, [__DIR__, '..', '..', '..', 'Templates']) . DIRECTORY_SEPARATOR,
         )->renderTemplate(
