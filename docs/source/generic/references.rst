@@ -21,7 +21,7 @@ Supported reference types
 * network reference to an object by path (example: `"$ref": "https://my.domain.com/schema/modules/myObject.json#/definitions/myObject"` or `"$ref": "https://my.domain.com/schema/modules/myObject.json#/$defs/myObject"`)
 
 If an `$id` is present in the schema, the `$ref` will be resolved relative to the `$id` (except the `$ref` already is an absolute reference, e.g. a full URL).
-The behaviour of `$ref` resolving can be overwritten by implementing a custom **SchemaProviderInterface**, for example when you want to use network references behind an authorization.
+The behaviour of `$ref` resolving can be overwritten by implementing a custom **SchemaProviderInterface**, for example when you want to use network references behind an authorization. If your provider can't load a referenced file it may throw any exception, the generator reports it as a ``SchemaException`` which names the reference.
 
 .. note::
 
@@ -208,8 +208,8 @@ A recursive reference validates a smaller value in each step: the items of an ar
 ``additionalProperties``, ...). A schema which leads back to itself through references and compositions
 (``allOf``, ``anyOf``, ``oneOf``, ``not``, ``if`` / ``then`` / ``else``) alone asks the very same value to satisfy
 the schema again. The validation of such a schema could never finish, as every composition validates all of its
-branches. If the way back leads through a composition, the generator rejects the schema with a ``SchemaException``
-instead of generating a model which exhausts the memory:
+branches. The generator rejects the schema with a ``SchemaException`` instead of generating a model which exhausts
+the memory:
 
 .. code-block:: json
 
@@ -241,9 +241,13 @@ references on the way back to it):
 
 The same applies if the way back leads through several definitions, files or compositions (``'#/definitions/first' -> '#/definitions/second' -> '#/definitions/first'``). A reference inside of ``items``, ``properties`` or ``contains`` is no cycle. The exception is thrown as it is, also if the composition is reached through a reference to a definition.
 
-.. warning::
+A cycle of references without any composition (a definition ``first`` which is ``{"$ref": "#/definitions/second"}``, and ``second`` which is ``{"$ref": "#/definitions/first"}``) never reaches a schema which describes the value. It is rejected as well as soon as one of the definitions is referenced:
 
-    A cycle of references without any composition (a definition ``first`` which is ``{"$ref": "#/definitions/second"}``, and ``second`` which is ``{"$ref": "#/definitions/first"}``) is not detected yet: the generation exhausts the memory.
+.. code-block:: none
+
+    Reference of property 'example' in file /path/to/schema.json leads to a schema which references itself without descending into the value: '#/definitions/first' -> '#/definitions/second' -> '#/definitions/first'
+
+If one of the definitions has other keywords next to its reference, a schema in Draft 2019-09 or later is not rejected: the keywords next to the reference are validated (Draft 07 ignores them, there the cycle is rejected).
 
 Base Reference
 --------------

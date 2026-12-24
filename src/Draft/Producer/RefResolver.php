@@ -74,6 +74,8 @@ class RefResolver implements PropertyProducerInterface
         bool $required,
         bool $isArrayItem = false,
     ): PropertyInterface {
+        $this->assertNoReferenceCycle($schemaProcessor, $schema, $propertyName, $propertySchema);
+
         $path       = [];
         $reference  = $propertySchema->getJson()['$ref'];
         $dictionary = $schema->getSchemaDictionary();
@@ -141,6 +143,38 @@ class RefResolver implements PropertyProducerInterface
         }
 
         throw new SchemaException("Unresolved Reference $reference in file {$propertySchema->getFile()}");
+    }
+
+    /**
+     * Reject a reference which leads to a cycle of references: a definition which is nothing but a (chain of)
+     * reference(s) to itself never provides a property the reference could be resolved to. The check runs before the
+     * definition is resolved, as the resolution never returns for such a definition.
+     *
+     * @throws SchemaException
+     */
+    private function assertNoReferenceCycle(
+        SchemaProcessor $schemaProcessor,
+        Schema $schema,
+        string $propertyName,
+        JsonSchema $propertySchema,
+    ): void {
+        $cycle = $schemaProcessor->getCompositionCycleDetector()
+            ->findReferenceCycle($propertySchema, $schema->getSchemaDictionary());
+
+        if ($cycle === []) {
+            return;
+        }
+
+        throw new SchemaException(
+            sprintf(
+                "Reference of property '%s' in file %s leads to a schema which references itself without descending"
+                    . ' into the value: %s',
+                $propertyName,
+                $propertySchema->getFile(),
+                implode(' -> ', array_map(static fn(string $location): string => "'$location'", $cycle)),
+            ),
+            $propertySchema,
+        );
     }
 
     /**

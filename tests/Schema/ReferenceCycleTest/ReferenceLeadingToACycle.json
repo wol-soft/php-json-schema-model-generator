@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "$ref": "#/definitions/entry"
+    }
+  },
+  "definitions": {
+    "entry": {
+      "$ref": "#/definitions/node"
+    },
+    "node": {
+      "$ref": "#/definitions/node"
+    }
+  }
+}

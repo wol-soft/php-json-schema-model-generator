@@ -1,0 +1,15 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "$ref": "#/definitions/node"
+    }
+  },
+  "definitions": {
+    "node": {
+      "$ref": "#/definitions/node",
+      "type": "string",
+      "minLength": 1
+    }
+  }
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\PropertyProcessor\Composition;
 
+use Exception;
 use PHPModelGenerator\Draft\Producer\ExclusiveProducer;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
@@ -14,7 +15,8 @@ use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
  * Finds a schema which requires itself for the very same value: a `$ref` or a branch of allOf, anyOf, oneOf, not and
  * if/then/else which leads back to a schema on the way without descending into the value (items, properties,
  * contains, ...). The generated validation of such a schema never terminates, every composition validates all of its
- * branches. A reference which descends into the value validates a smaller value and is no cycle.
+ * branches, and a cycle of definitions which are nothing but references never reaches a schema a property could be
+ * created from. A reference which descends into the value validates a smaller value and is no cycle.
  *
  * The walk is static: it follows the raw JSON of the schema and peeks through references via the definition
  * dictionary, no property is created. A reference which can't be resolved is not followed, the reference resolution
@@ -58,11 +60,111 @@ final class CompositionCycleDetector
         );
 
         return array_map(
-            static fn(array $entry): string => $entry['file'] === $schema->getFile()
-                ? '#' . $entry['pointer']
-                : $entry['file'] . '#' . $entry['pointer'],
+            static fn(array $entry): string => self::describeLocation($entry['file'], $entry['pointer'], $schema),
             array_values($namedEntries),
         );
+    }
+
+    /**
+     * Finds a cycle of schemas which are nothing but a reference the `$ref` of the schema leads to.
+     *
+     * The chain ends at a schema with own keywords next to its reference: the reference resolution creates a property
+     * from these keywords, also if the reference leads back to the schema. Rejecting these cycles as well was ruled
+     * out: they can be generated (the own keywords are asserted). If such a schema in turn leads to a cycle of bare
+     * references, the resolution of its own reference finds the cycle. A composition next to a reference is an own
+     * keyword too: a cycle which passes it is found by findCycle() when the composition is processed.
+     *
+     * The provided schema is only part of the cycle if a reference leads back to it. Comparing the targets with the
+     * provided schema as well was rejected: it may be a modified copy sharing the location of the original (see
+     * walk()).
+     *
+     * @return string[] The schemas of the cycle, noted like the schemas of findCycle(). Empty if the references end
+     *                  in a schema with own keywords.
+     *
+     * @throws SchemaException
+     */
+    public function findReferenceCycle(JsonSchema $schema, SchemaDefinitionDictionary $dictionary): array
+    {
+        $chain = [];
+        $referencedSchema = $this->getReferencedSchema($schema, $dictionary);
+
+        while ($referencedSchema !== null) {
+            [$target, $targetDictionary] = $referencedSchema;
+            $location = $target->getLocation();
+            $description = self::describeLocation($target->getFile(), $target->getPointer(), $schema);
+
+            if (isset($chain[$location])) {
+                $cycle = array_slice($chain, array_search($location, array_keys($chain), true));
+
+                return [...array_values($cycle), $description];
+            }
+
+            if (!$this->isBareReference($target)) {
+                break;
+            }
+
+            $chain[$location] = $description;
+            $referencedSchema = $this->getReferencedSchema($target, $targetDictionary);
+        }
+
+        return [];
+    }
+
+    /**
+     * The lookup loads and processes a referenced file which isn't processed yet, before the reference resolution does.
+     * A custom schema provider, for example, may fail with any exception, which is reported like the reference
+     * resolution reports it.
+     *
+     * Treating the reference as unresolvable instead, to leave the report to the reference resolution, was rejected: a
+     * file which failed while it was processed is registered as processed already, the failure would be lost.
+     *
+     * @return array{0: JsonSchema, 1: SchemaDefinitionDictionary}|null
+     *
+     * @throws SchemaException
+     */
+    private function getReferencedSchema(JsonSchema $schema, SchemaDefinitionDictionary $dictionary): ?array
+    {
+        try {
+            return $dictionary->getReferencedSchema($schema, $this->schemaProcessor);
+        } catch (SchemaException $exception) {
+            throw $exception;
+        } catch (Exception $exception) {
+            throw new SchemaException(
+                "Unresolved Reference {$schema->getJson()['$ref']} in file {$schema->getFile()}",
+                null,
+                0,
+                $exception,
+            );
+        }
+    }
+
+    /**
+     * Whether no keyword of the schema except the reference is applied
+     */
+    private function isBareReference(JsonSchema $schema): bool
+    {
+        $json = $schema->getJson();
+
+        return isset($json['$ref']) && (count($json) === 1 || $this->isReferenceExclusive($schema));
+    }
+
+    /**
+     * Draft 07 and earlier ignore every keyword next to a reference
+     */
+    private function isReferenceExclusive(JsonSchema $schema): bool
+    {
+        return $this->schemaProcessor
+            ->getGeneratorConfiguration()
+            ->getBuiltDraft($schema)
+            ->getProducerForKeyword('$ref') instanceof ExclusiveProducer;
+    }
+
+    /**
+     * A location in the file of the schema a walk starts with is noted as a pointer, others with their file
+     */
+    private static function describeLocation(string $file, string $pointer, JsonSchema $startSchema): string
+    {
+        return $file === $startSchema->getFile() ? "#$pointer" : "$file#$pointer";
     }
 
     /**
@@ -146,7 +248,7 @@ final class CompositionCycleDetector
         $sameInstanceSchemas = [];
 
         if (is_string($json['$ref'] ?? null)) {
-            $referencedSchema = $dictionary->getReferencedSchema($schema, $this->schemaProcessor);
+            $referencedSchema = $this->getReferencedSchema($schema, $dictionary);
 
             if ($referencedSchema !== null) {
                 $sameInstanceSchemas[] = [
@@ -156,10 +258,7 @@ final class CompositionCycleDetector
                 ];
             }
 
-            // Draft 07 and earlier ignore every keyword next to a reference
-            $draft = $this->schemaProcessor->getGeneratorConfiguration()->getBuiltDraft($schema);
-
-            if ($draft->getProducerForKeyword('$ref') instanceof ExclusiveProducer) {
+            if ($this->isReferenceExclusive($schema)) {
                 return $sameInstanceSchemas;
             }
         }

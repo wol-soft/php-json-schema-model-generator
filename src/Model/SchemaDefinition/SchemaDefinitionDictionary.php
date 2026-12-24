@@ -171,7 +171,7 @@ class SchemaDefinitionDictionary extends ArrayObject
             $location = $schema->getLocation();
 
             // A chain of references leading back to a definition of the chain ends at the repetition, following it
-            // further would never end. The cycle detection only rejects such a chain if it passes a composition.
+            // further would never end. Only a chain without own keywords next to the references is rejected.
             if (isset($visitedLocations[$location])) {
                 break;
             }

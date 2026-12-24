@@ -1,0 +1,16 @@
+{
+  "type": "object",
+  "properties": {
+    "value": {
+      "$ref": "#/definitions/first"
+    }
+  },
+  "definitions": {
+    "first": {
+      "$ref": "#/definitions/second"
+    },
+    "second": {
+      "$ref": "#/definitions/first"
+    }
+  }
+}
