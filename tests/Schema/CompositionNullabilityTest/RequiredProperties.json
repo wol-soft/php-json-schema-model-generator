@@ -1,0 +1,180 @@
+{
+  "type": "object",
+  "required": [
+    "anyOfTypeList",
+    "anyOfEnum",
+    "anyOfNestedComposition",
+    "anyOfReference",
+    "anyOfArrayOrNull",
+    "oneOfTypeList",
+    "thenAndElseTypeList",
+    "declaredNullWithUntypedBranches",
+    "anyOfNullBranch",
+    "declaredTypeExcludesNull",
+    "branchesExcludeNull"
+  ],
+  "properties": {
+    "anyOfTypeList": {
+      "anyOf": [
+        {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "anyOfEnum": {
+      "anyOf": [
+        {
+          "enum": [
+            null,
+            1
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "anyOfNestedComposition": {
+      "anyOf": [
+        {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      ]
+    },
+    "anyOfReference": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/nullableString"
+        },
+        {
+          "type": "integer"
+        }
+      ]
+    },
+    "anyOfArrayOrNull": {
+      "anyOf": [
+        {
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "oneOfTypeList": {
+      "oneOf": [
+        {
+          "type": [
+            "null",
+            "integer"
+          ]
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "thenAndElseTypeList": {
+      "if": {
+        "type": "integer"
+      },
+      "then": {
+        "type": [
+          "integer",
+          "null"
+        ]
+      },
+      "else": {
+        "type": [
+          "string",
+          "null"
+        ]
+      }
+    },
+    "declaredNullWithUntypedBranches": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "anyOf": [
+        {
+          "minLength": 2
+        },
+        {
+          "pattern": "x"
+        }
+      ]
+    },
+    "anyOfNullBranch": {
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "declaredTypeExcludesNull": {
+      "type": "string",
+      "anyOf": [
+        {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        {
+          "minLength": 3
+        }
+      ]
+    },
+    "branchesExcludeNull": {
+      "anyOf": [
+        {
+          "enum": [
+            "a",
+            "b"
+          ]
+        },
+        {
+          "oneOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "boolean"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "definitions": {
+    "nullableString": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

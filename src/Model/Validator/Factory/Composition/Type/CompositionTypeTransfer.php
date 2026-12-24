@@ -223,9 +223,9 @@ class CompositionTypeTransfer
      * Derive and apply the parent property's type using anyOf/oneOf union semantics.
      *
      * Branches are partitioned into two categories:
-     * - Typed (getType() !== null): contribute their names to the union. The 'null' of a branch,
-     *   including an explicit null-type branch ({type:null}, typed 'null'), contributes
-     *   nullable=true, unless the declared type of the property excludes null (see
+     * - Typed (getType() !== null): contribute their names to the union. The 'null' of a branch, either
+     *   an explicit null-type branch ({type:null}, typed 'null') or a branch with a nullable type,
+     *   contributes nullable=true, unless the declared type of the property excludes null (see
      *   declaredTypeExcludesNull()), which makes the null dead.
      * - Truly untyped ({}): getType() is null; the branch accepts every value, so the composition
      *   is always satisfiable and no type hint applies.
@@ -263,7 +263,13 @@ class CompositionTypeTransfer
             $compositionProperties,
         ));
 
-        $hasNull = in_array('null', $allNames, true) && !self::declaredTypeExcludesNull($property);
+        // Only a branch which accepts nothing but null has the type name 'null'. The type of a branch which accepts
+        // null next to other values (a type list, an enum, a nested composition) is marked as nullable instead.
+        $acceptsNull = in_array('null', $allNames, true) || array_any(
+            $compositionProperties,
+            static fn(CompositionPropertyDecorator $branch): bool => $branch->getType()->isNullable() === true,
+        );
+        $hasNull = $acceptsNull && !self::declaredTypeExcludesNull($property);
 
         // Every branch is narrowed to the declared type on its own before the union is built.
         // Building the union first and narrowing it afterwards was rejected: an integer and a
