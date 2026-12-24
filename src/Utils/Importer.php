@@ -111,7 +111,7 @@ final class Importer
     /** @var array<int, string> The fully qualified names of the classes in the file, indexed by their position */
     private array $references = [];
 
-    /** @var array<int, string> The names of classes which are referred to without a namespace, indexed by their position */
+    /** @var array<int, string> The names of classes without any namespace, indexed by their position */
     private array $plainNames = [];
 
     /** @var array<int, string> The fully qualified names of functions and constants which lack the backslash */
