@@ -25,6 +25,11 @@ class ArrayTypeHintDecorator implements TypeHintDecoratorInterface
         // TODO: provide better type hints. Currently provides e.g. "string|array[]" instead of
         // "string|string[]" for a recursive string array
         if (++$this->recursiveArrayCheck > 1) {
+            // Leave the counter as it was before the nested call: the outer call resets it. Returning without the reset
+            // was rejected: the counter stayed raised, every later rendering (the setter after the getter) took this
+            // shortcut and announced fewer levels than the first one.
+            $this->recursiveArrayCheck--;
+
             return $this->nestedProperty->getTypeHint($outputType, [self::class]);
         }
 

@@ -24,6 +24,10 @@ class CompositionTypeHintDecorator implements TypeHintDecoratorInterface
         // class for the nested call instead of applying it again; ArrayTypeHintDecorator uses
         // the same pattern for the analogous array-composition cycle.
         if (++$this->recursionDepth > 1) {
+            // Reset like the outer call does, otherwise every later rendering takes this shortcut (see
+            // ArrayTypeHintDecorator)
+            $this->recursionDepth--;
+
             return $this->nestedProperty->getTypeHint($outputType, [self::class]);
         }
 
