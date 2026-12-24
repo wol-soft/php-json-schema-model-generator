@@ -73,8 +73,10 @@ class EnumPostProcessor extends PostProcessor
     {
         $generatorConfiguration->addFilter(new EnumFilter());
 
+        $visitedProperties = [];
+
         foreach ($schema->getProperties() as $property) {
-            $this->processProperty($property, $schema, $generatorConfiguration);
+            $this->processProperty($property, $schema, $generatorConfiguration, $visitedProperties);
         }
     }
 
@@ -83,13 +85,28 @@ class EnumPostProcessor extends PostProcessor
      * into its composition branches and array items. After branch recursion the parent
      * property's native type is recomputed so the enum class propagates into the type union.
      *
+     * A definition which references itself (e.g. an array whose items are the array itself) leads back to a property
+     * which was visited already, the recursion ends there. The visited properties are kept instead of only their object
+     * ids: the id of a property which isn't referenced any longer may be assigned to another property.
+     *
+     * @param array<int, PropertyInterface> $visitedProperties The visited properties of the schema by their object id
+     *
      * @throws SchemaException
      */
     private function processProperty(
         PropertyInterface $property,
         Schema $schema,
         GeneratorConfiguration $generatorConfiguration,
+        array &$visitedProperties,
     ): void {
+        $propertyId = spl_object_id($property);
+
+        if (isset($visitedProperties[$propertyId])) {
+            return;
+        }
+
+        $visitedProperties[$propertyId] = $property;
+
         $json = $property->getJsonSchema()->getJson();
 
         // Branches and array items may share underlying Property instances via $ref deduplication.
@@ -118,7 +135,7 @@ class EnumPostProcessor extends PostProcessor
                 }
 
                 foreach ($validator->getComposedProperties() as $branch) {
-                    $this->processProperty($branch, $schema, $generatorConfiguration);
+                    $this->processProperty($branch, $schema, $generatorConfiguration, $visitedProperties);
                 }
 
                 (new CompositionTypeTransfer())->transfer(
@@ -131,7 +148,12 @@ class EnumPostProcessor extends PostProcessor
             }
 
             if ($validator instanceof ArrayItemValidator) {
-                $this->processProperty($validator->getNestedProperty(), $schema, $generatorConfiguration);
+                $this->processProperty(
+                    $validator->getNestedProperty(),
+                    $schema,
+                    $generatorConfiguration,
+                    $visitedProperties,
+                );
             }
         }
     }

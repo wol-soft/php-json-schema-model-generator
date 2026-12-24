@@ -1,0 +1,42 @@
+{
+  "type": "object",
+  "properties": {
+    "listWithoutEnum": {
+      "$ref": "#/definitions/list"
+    },
+    "tree": {
+      "$ref": "#/definitions/tree"
+    },
+    "forest": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/tree"
+      }
+    }
+  },
+  "definitions": {
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/list"
+      }
+    },
+    "tree": {
+      "anyOf": [
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/tree"
+          }
+        },
+        {
+          "type": "string",
+          "enum": [
+            "oak",
+            "birch"
+          ]
+        }
+      ]
+    }
+  }
+}
