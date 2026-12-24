@@ -72,7 +72,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Con
     // get the JSON pointer to the schema keyword that rejected the value
     public function getJsonPointer(): JsonPointer
 
-An object level composition will result in an object which contains all properties contained in the three possible blocks of the condition.
+An object level composition will result in an object which contains all properties contained in the three possible blocks of the condition. A property which `then` and `else` declare with different objects holds the instance of the class of the branch which applies, an object declared by the `if` schema alone is not instantiated (see `Properties declared with different objects <crossTypedComposition.html#properties-declared-with-different-objects>`__).
 
 .. code-block:: json
 

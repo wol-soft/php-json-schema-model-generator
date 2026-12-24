@@ -1,0 +1,57 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "since": {
+              "type": "string",
+              "filter": "dateTime"
+            },
+            "until": {
+              "type": "string",
+              "filter": "dateTime"
+            },
+            "from": {
+              "type": "string",
+              "filter": [
+                "trim",
+                "dateTime"
+              ]
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "since": {
+              "type": "string"
+            },
+            "until": {
+              "type": "string",
+              "filter": "dateTime"
+            },
+            "from": {
+              "type": "string",
+              "filter": "dateTime"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      ]
+    }
+  }
+}

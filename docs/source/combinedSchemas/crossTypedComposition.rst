@@ -182,7 +182,9 @@ The input ``{"kind": "other", "owner": 5}`` matches the third branch, so ``getOw
 ``mixed`` and provides the ``5``.
 
 If every branch which doesn't declare the property declares ``additionalProperties: false``, the
-generator knows no conflicting value can arrive and preserves the branch type (as nullable).
+generator knows no conflicting value can arrive and preserves the branch type (as nullable). A
+``patternProperties`` entry of such a branch which matches the name of the property accepts a value
+of its own type, so the property is widened to ``mixed`` again.
 
 An ``if``/``then``/``else`` which defines only one of ``then`` and ``else`` behaves as if the missing
 branch was another branch without any constraint: a property which is only defined in the present branch is
@@ -307,6 +309,92 @@ The check follows these rules:
   if it is only referenced inside an ``anyOf`` / ``oneOf`` / ``not`` / ``if`` branch, where it would merely make
   that branch dead. A definition contradicting itself is almost always an authoring error, and the same holds
   for an ``allOf`` whose branches contradict each other.
+
+Properties declared with different objects
+-------------------------------------------
+
+Several branches of a composition of the schema may declare the same property with different objects. The property
+behaves like a composition on the property itself:
+
+* **oneOf** and **if / then / else** — exactly one branch applies, so the property holds the object this branch
+  produced: an instance of the class of the branch. A branch which declares a scalar for the property leaves the
+  scalar as it is, a branch which doesn't declare the property leaves the value as provided. An object which only the
+  ``if`` schema declares is not instantiated, the condition only selects the branch which applies.
+* **anyOf** and **allOf** — more than one branch may apply, so the property holds an instance of a
+  `merged class <mergedProperty.html>`__ which provides the properties of all the objects. It is filled with the
+  values of every successful branch which declares the property, including the defaults of its object: the default of
+  an object of a failed branch doesn't apply. If only a branch which doesn't declare the property
+  succeeds, the value stays as provided. A property of the objects which only some ``anyOf`` branches declare keeps
+  its value as provided as well while only the other branches apply, so its accessors are ``mixed``.
+
+Branches which declare identical objects share a single class, no merged class is needed then.
+
+.. code-block:: json
+
+    {
+        "title": "Example",
+        "type": "object",
+        "oneOf": [
+            {
+                "properties": {
+                    "kind": {
+                        "const": "person"
+                    },
+                    "owner": {
+                        "title": "Person",
+                        "type": "object",
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["name"]
+                    }
+                },
+                "required": ["kind"]
+            },
+            {
+                "properties": {
+                    "kind": {
+                        "const": "company"
+                    },
+                    "owner": {
+                        "title": "Company",
+                        "type": "object",
+                        "properties": {
+                            "id": {
+                                "type": "integer"
+                            }
+                        },
+                        "required": ["id"]
+                    }
+                },
+                "required": ["kind"]
+            }
+        ]
+    }
+
+Generated interface:
+
+.. code-block:: php
+
+    public function getOwner(): Example_Person | Example_Company | null;
+
+The input ``{"kind": "company", "owner": {"id": 5}}`` provides an ``Example_Company`` with the ``id`` 5. Combining the
+same branches with ``anyOf`` instead generates the merged class ``Example_Merged_Owner``:
+
+.. code-block:: php
+
+    public function getOwner(): ?Example_Merged_Owner;
+
+    # class Example_Merged_Owner
+    public function getName(): mixed;
+    public function getId(): mixed;
+
+.. note::
+
+    Branches which declare an array property with different item objects are not supported yet: the items are
+    validated against the item class of the first branch.
 
 Root-level property precedence
 --------------------------------

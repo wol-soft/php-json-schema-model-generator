@@ -35,8 +35,9 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
                 // Set by getCheck(), see getProvidedPropertyCheck().
                 'providedPropertyCheck' => '',
                 'modifiedValuesMethod' => $this->modifiedValuesMethod,
-                // Set by getCheck(), see getFilterSourceMap().
+                // Set by getCheck(), see getFilterSourceMap() and setupMergedBranchPropertyHelpers().
                 'filterSourceMap' => '',
+                'mergedBranchProperties' => [],
                 // Rendered as its own template and embedded via viewHelper.indent() instead of being inlined
                 // directly: the shared per-composition-element validation body sits at a different real nesting
                 // depth depending on whether isMutableBaseValidator holds (it wraps the body in an extra
@@ -59,6 +60,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
                     $modifiedValuesMethod,
                     $postPropose,
                     $filterSourceMap,
+                    $mergedBranchProperties,
                 ) use ($generatorConfiguration): string {
                     return $this->getRenderer()->renderTemplate(
                         DIRECTORY_SEPARATOR . 'Validator' . DIRECTORY_SEPARATOR . 'ComposedItemBody.phptpl',
@@ -72,6 +74,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
                             'modifiedValuesMethod' => $modifiedValuesMethod,
                             'postPropose' => $postPropose,
                             'filterSourceMap' => $filterSourceMap,
+                            'mergedBranchProperties' => $mergedBranchProperties,
                         ],
                     );
                 },
@@ -109,6 +112,7 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
 
         $this->templateValues['publishesFilteredValues'] = $filteredKeyMap !== [];
         $this->templateValues['filteredKeyLookup'] = $this->createFilteredKeyLookup($filteredKeyMap);
+        $this->templateValues['mergedBranchProperties'] = $this->setupMergedBranchPropertyHelpers($filteredKeyMap);
 
         return parent::getCheck();
     }
@@ -162,12 +166,21 @@ class ComposedPropertyValidator extends AbstractComposedPropertyValidator
     /**
      * Whether a mutable model remembers if the branch accepted its data: an update of properties which don't affect the
      * branch is answered from the state.
+     *
+     * A branch which declares an object of a merged branch property (see addMergedBranchProperty()) is evaluated on
+     * each update: the merged object is built from the values the objects of all successful branches produced, and a
+     * branch answered from the state produces none, so the filtered values and defaults of its object were dropped
+     * whenever an update evaluated another declaring branch only. Sharing the affected properties among the branches
+     * declaring the same merged property was rejected: the branches would have to share their dependency on added keys
+     * and on undeclared values as well, and the sharing would have to follow every chain of branches linked by merged
+     * properties, a single missed link dropped the values again.
      */
     public function keepsBranchState(CompositionPropertyDecorator $branch): bool
     {
         return ($this->templateValues['isBaseValidator'] ?? false)
             && !$this->generatorConfiguration->isImmutable()
-            && !$branch->dependsOnUndeclaredValues();
+            && !$branch->dependsOnUndeclaredValues()
+            && !$this->declaresMergedBranchProperty($branch);
     }
 
     /**

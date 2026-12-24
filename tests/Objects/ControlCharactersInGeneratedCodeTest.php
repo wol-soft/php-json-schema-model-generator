@@ -98,6 +98,29 @@ class ControlCharactersInGeneratedCodeTest extends AbstractPHPModelGeneratorTest
         );
     }
 
+    /**
+     * Composition branches declare a property with a line break in its name with different objects: the merged object
+     * is built from the values of the property in every branch, looked up by the name of the property.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testObjectsOfBranchesWithControlCharactersInThePropertyNameAreMerged(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('BranchObjects.json', $configuration, true);
+
+        $object = new $className([
+            "own\ner" => ['name' => 'Ann', 'id' => 5],
+            "addr\ness" => ['street' => 'Main', 'city' => 'Town'],
+        ]);
+
+        $this->assertSame("{$className}_Merged_Owner", $object->getOwnEr()::class);
+        $this->assertSame('Ann', $object->getOwnEr()->getName());
+        $this->assertSame(5, $object->getOwnEr()->getId());
+        $this->assertSame("{$className}_Merged_Address", $object->getAddrEss()::class);
+        $this->assertSame('Main', $object->getAddrEss()->getStreet());
+        $this->assertSame('Town', $object->getAddrEss()->getCity());
+    }
+
     public function testFormatPatternWithControlCharactersIsEmbeddedAsWritten(): void
     {
         $className = $this->generateClassFromFile(

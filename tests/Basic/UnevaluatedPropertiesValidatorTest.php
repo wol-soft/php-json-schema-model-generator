@@ -1218,6 +1218,8 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
      * branch of its `allOf` nor the class of the intermediate `inner` property reads it, so none
      * of them activates the evaluation tracking (CompositionEvaluationTrait). Activating every
      * enclosing class of a keyword was rejected as generated code no unevaluated keyword reads.
+     * The violation is reported by the composition only: the property holds the object the branch
+     * validated instead of validating the provided value a second time.
      */
     public function testKeywordInADeeplyNestedClassIsEnforcedWithoutActivatingTheEnclosingClasses(): void
     {
@@ -1246,9 +1248,6 @@ class UnevaluatedPropertiesValidatorTest extends AbstractPHPModelGeneratorTestCa
                     * Invalid nested object for property 'inner':
                       - Invalid nested object for property 'deep':
                           - Provided JSON for '{$deepClassName}' contains not allowed unevaluated properties ['extra']
-                Invalid nested object for property 'inner':
-                  - Invalid nested object for property 'deep':
-                      - Provided JSON for '{$deepClassName}' contains not allowed unevaluated properties ['extra']
                 MSG,
                 $registry->getMessage(),
             );

@@ -349,7 +349,7 @@ class BranchFilterScope
      * Makes sure the transferred copy of a branch property doesn't execute the filter of the branch.
      *
      * The branch class owns the filter. A branch which publishes its filtered value (see
-     * AbstractComposedPropertyValidator::publishesFilteredValueOf) hands the result to the schema, so the copy
+     * AbstractComposedPropertyValidator::publishesBranchValueOf) hands the result to the schema, so the copy
      * keeps a non-executing description of the filter: the output type and the serializer of a transforming
      * filter are derived from the filters of a property. The condition of an if/then/else only selects the
      * branch, its filters keep running inside the condition but the schema keeps the value as provided, so
@@ -357,6 +357,7 @@ class BranchFilterScope
      * regardless of the active branch.
      */
     public function scopeFiltersToBranch(
+        Schema $schema,
         PropertyInterface $transferredProperty,
         CompositionPropertyDecorator $sourceBranch,
         AbstractComposedPropertyValidator $validator,
@@ -371,7 +372,7 @@ class BranchFilterScope
             return;
         }
 
-        if (!$validator->publishesFilteredValueOf($sourceBranch, $transferredProperty)) {
+        if (!$validator->publishesBranchValueOf($schema, $sourceBranch, $transferredProperty)) {
             return;
         }
 

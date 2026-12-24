@@ -51,7 +51,7 @@ class PropertyMerger
      * precedence over anyOf/oneOf branch definitions.
      *
      * Returns early (no-op) when:
-     * - Either property has a nested schema (object merging is handled elsewhere)
+     * - Either property of an allOf merge has a nested schema (object merging is handled elsewhere)
      * - Root-precedence guard blocks a non-allOf composition branch
      *
      * $rebuildFrom, $schemaProcessor, and $schema are only needed for $ref-driven allOf merges
@@ -87,12 +87,20 @@ class PropertyMerger
             return true;
         }
 
-        // Nested-object merging is owned by the merged-property system; don't interfere.
+        // Nested-object merging of allOf branches is owned by the merged-property system; don't interfere. The other
+        // compositions hand over the object of the active branch (see
+        // AbstractComposedPropertyValidator::publishesBranchValueOf()): the property holds an instance of the class
+        // of any declaring branch, so the classes are merged into a union like scalar types.
         if (
-            $existing->getNestedSchema() !== null
-            || $incoming->getNestedSchema() !== null
+            ($isAllOf && ($existing->getNestedSchema() !== null || $incoming->getNestedSchema() !== null))
             || $this->guardRootPrecedence($existing, $incoming, $isAllOf, $isRootRegistered)
         ) {
+            return false;
+        }
+
+        if (!$isAllOf) {
+            $this->mergeIntoUnion($existing, $incoming);
+
             return false;
         }
 
@@ -108,10 +116,7 @@ class PropertyMerger
         // (minimum, minLength, …) that $existing never received, since $existing was built
         // independently from the sibling's own JSON with no knowledge of $incoming's. Its own
         // effective-type guard makes this a no-op whenever there's nothing to reapply.
-        if (
-            $isAllOf
-            && $incoming->getType(true) === null
-        ) {
+        if ($incoming->getType(true) === null) {
             $this->reconcileAllOfDefaults($existing, $incoming);
             $this->reapplyTypeSpecificConstraintsIfNeeded(
                 $existing,
@@ -129,47 +134,51 @@ class PropertyMerger
         // string, which the null sibling rejects. An untyped existing declaration has no type set to intersect
         // with: it keeps the property untyped (mergeNullableBranch()), like a declaration of any other type
         // next to it, while the null declaration still rejects every other value through its own branch.
-        $nullTypeInAllOf = $isAllOf
-            && $existing->getType(true) !== null
+        $nullTypeInAllOf = $existing->getType(true) !== null
             && (self::isNullType($existing->getType(true)) || self::isNullType($incoming->getType(true)));
 
         if (
             !$nullTypeInAllOf
             && ($this->mergeNullableBranch($existing, $incoming) || $this->mergeIntoExistingNull($existing, $incoming))
         ) {
-            if ($isAllOf) {
-                $this->reconcileAllOfDefaults($existing, $incoming);
-                $this->reapplyTypeSpecificConstraintsIfNeeded(
-                    $existing,
-                    $incoming,
-                    $rebuildFrom,
-                    $schemaProcessor,
-                    $schema,
-                );
-            }
-            return false;
-        }
-
-        if ($isAllOf) {
-            $this->narrowToIntersection(
+            $this->reconcileAllOfDefaults($existing, $incoming);
+            $this->reapplyTypeSpecificConstraintsIfNeeded(
                 $existing,
                 $incoming,
-                sprintf(
-                    "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
-                        . ' constraints to hold simultaneously, making this schema unsatisfiable',
-                    $incoming->getName(),
-                ),
                 $rebuildFrom,
                 $schemaProcessor,
                 $schema,
             );
-            $this->reconcileAllOfDefaults($existing, $incoming);
+
             return false;
         }
 
-        $this->applyAnyOfOneOfUnion($existing, $incoming);
+        $this->narrowToIntersection(
+            $existing,
+            $incoming,
+            sprintf(
+                "Property '%s' is defined with conflicting types across allOf branches: allOf requires all"
+                    . ' constraints to hold simultaneously, making this schema unsatisfiable',
+                $incoming->getName(),
+            ),
+            $rebuildFrom,
+            $schemaProcessor,
+            $schema,
+        );
+        $this->reconcileAllOfDefaults($existing, $incoming);
 
         return false;
+    }
+
+    /**
+     * Widens the type of $existing to hold the values of $incoming as well: an untyped declaration leaves the
+     * property untyped, a null type makes it nullable, other types are united (classes included).
+     */
+    public function mergeIntoUnion(PropertyInterface $existing, PropertyInterface $incoming): void
+    {
+        if (!$this->mergeNullableBranch($existing, $incoming) && !$this->mergeIntoExistingNull($existing, $incoming)) {
+            $this->applyAnyOfOneOfUnion($existing, $incoming);
+        }
     }
 
     /**

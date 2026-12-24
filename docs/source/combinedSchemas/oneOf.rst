@@ -97,7 +97,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\One
 
 .. hint::
 
-    When combining multiple nested objects with a `oneOf` composition no `merged property <mergedProperty.html>`__ is generated: exactly one branch matches, so the value keeps that branch's own class. The property stays `mixed` and its annotation lists the branch classes as a union.
+    When combining multiple nested objects with a `oneOf` composition no `merged property <mergedProperty.html>`__ is generated: exactly one branch matches, so the value keeps that branch's own class. The property stays `mixed` and its annotation lists the branch classes as a union. On object level a property which several branches declare with different objects holds the instance of the class of the matching branch as well, see `Properties declared with different objects <crossTypedComposition.html#properties-declared-with-different-objects>`__.
 
 .. hint::
 

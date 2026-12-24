@@ -1,0 +1,25 @@
+{
+  "type": "object",
+  "anyOf": [
+    {
+      "properties": {
+        "owner": {
+          "$ref": "./Sub/Person.json"
+        }
+      }
+    },
+    {
+      "properties": {
+        "owner": {
+          "title": "Company",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
