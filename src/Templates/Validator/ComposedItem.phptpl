@@ -49,7 +49,12 @@
     {% endif %}
     $modifiedValues = [];
     {% if mergedBranchProperties %}
+        {#
+            The objects and the items of a property are merged apart: some branches may declare the property as an
+            object, others as an array of objects. A value is either, the merge of the other kind collects nothing.
+        #}
         $mergedObjectValues = [];
+        $mergedItemValues = [];
     {% endif %}
 
     {% if compositionValidator.hasItemFilteringBranches() %}
@@ -345,18 +350,36 @@
             {#
                 Several branches declare the property with different objects: hand over an instance of the merged
                 class, built like the merged value of a composition on a property from the provided value and the
-                values the objects of the successful branches produced.
+                values the objects of the successful branches produced. Several branches declare the items of the
+                array with different objects: each item which a successful branch turned into an object is merged
+                that way.
             #}
-            if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedObjectValues)) {
-                $publishedValues[{{ mergedBranchProperty.key }}] = (function ($value) {
-                    {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 5) }}
+            {% if mergedBranchProperty.items %}
+                if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedItemValues)) {
+                    $mergedItems = $originalModelData[{{ mergedBranchProperty.key }}];
 
-                    return $value;
-                })(array_replace(
-                    $originalModelData[{{ mergedBranchProperty.key }}],
-                    $mergedObjectValues[{{ mergedBranchProperty.key }}],
-                ));
-            }
+                    foreach ($mergedItemValues[{{ mergedBranchProperty.key }}] as $itemIndex => $itemValues) {
+                        $mergedItems[$itemIndex] = (function ($value) {
+                            {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 7) }}
+
+                            return $value;
+                        })(array_replace($originalModelData[{{ mergedBranchProperty.key }}][$itemIndex], $itemValues));
+                    }
+
+                    $publishedValues[{{ mergedBranchProperty.key }}] = $mergedItems;
+                }
+            {% else %}
+                if ($compositionSatisfied && array_key_exists({{ mergedBranchProperty.key }}, $mergedObjectValues)) {
+                    $publishedValues[{{ mergedBranchProperty.key }}] = (function ($value) {
+                        {{ viewHelper.resolvePropertyDecorator(mergedBranchProperty.property, false, 6) }}
+
+                        return $value;
+                    })(array_replace(
+                        $originalModelData[{{ mergedBranchProperty.key }}],
+                        $mergedObjectValues[{{ mergedBranchProperty.key }}],
+                    ));
+                }
+            {% endif %}
         {% endforeach %}
     {% endif %}
 

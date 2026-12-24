@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Tests\ComposedValue;
 
-use PHPModelGenerator\Exception\Arrays\InvalidUnevaluatedItemsException;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
@@ -631,8 +630,8 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
      * `unevaluatedItems: false` of the branch must not reject the data of another branch. Values which belong to the
      * branch are still validated.
      *
-     * evaluated: the copy of the property on the schema converts the unevaluated items, so it still has to know the
-     * items the `contains` evaluates.
+     * evaluated: the branch converts the unevaluated items, knowing the items its `contains` evaluates; the copy of the
+     * property on the schema takes over the value the branch produced.
      *
      * The items matched by `contains` count as evaluated from Draft 2020-12 on.
      */
@@ -776,28 +775,35 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * Known gap: an unevaluatedItems with a schema may convert the items, so the property on the schema keeps it (like
-     * the items of an array) and applies it to the data of every branch. The second branch doesn't declare the
-     * property, so any value should be accepted. The test pins the current behaviour; it must be updated together
-     * with the fix.
+     * An unevaluatedItems with a schema of one branch converts the items in that branch only: the second branch
+     * doesn't declare the property, so any value is accepted. The data of the declaring branch is still validated.
      */
     #[ApplicableDrafts(from: JsonSchemaDraft::DRAFT_2020_12)]
-    public function testKnownGapUnevaluatedItemsSchemaOfOneBranchIsAppliedToDataOfAnotherBranch(): void
+    public function testUnevaluatedItemsSchemaOfOneBranchDoesntApplyToDataOfAnotherBranch(): void
     {
         $className = $this->generateClassFromFile(
             'ArrayConstraintsOfOneBranch.json',
             (new GeneratorConfiguration())->setCollectErrors(false),
         );
 
-        $this->assertInstantiationFailsWithMessage(
-            $className,
-            ['kind' => 'b', 'evaluated' => ['x', true]],
-            InvalidUnevaluatedItemsException::class,
-            <<<'MSG'
-            Invalid unevaluated items in array 'evaluated':
-              - invalid unevaluated item #1
-                * Invalid type for 'unevaluated item': requires 'int', got 'boolean'
+        $this->assertSame(['x', true], (new $className(['kind' => 'b', 'evaluated' => ['x', true]]))->getEvaluated());
+
+        $exception = $this->catchException(
+            static fn(): mixed => new $className(['kind' => 'a', 'evaluated' => ['x', true]]),
+        );
+
+        $this->assertSame(
+            <<<MSG
+            Invalid value for '$className' declined by composition constraint
+              Requires to match one composition element but matched 0 elements
+              - Composition element #1: Failed
+                * Invalid unevaluated items in array 'evaluated':
+                  - invalid unevaluated item #1
+                    * Invalid type for 'unevaluated item': requires 'int', got 'boolean'
+              - Composition element #2: Failed
+                * Value for 'kind' must be "b", got "a"
             MSG,
+            $exception?->getMessage(),
         );
     }
 }

@@ -49,6 +49,13 @@
           }
         }
       }
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "other"
+        }
+      }
     }
   ]
 }

@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "type": "object",
+  "properties": {
+    "kind": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "kind": {
+          "const": "a"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "filter": "trim"
+          }
+        },
+        "pair": {
+          "type": "array",
+          "items": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "additionalItems": false
+        },
+        "choice": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 5
+            },
+            {
+              "type": "integer"
+            }
+          ]
+        },
+        "conditional": {
+          "if": {
+            "type": "string"
+          },
+          "then": {
+            "minLength": 5
+          }
+        },
+        "negated": {
+          "not": {
+            "type": "integer"
+          }
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    },
+    {
+      "properties": {
+        "kind": {
+          "const": "b"
+        }
+      },
+      "required": [
+        "kind"
+      ]
+    }
+  ]
+}

@@ -87,7 +87,7 @@ The thrown exception will be a *PHPModelGenerator\\Exception\\ComposedValue\\Any
 
 .. hint::
 
-    When combining multiple nested objects with an `anyOf` composition a `merged property <mergedProperty.html>`__ will be generated. On object level a property which several branches declare with different objects holds an instance of a merged class as well, see `Properties declared with different objects <crossTypedComposition.html#properties-declared-with-different-objects>`__.
+    When combining multiple nested objects with an `anyOf` composition a `merged property <mergedProperty.html>`__ will be generated. On object level a property which several branches declare with different objects holds an instance of a merged class as well, an array whose items they declare with different objects holds instances of a merged item class, see `Properties declared with different objects <crossTypedComposition.html#properties-declared-with-different-objects>`__.
 
 .. hint::
 

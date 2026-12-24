@@ -1,0 +1,87 @@
+{
+  "type": "object",
+  "anyOf": [
+    {
+      "properties": {
+        "a": {
+          "type": "integer"
+        },
+        "dates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "filter": "dateTime"
+          }
+        }
+      },
+      "required": [
+        "a"
+      ]
+    },
+    {
+      "properties": {
+        "b": {
+          "type": "integer"
+        },
+        "dates": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "filter": {
+              "filter": "dateTime",
+              "outputFormat": "Y-m-d"
+            }
+          }
+        }
+      },
+      "required": [
+        "b"
+      ]
+    }
+  ],
+  "properties": {
+    "owner": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "filter": "dateTime"
+              }
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "filter": {
+                  "filter": "dateTime",
+                  "outputFormat": "Y-m-d"
+                }
+              }
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      ]
+    }
+  }
+}

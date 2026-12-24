@@ -32,7 +32,10 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     private ?string $slotKey = null;
 
     /**
-     * @var array<string, array{PropertyInterface, array<int, PropertyInterface>, string}> See addMergedBranchProperty()
+     * A list, not keyed by the property name: the branches may merge the objects of a property and the items of the
+     * same property (see addMergedBranchProperty()).
+     *
+     * @var array<int, array{string, PropertyInterface, array<int, PropertyInterface>, string, bool}>
      */
     private array $mergedBranchProperties = [];
 
@@ -369,6 +372,10 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
             return true;
         }
 
+        if (!$schema->isRootRegistered($property->getName()) && $this->publishesConvertedValueOf($property)) {
+            return true;
+        }
+
         // A property which every anyOf branch filters in the same way keeps its executed filter on the schema, like
         // a property which is filtered directly in an allOf branch. Other filters in an anyOf are rejected.
         if ($this->isAnyOf()) {
@@ -385,24 +392,67 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     }
 
     /**
+     * Whether the branch class converts the value of the property with a validator besides its filters (the items of
+     * an array, a composition or condition on the property). Like a nested object the converted value is handed over,
+     * the schema doesn't validate the property itself (see SchemaProcessor::cloneTransferredProperty()). Also counts
+     * a validator which only describes the conversion: the branch received the converted value from a composition
+     * nested in it.
+     *
+     * Not if the schema executes a filter of the property itself (the filter of an allOf branch, the identical filter
+     * of every anyOf branch): the schema then filters the value as provided and executes the validators which follow
+     * the filter itself. Handing over the value of the branch was rejected for that case: the schema would execute
+     * the filter a second time on the value which the branch already filtered.
+     */
+    private function publishesConvertedValueOf(PropertyInterface $property): bool
+    {
+        $convertsValue = false;
+
+        foreach ($property->getValidators() as $wrapper) {
+            $validator = $wrapper->getValidator();
+
+            if ($validator instanceof FilterValidator) {
+                if (($this->isAllOf() || $this->isAnyOf()) && $validator->isExecuted()) {
+                    return false;
+                }
+
+                continue;
+            }
+
+            $convertsValue = $convertsValue
+                || (
+                    $validator instanceof PropertyTemplateValidator
+                    && !$validator instanceof DependencyValidatorInterface
+                    && !$validator instanceof BranchFilteredValueValidator
+                );
+        }
+
+        return $convertsValue;
+    }
+
+    /**
      * Several branches of this composition declare the property with different objects (see
      * SchemaProcessor::mergeBranchObjects()). The composition hands over an instance of the merged class instead of
      * the object of a single branch: it is built from the provided value and the values which the objects of all
-     * successful branches produced, like a composition on a property builds its merged value.
+     * successful branches produced, like a composition on a property builds its merged value. For an array whose
+     * items the branches declare with different objects each item is merged that way.
      *
      * @param array<int, PropertyInterface> $branchProperties Component index => the property declared by the
-     *                                                        component
+     *                                                        component (the item property for array items)
+     * @param bool $mergesItems Whether the merged class merges the items of the array property
      */
     public function addMergedBranchProperty(
         Schema $schema,
         string $propertyName,
         PropertyInterface $mergedProperty,
         array $branchProperties,
+        bool $mergesItems,
     ): void {
-        $this->mergedBranchProperties[$propertyName] = [
+        $this->mergedBranchProperties[] = [
+            $propertyName,
             $mergedProperty,
             $branchProperties,
             $schema->reserveMethodName('_getMergedValues_' . substr(md5($propertyName), 0, 5)),
+            $mergesItems,
         ];
     }
 
@@ -412,7 +462,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      */
     protected function declaresMergedBranchProperty(CompositionPropertyDecorator $branch): bool
     {
-        foreach ($this->mergedBranchProperties as [, $branchProperties]) {
+        foreach ($this->mergedBranchProperties as [, , $branchProperties]) {
             foreach (array_keys($branchProperties) as $componentIndex) {
                 if ($this->composedProperties[$componentIndex] === $branch) {
                     return true;
@@ -426,11 +476,12 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
     /**
      * Registers the helper methods which collect the values the objects of the successful branches produced for the
      * merged branch properties (see addMergedBranchProperty()) and returns the template data of the merged branch
-     * properties: the property name as PHP code, the name of the helper method and the merged property.
+     * properties: the property name as PHP code, the name of the helper method, the merged property and whether it
+     * merges the items of the array.
      *
      * @param array<int, array<string, array{string, string}>> $filteredKeyMap See getBranchFilteredKeyMap()
      *
-     * @return array<int, array{key: string, method: string, property: PropertyInterface}>
+     * @return array<int, array{key: string, method: string, property: PropertyInterface, items: bool}>
      */
     protected function setupMergedBranchPropertyHelpers(array $filteredKeyMap): array
     {
@@ -438,13 +489,16 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         $mergedBranchProperties = [];
 
         // Only a property whose value the branches hand over gets a helper. SchemaProcessor::mergeBranchObjects()
-        // registers a merged branch property for the published branch objects only, the intersection keeps the
-        // generated code from collecting values no branch hands over if the two ever diverge.
-        $publishedMergedProperties = array_intersect_key($this->mergedBranchProperties, $publishedKeys);
+        // registers a merged branch property for the published branch objects only, the filter keeps the generated
+        // code from collecting values no branch hands over if the two ever diverge.
+        $publishedMergedProperties = array_filter(
+            $this->mergedBranchProperties,
+            static fn(array $mergedBranchProperty): bool => array_key_exists($mergedBranchProperty[0], $publishedKeys),
+        );
 
-        foreach ($publishedMergedProperties as $propertyKey => [$mergedProperty, $branchProperties, $method]) {
-            // PHP stores a numeric property name ("1000") as an integer key of the map.
-            $propertyName = (string) $propertyKey;
+        foreach (
+            $publishedMergedProperties as [$propertyName, $mergedProperty, $branchProperties, $method, $mergesItems]
+        ) {
             $componentDefaultValueMap = [];
             $propertyAccessors = [];
 
@@ -482,6 +536,7 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
                 'key' => RenderHelper::exportScalar($propertyName),
                 'method' => $method,
                 'property' => $mergedProperty,
+                'items' => $mergesItems,
             ];
         }
 

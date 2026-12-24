@@ -37,6 +37,21 @@
           "required": [
             "email"
           ]
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Person",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
         }
       },
       "required": [
@@ -56,6 +71,21 @@
           "required": [
             "name"
           ]
+        },
+        "owners": {
+          "type": "array",
+          "items": {
+            "title": "Person",
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
         }
       },
       "required": [
