@@ -20,7 +20,7 @@
     {
       "properties": {
         "owner": {
-          "title": "Owner",
+          "$anchor": "Owner",
           "type": "object",
           "properties": {
             "id": {
