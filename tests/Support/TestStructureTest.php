@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\Support;
 use FilesystemIterator;
 use PhpToken;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPModelGenerator\Tests\Fixtures\AbstractHelperDataProvider;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use RecursiveDirectoryIterator;
@@ -261,11 +262,11 @@ final class TestStructureTest extends TestCase
      */
     #[DataProvider('providersUsingOwnMembersDataProvider')]
     public function testMembersUsedByADataProviderAreCompared(
-        object $firstClass,
-        object $secondClass,
+        object | string $firstClass,
+        object | string $secondClass,
         bool $expectIdentical,
     ): void {
-        $getCode = fn(object $testClass): string => $this->getNormalizedCode(
+        $getCode = fn(object | string $testClass): string => $this->getNormalizedCode(
             new ReflectionMethod($testClass, 'values'),
             new ReflectionClass($testClass),
         );
@@ -385,6 +386,7 @@ final class TestStructureTest extends TestCase
             'different helpers with the same name' => [$firstHelper, $secondHelper, false],
             'different helpers called by a helper' => [$firstNestedHelper, $secondNestedHelper, false],
             'different constants with the same name' => [$firstConstant, $secondConstant, false],
+            'abstract helper' => [AbstractHelperDataProvider::class, $firstNestedHelper, false],
             'copied recursive provider' => [$firstRecursiveHelper, $copyOfFirstRecursiveHelper, true],
         ];
     }
@@ -515,8 +517,10 @@ final class TestStructureTest extends TestCase
 
         $method = $class->getMethod($member);
 
-        return $method->isInternal() || isset($includedMembers["{$method->class}::{$method->getName()}()"])
-            ? ''
-            : $this->getNormalizedCode($method, $calledClass, $includedMembers);
+        return $method->isInternal()
+            || $method->isAbstract()
+            || isset($includedMembers["{$method->class}::{$method->getName()}()"])
+                ? ''
+                : $this->getNormalizedCode($method, $calledClass, $includedMembers);
     }
 }
