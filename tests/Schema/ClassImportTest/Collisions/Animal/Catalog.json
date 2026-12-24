@@ -1,0 +1,17 @@
+{
+  "type": "object",
+  "properties": {
+    "other": {
+      "$ref": "../Vehicle/Catalog.json"
+    },
+    "item": {
+      "$ref": "Item.json"
+    },
+    "garage": {
+      "$ref": "../Vehicle/Garage.json"
+    },
+    "parked": {
+      "$ref": "../Vehicle/Item.json"
+    }
+  }
+}

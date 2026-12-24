@@ -13,7 +13,7 @@
  * @return array|null The new filtered values, the values of the dependent properties and the filters which produced
  *                    the filtered values (if remembered), null if nothing was staged
  *
- *{% if not generatorConfiguration.collectErrors() %} @throws ValidationException{% endif %}
+ *{% if not generatorConfiguration.collectErrors() %} @throws \PHPModelGenerator\Exception\ValidationException{% endif %}
  */
 private function _prepareBranchFilteredValues(?array $processedAttributes, array $rawModelData): ?array
 {

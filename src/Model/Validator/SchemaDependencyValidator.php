@@ -11,6 +11,7 @@ use PHPModelGenerator\Model\Property\PropertyInterface;
 use PHPModelGenerator\Model\Schema;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\RenderHelper;
 
 class SchemaDependencyValidator extends PropertyTemplateValidator implements
@@ -27,7 +28,10 @@ class SchemaDependencyValidator extends PropertyTemplateValidator implements
         $generatorConfiguration = $schemaProcessor->getGeneratorConfiguration();
 
         $nestedProperty = (new Property("{$property->getName()}Dependency", null, $schema->getJsonSchema()))
-            ->addDecorator(new ObjectInstantiationDecorator($schema->getClassName(), $generatorConfiguration));
+            ->addDecorator(new ObjectInstantiationDecorator(
+                ClassReference::fromSchema($schema, $generatorConfiguration),
+                $generatorConfiguration,
+            ));
 
         parent::__construct(
             $property,

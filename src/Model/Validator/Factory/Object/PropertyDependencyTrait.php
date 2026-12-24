@@ -13,7 +13,6 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\DeniedPropertyValidator;
 use PHPModelGenerator\Model\Validator\PropertyDependencyValidator;
 use PHPModelGenerator\Model\Validator\SchemaDependencyValidator;
-use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
 /**
@@ -107,7 +106,6 @@ trait PropertyDependencyTrait
             (new SchemaDependencyValidator($schemaProcessor, $property, $dependencySchema))
                 ->withJsonPointer($dependencyPointer),
         );
-        $schema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($dependencySchema));
 
         $this->transferDependentPropertiesToBaseSchema($dependencySchema, $schema);
 

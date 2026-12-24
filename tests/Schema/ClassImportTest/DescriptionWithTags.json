@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "Stored below @var C:\\Users\\ as a @return \\List of names"
+    }
+  }
+}

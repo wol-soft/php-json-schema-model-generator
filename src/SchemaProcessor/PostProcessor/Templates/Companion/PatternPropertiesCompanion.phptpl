@@ -6,10 +6,6 @@ declare(strict_types=1);
     namespace {{ namespace }};
 {% endif %}
 
-{% foreach use as import %}
-    use {{ import }};
-{% endforeach %}
-
 class {{ companionClassName }}
 {
     public function __construct(
@@ -19,14 +15,14 @@ class {{ companionClassName }}
     /**
      * @return {{ getReturnAnnotation }}
      *
-     * @throws UnknownPatternPropertyException
+     * @throws \PHPModelGenerator\Exception\Object\UnknownPatternPropertyException
      */
     public function get(string $key): array
     {
         $hash = md5($key);
 
         if (!isset($this->patternProperties[$hash])) {
-            throw new UnknownPatternPropertyException("Tried to access an unknown pattern property with key '$key'");
+            throw new \PHPModelGenerator\Exception\Object\UnknownPatternPropertyException("Tried to access an unknown pattern property with key '$key'");
         }
 
         return $this->patternProperties[$hash];

@@ -6,6 +6,7 @@ namespace PHPModelGenerator\Model\Validator;
 
 use PHPModelGenerator\Exception\Object\InvalidInstanceOfException;
 use PHPModelGenerator\Model\Property\PropertyInterface;
+use PHPModelGenerator\Utils\ClassReference;
 
 class InstanceOfValidator extends PropertyValidator
 {
@@ -18,7 +19,7 @@ class InstanceOfValidator extends PropertyValidator
                 $property->getType()->getNames()[0],
             ),
             InvalidInstanceOfException::class,
-            [$property->getType()->getNames()[0]],
+            [ClassReference::getShortName($property->getType()->getNames()[0])],
         );
     }
 }

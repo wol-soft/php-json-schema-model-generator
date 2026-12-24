@@ -3,7 +3,7 @@
  *
  * @param string[] $skippedProperties The properties whose dependencies are validated with the property itself
  *{% if not generatorConfiguration.collectErrors() %}
- * @throws ValidationException{% endif %}
+ * @throws \PHPModelGenerator\Exception\ValidationException{% endif %}
  */
 private function _executeDependencyValidators(array $modelData, array $skippedProperties = []): void
 {

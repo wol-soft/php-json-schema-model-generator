@@ -52,6 +52,26 @@ The generated main classes will be:
             - Register.php (FQCN: `MyApp\User\Response\Register`)
             - Update.php (FQCN: `MyApp\User\Response\Update`)
 
+Classes with the same name
+--------------------------
+
+A generated class imports the classes it uses. If two of them have the same name the import gets an alias, which starts with the namespace of the class:
+
+.. code-block:: php
+
+    namespace MyApp\Animal;
+
+    use MyApp\Vehicle\Item as VehicleItem;
+
+    class Catalog
+    {
+        public function getItem(): ?Item { /* ... */ }
+
+        public function getVehicle(): ?VehicleItem { /* ... */ }
+    }
+
+The name of a generated class never changes: it may also be the name of a class of the library (eg. `Meta`).
+
 Class re-usage
 --------------
 

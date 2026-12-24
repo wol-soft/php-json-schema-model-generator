@@ -18,7 +18,6 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\Factory\Any\EnumValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
-use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 
 /**
@@ -82,29 +81,6 @@ class RefResolver implements PropertyProducerInterface
             $definition = $dictionary->getDefinition($reference, $schemaProcessor, $path, $propertySchema->getBaseId());
 
             if ($definition) {
-                $definitionSchema = $definition->getSchema();
-
-                if (
-                    $schema->getClassPath() !== $definitionSchema->getClassPath() ||
-                    $schema->getClassName() !== $definitionSchema->getClassName() ||
-                    (
-                        $schema->getClassName() === 'ExternalSchema' &&
-                        $definitionSchema->getClassName() === 'ExternalSchema'
-                    )
-                ) {
-                    $schema->addNamespaceTransferDecorator(
-                        new SchemaNamespaceTransferDecorator($definitionSchema),
-                    );
-
-                    if ($definitionSchema->getClassName() !== 'ExternalSchema') {
-                        $schema->addUsedClass(join('\\', array_filter([
-                            $schemaProcessor->getGeneratorConfiguration()->getNamespacePrefix(),
-                            $definitionSchema->getClassPath(),
-                            $definitionSchema->getClassName(),
-                        ])));
-                    }
-                }
-
                 $property = $definition->resolveReference(
                     $propertyName,
                     $path,

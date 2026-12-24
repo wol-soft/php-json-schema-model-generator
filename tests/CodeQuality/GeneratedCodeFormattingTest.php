@@ -20,7 +20,7 @@ use PHPModelGenerator\SchemaProcessor\PostProcessor\PostProcessor;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPModelGenerator\Tests\Support\JsonSchemaDraft;
-use PHPModelGenerator\Utils\FunctionImporter;
+use PHPModelGenerator\Utils\Importer;
 use PHPUnit\Framework\Attributes\DataProvider;
 use ReflectionClass;
 
@@ -137,7 +137,7 @@ class GeneratedCodeFormattingTest extends AbstractPHPModelGeneratorTestCase
 
         foreach ($files as $file) {
             $code = file_get_contents($file);
-            $this->assertSame($code, FunctionImporter::addImports($code), $file);
+            $this->assertSame($code, Importer::import($code), $file);
         }
 
         $model = file_get_contents($this->getGeneratedFiles()[0]);

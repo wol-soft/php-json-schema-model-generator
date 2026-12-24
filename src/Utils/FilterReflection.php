@@ -58,7 +58,7 @@ class FilterReflection
                 return [];
             }
 
-            $types = [self::resolveTypeName($type->getName(), $reflectionMethod)];
+            $types = [self::resolveTypeName($type, $reflectionMethod)];
 
             if ($type->allowsNull() && $type->getName() !== 'null') {
                 $types[] = 'null';
@@ -70,7 +70,7 @@ class FilterReflection
         if ($type instanceof ReflectionUnionType) {
             return array_map(
                 static fn(ReflectionNamedType $namedType): string =>
-                    self::resolveTypeName($namedType->getName(), $reflectionMethod),
+                    self::resolveTypeName($namedType, $reflectionMethod),
                 $type->getTypes(),
             );
         }
@@ -127,14 +127,14 @@ class FilterReflection
                 return [];
             }
 
-            return [self::resolveTypeName($name, $reflectionMethod)];
+            return [self::resolveTypeName($returnType, $reflectionMethod)];
         }
 
         if ($returnType instanceof ReflectionUnionType) {
             return array_values(array_filter(
                 array_map(
                     static fn(ReflectionNamedType $namedType): string =>
-                        self::resolveTypeName($namedType->getName(), $reflectionMethod),
+                        self::resolveTypeName($namedType, $reflectionMethod),
                     $returnType->getTypes(),
                 ),
                 static fn(string $name): bool => $name !== 'null',
@@ -190,18 +190,20 @@ class FilterReflection
     }
 
     /**
-     * Resolve 'self' and 'static' type names to the declaring class FQCN.
+     * The name of a type in the generated code: a class is referred to by its fully qualified name.
      *
      * PHP's Reflection API returns the literal string 'self' or 'static' for self-referential
      * type hints. Neither is a valid class name for runtime use (e.g. is_a, instanceof, use
      * imports). This helper replaces them with the FQCN of the class that declares the method.
      *
-     * For any other type name the input is returned unchanged.
+     * The name of a built-in type is returned unchanged.
      */
-    private static function resolveTypeName(string $name, ReflectionMethod $method): string
+    private static function resolveTypeName(ReflectionNamedType $type, ReflectionMethod $method): string
     {
-        return ($name === 'self' || $name === 'static')
-            ? $method->getDeclaringClass()->getName()
-            : $name;
+        return match (true) {
+            in_array($type->getName(), ['self', 'static'], true) => '\\' . $method->getDeclaringClass()->getName(),
+            $type->isBuiltin() => $type->getName(),
+            default => '\\' . $type->getName(),
+        };
     }
 }

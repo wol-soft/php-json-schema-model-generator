@@ -1,0 +1,8 @@
+{
+  "type": "object",
+  "properties": {
+    "item": {
+      "$ref": "Item.json"
+    }
+  }
+}

@@ -7,11 +7,13 @@ namespace PHPModelGenerator\Tests\Filter;
 use PHPModelGenerator\Draft\Draft_07;
 use PHPModelGenerator\Draft\DraftFactoryInterface;
 use PHPModelGenerator\Draft\DraftInterface;
+use PHPModelGenerator\Exception\Object\InvalidInstanceOfException;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Tests\Support\ApplicableDrafts;
 use PHPUnit\Framework\Attributes\DataProvider;
+use stdClass;
 
 /**
  * Tests for generation-time (static) rejection and acceptance of composition schemas
@@ -269,6 +271,21 @@ class FilterCompositionStaticTest extends AbstractFilterTestCase
         // Should not throw — generation must succeed for compatible compositions.
         $this->generateClassFromFile($schemaFile);
         $this->addToAssertionCount(1);
+    }
+
+    public function testForeignObjectForAFilteredPropertyIsRejectedByTheShortNameOfTheExpectedClass(): void
+    {
+        $className = $this->generateClassFromFile('FilterCompositionNestedAllOfOutputSpace.json');
+
+        try {
+            new $className(['filteredProperty' => new stdClass()]);
+            $this->fail('No exception thrown for the foreign object');
+        } catch (InvalidInstanceOfException $exception) {
+            $this->assertSame(
+                "Invalid class for 'filteredProperty': requires 'DateTime', got 'stdClass'",
+                $exception->getMessage(),
+            );
+        }
     }
 
     /**

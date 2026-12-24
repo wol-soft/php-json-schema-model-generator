@@ -4,10 +4,6 @@ declare(strict_types=1);
 
 namespace {{ namespace }};
 
-{% if not backedType %}
-    use ValueError;
-{% endif %}
-
 enum {{ name }}{% if backedType %}: {{ backedType }}{% endif %}
 {
     {% foreach cases as case, value %}
@@ -21,7 +17,7 @@ enum {{ name }}{% if backedType %}: {{ backedType }}{% endif %}
                 {% foreach cases as case, value %}
                     case $value === {{ value }}: return self::{{ case }};
                 {% endforeach %}
-                default: throw new ValueError(
+                default: throw new \ValueError(
                     sprintf('Invalid enum value %s for enum %s', var_export($value, true), self::class)
                 );
             }
@@ -31,7 +27,7 @@ enum {{ name }}{% if backedType %}: {{ backedType }}{% endif %}
         {
             try {
                 return self::from($value);
-            } catch (ValueError) {
+            } catch (\ValueError) {
                 return null;
             }
         }

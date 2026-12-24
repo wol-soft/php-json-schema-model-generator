@@ -35,13 +35,13 @@ use PHPModelGenerator\Model\Validator\UniqueItemsValidator;
 use PHPModelGenerator\PropertyProcessor\Composition\CompositionCycleDetector;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\DefaultArrayToEmptyArrayDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\Property\ObjectInstantiationDecorator;
-use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\CompositionTypeHintDecorator;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShape;
 use PHPModelGenerator\PropertyProcessor\ObjectShape\ObjectShapeResolver;
 use PHPModelGenerator\PropertyProcessor\PropertyFactory;
 use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\NumericLiteral;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\ReservedClassNames;
@@ -719,33 +719,20 @@ class SchemaProcessor
                 $propertySchema,
             );
 
+            $mergedClass = ClassReference::fromSchema($mergedPropertySchema, $this->generatorConfiguration);
+
             $this->processedMergedProperties[$schemaSignature] = (new Property(
                 'MergedProperty',
-                new PropertyType($mergedClassName),
+                new PropertyType($mergedClass),
                 $mergedPropertySchema->getJsonSchema(),
             ))
-                ->addDecorator(new ObjectInstantiationDecorator($mergedClassName, $this->getGeneratorConfiguration()))
+                ->addDecorator(new ObjectInstantiationDecorator($mergedClass, $this->getGeneratorConfiguration()))
                 ->setNestedSchema($mergedPropertySchema);
 
             $this->transferPropertiesToMergedSchema($schema, $mergedPropertySchema, $compositionProperties);
 
-            // make sure the merged schema knows all imports of the parent schema
-            $mergedPropertySchema->addNamespaceTransferDecorator(new SchemaNamespaceTransferDecorator($schema));
-
             $this->generateClassFile($mergedPropertySchema);
         }
-
-        $mergedSchema = $this->processedMergedProperties[$schemaSignature]->getNestedSchema();
-        $schema->addUsedClass(
-            join(
-                '\\',
-                array_filter([
-                    $this->generatorConfiguration->getNamespacePrefix(),
-                    $mergedSchema->getClassPath(),
-                    $mergedSchema->getClassName(),
-                ]),
-            )
-        );
 
         if ($annotateProperty) {
             $property->addTypeHintDecorator(

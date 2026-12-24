@@ -1,0 +1,19 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "created": {
+      "type": "string",
+      "filter": "dateTime"
+    },
+    "items": {
+      "type": "array",
+      "uniqueItems": true
+    },
+    "nested": {
+      "$ref": "ValidationException.json"
+    }
+  }
+}

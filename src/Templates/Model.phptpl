@@ -9,7 +9,6 @@ declare(strict_types=1);
 {% foreach use as import %}
     use {{ import }};
 {% endforeach %}
-use PHPModelGenerator\Accessor\Meta;
 
 /**
  * Class {{ schema.getClassName() }}
@@ -42,18 +41,18 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
         {% if property.isInternal() %}private{% else %}protected{% endif %} ${{ property.getAttribute(true) }}{% if not viewHelper.isNull(viewHelper.getAssignedDefaultValue(property)) %} = {{ viewHelper.getAssignedDefaultValue(property) }}{% endif %};
 
     {% endforeach %}
-    #[Internal]
+    #[\PHPModelGenerator\Attributes\Internal]
     /** @var array<string, mixed> */
     protected array $_rawModelDataInput = [];
 
-    #[Internal]
-    /** @var Meta|null */
-    private ?Meta $_metaAccessor = null;
+    #[\PHPModelGenerator\Attributes\Internal]
+    /** @var \PHPModelGenerator\Accessor\Meta|null */
+    private ?\PHPModelGenerator\Accessor\Meta $_metaAccessor = null;
 
     {% if generatorConfiguration.collectErrors() %}
-        #[Internal]
-        /** @var {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}|null Collects all validation errors, null as long as there is none */
-        protected ?{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} $_errorRegistry = null;
+        #[\PHPModelGenerator\Attributes\Internal]
+        /** @var {{ viewHelper.getErrorRegistryClass() }}|null Collects all validation errors, null as long as there is none */
+        protected ?{{ viewHelper.getErrorRegistryClass() }} $_errorRegistry = null;
     {% endif %}
 
     /**
@@ -61,7 +60,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
      *
      * @param array $rawModelDataInput
      *
-     * @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}
+     * @throws {{ viewHelper.getValidationResultClass() }}
      */
     public function __construct(array $rawModelDataInput = [])
     {
@@ -144,9 +143,9 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
         }
     {% endif %}
 
-    public function meta(): Meta
+    public function meta(): \PHPModelGenerator\Accessor\Meta
     {
-        return $this->_metaAccessor ??= new Meta($this->_rawModelDataInput);
+        return $this->_metaAccessor ??= new \PHPModelGenerator\Accessor\Meta($this->_rawModelDataInput);
     }
 
     {% foreach schema.getProperties() as property %}
@@ -186,7 +185,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
                      or setterValidationRenderer.hasObjectValidation(property)
                  %}
                      *
-                     * @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}
+                     * @throws {{ viewHelper.getValidationResultClass() }}
                  {% endif %}
                  *
                  * @return static
@@ -234,7 +233,7 @@ class {{ schema.getClassName() }}{% if schema.getInterfaces() %} implements {{ v
              *
              * @param array $modelData
              *
-             *{% if property.getValidators() %} @throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}{% endif %}
+             *{% if property.getValidators() %} @throws {{ viewHelper.getValidationResultClass() }}{% endif %}
              */
             protected function _process{{ viewHelper.ucfirst(property.getAttribute()) }}(array $modelData): void
             {

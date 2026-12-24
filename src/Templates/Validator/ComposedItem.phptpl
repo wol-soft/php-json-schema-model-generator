@@ -311,8 +311,8 @@
         {% endif %}
         $compositionErrorCollection = array_map(
             {% if generatorConfiguration.collectErrors() %}
-                static fn(?{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} $branchErrors): {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }} =>
-                    $branchErrors ?? new {{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}(),
+                static fn(?{{ viewHelper.getErrorRegistryClass() }} $branchErrors): {{ viewHelper.getErrorRegistryClass() }} =>
+                    $branchErrors ?? new {{ viewHelper.getErrorRegistryClass() }}(),
             {% else %}
                 static fn(
                     ?\PHPModelGenerator\Exception\ValidationException $branchException,

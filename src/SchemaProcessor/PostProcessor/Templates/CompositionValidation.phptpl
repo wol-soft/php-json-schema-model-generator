@@ -3,7 +3,7 @@
  *
  * @param array $modifiedModelData An array containing all updated data as key-value pairs
  *
- *{% if not generatorConfiguration.collectErrors() %} @throws ValidationException{% endif %}
+ *{% if not generatorConfiguration.collectErrors() %} @throws \PHPModelGenerator\Exception\ValidationException{% endif %}
  */
 private function _validateComposition_{{ index }}(array &$modifiedModelData): void
 {

@@ -1,6 +1,6 @@
 /**
- * {% if hasObjectProperties or hasPatternProperties %}@throws RegularPropertyAsUnevaluatedPropertyException
- * {% endif %}@throws {% if generatorConfiguration.collectErrors() %}{{ viewHelper.getSimpleClassName(generatorConfiguration.getErrorRegistryClass()) }}{% else %}ValidationException{% endif %}
+ * {% if hasObjectProperties or hasPatternProperties %}@throws \PHPModelGenerator\Exception\Object\RegularPropertyAsUnevaluatedPropertyException
+ * {% endif %}@throws {{ viewHelper.getValidationResultClass() }}
  */
 private function _setUnevaluatedProperty(
     string $key,
@@ -8,7 +8,7 @@ private function _setUnevaluatedProperty(
 ): void {
     {% if hasObjectProperties %}
         if (in_array($key, {{ objectProperties }})) {
-            throw new RegularPropertyAsUnevaluatedPropertyException(
+            throw new \PHPModelGenerator\Exception\Object\RegularPropertyAsUnevaluatedPropertyException(
                 $value,
                 $key,
                 {{ objectPropertyPointers }}[$key] ?? '',
@@ -20,7 +20,7 @@ private function _setUnevaluatedProperty(
     {% if hasPatternProperties %}
         foreach ({{ patternProperties }} as $regex => $pointer) {
             if (preg_match($regex, $key)) {
-                throw new RegularPropertyAsUnevaluatedPropertyException($value, $key, $pointer, self::class);
+                throw new \PHPModelGenerator\Exception\Object\RegularPropertyAsUnevaluatedPropertyException($value, $key, $pointer, self::class);
             }
         }
     {% endif %}

@@ -26,8 +26,8 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\FormatValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidator;
+use PHPModelGenerator\Utils\ClassReference;
 use PHPModelGenerator\Utils\FilterReflection;
-use PHPModelGenerator\Utils\RenderHelper;
 use PHPModelGenerator\Utils\TypeCheck;
 use ReflectionException;
 
@@ -199,8 +199,6 @@ class FilterProcessor
                             $filter,
                             $returnTypeNames,
                             $baseType,
-                            $generatorConfiguration,
-                            $schema,
                         );
                     }
                 }
@@ -269,7 +267,7 @@ class FilterProcessor
         }
 
         $instanceOfParts = implode(' || ', array_map(
-            static fn(string $cls): string => "\$value instanceof $cls",
+            static fn(string $className): string => "\$value instanceof $className",
             $objectReturnTypes,
         ));
 
@@ -278,7 +276,7 @@ class FilterProcessor
                 $property,
                 "is_object(\$value) && !($instanceOfParts)",
                 InvalidInstanceOfException::class,
-                [reset($objectReturnTypes)],
+                [ClassReference::getShortName(reset($objectReturnTypes))],
             ),
             $filterPriority + 1,
         );
@@ -631,8 +629,6 @@ class FilterProcessor
         TransformingFilterInterface $filter,
         array $returnTypeNames,
         PropertyType $baseType,
-        GeneratorConfiguration $generatorConfiguration,
-        Schema $schema,
     ): void {
         $returnNullable = FilterReflection::isReturnNullable($filter);
         $acceptedTypes = FilterReflection::getAcceptedTypes($filter, $property);
@@ -659,22 +655,10 @@ class FilterProcessor
         $outputNames = array_values(array_unique(array_merge($bypassNames, $returnTypeNames)));
         $outputNullable = $bypassNullable || $returnNullable;
 
-        $renderHelper = new RenderHelper($generatorConfiguration);
-        $outputTypeNames = array_map(
-            static fn(string $name): string => $renderHelper->getSimpleClassName($name),
-            $outputNames,
-        );
-
         $property->setType(
             $property->getType(),
-            new PropertyType($outputTypeNames, $outputNullable),
+            new PropertyType($outputNames, $outputNullable),
         );
-
-        foreach ($returnTypeNames as $typeName) {
-            if (!TypeCheck::isPrimitive($typeName)) {
-                $schema->addUsedClass($typeName);
-            }
-        }
     }
 
     /**

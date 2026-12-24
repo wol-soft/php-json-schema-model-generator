@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\Utils;
 
-use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\PropertyType;
 
 /**
@@ -25,9 +24,7 @@ class BranchFilterOutputType
         ?PropertyType $currentOutputType,
         array $returnTypeNames,
         bool $returnNullable,
-        GeneratorConfiguration $generatorConfiguration,
     ): PropertyType {
-        $renderHelper = new RenderHelper($generatorConfiguration);
         $currentOutputType ??= $inputType;
 
         $isNullable = $inputType->isNullable() === true
@@ -38,10 +35,7 @@ class BranchFilterOutputType
             array_values(array_unique(array_merge(
                 $inputType->getNames(),
                 $currentOutputType->getNames(),
-                array_map(
-                    static fn(string $name): string => $renderHelper->getSimpleClassName($name),
-                    $returnTypeNames,
-                ),
+                $returnTypeNames,
             ))),
             // Not just $isNullable: null means "not specified" (the property decides), false means "explicitly not
             // nullable". Passing the plain boolean would turn an unspecified nullability into an explicit false.

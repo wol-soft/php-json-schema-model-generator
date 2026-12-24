@@ -120,6 +120,31 @@ The constructor of **PhpAttribute** accepts:
 
     The library implements a set of attributes which can be configured via the `attribute configuration <../../gettingStarted.html#attributes>`__ on the **GeneratorConfiguration**
 
+Referring to classes
+--------------------
+
+Use the name as returned by ``Money::class`` in everything a post processor adds to a model: the code of methods,
+validators and schema hooks, the name of a **PropertyType** and type hints. The generator adds the ``use`` statement when
+it writes the file and shortens the name. If the short name is taken already the class gets an alias.
+
+.. code-block:: php
+
+    $property->setType(new PropertyType(Money::class));
+
+    // the code of a schema hook
+    return sprintf('return %s::fromString($this->price);', Money::class);
+
+A leading backslash is optional: a qualified name always starts at the global namespace, never at the namespace of the
+model. The plain name of a class of PHP (eg. ``DateTime``) refers to this class. Any other plain name refers to the
+class of this name which the model uses anyway (eg. ``JSONModelInterface``), otherwise to a class of the namespace of
+the model. Prefer the full name, which doesn't depend on the content of the model. ``PropertyType::getNames()`` returns
+the names of classes with the leading backslash.
+
+.. note::
+
+    ``Schema::addUsedClass()`` is deprecated. It still imports a class for code which uses the short name, but such code
+    breaks if another class with the same short name is imported by the method as well.
+
 Schema hooks
 ------------
 

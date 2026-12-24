@@ -11,7 +11,8 @@ use PHPModelGenerator\Exception\MessageFormatter;
  * the author of a schema: the types are named as JSON Schema names them ('integer', 'number',
  * 'boolean'), not as the PHP types the generator maps them to ('int', 'float', 'bool'). A single
  * type is quoted ('string'), several types are listed with every entry quoted
- * (['string', 'null']). Class names (e.g. the output of a filter) are kept as they are.
+ * (['string', 'null']). Class names (e.g. the output of a filter) are shown without their
+ * namespace.
  *
  * The runtime exceptions keep their own token sets: the expected side of InvalidTypeException
  * names the generator's PHP types, the provided side the result of gettype().
@@ -43,6 +44,10 @@ class TypeNameFormatter
      */
     public static function fromPhpTypes(array $phpTypeNames): string
     {
-        return self::fromJsonTypes(array_map(TypeConverter::phpToJsonSchema(...), array_values($phpTypeNames)));
+        return self::fromJsonTypes(array_map(
+            static fn(string $typeName): string
+                => TypeConverter::phpToJsonSchema(ClassReference::getShortName($typeName)),
+            array_values($phpTypeNames),
+        ));
     }
 }

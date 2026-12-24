@@ -22,11 +22,10 @@ use PHPModelGenerator\Model\SchemaDefinition\SchemaDefinitionDictionary;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\AdditionalPropertiesValidator;
 use PHPModelGenerator\Model\Validator\DependencyValidatorInterface;
+use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\PatternPropertiesValidator;
 use PHPModelGenerator\Model\Validator\PropertyValidatorInterface;
 use PHPModelGenerator\Model\Validator\SchemaDependencyValidator;
-use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
-use PHPModelGenerator\PropertyProcessor\Decorator\SchemaNamespaceTransferDecorator;
 use PHPModelGenerator\SchemaProcessor\Hook\SchemaHookInterface;
 use PHPModelGenerator\SchemaProcessor\SchemaProcessor;
 use PHPModelGenerator\Utils\PcrePattern;
@@ -59,8 +58,6 @@ class Schema
     private array $postCompositionValidators = [];
     /** @var string[] */
     protected $usedClasses = [];
-    /** @var SchemaNamespaceTransferDecorator[] */
-    protected $namespaceTransferDecorators = [];
     /** @var SchemaHookInterface[] */
     protected $schemaHooks = [];
 
@@ -832,7 +829,10 @@ class Schema
     }
 
     /**
-     * Add a class to the schema which is required
+     * Import a class for code which refers to it by its short name
+     *
+     * @deprecated Refer to the class by its full name (App\Person, as returned by Person::class) instead: the import
+     *             is added when the file is written, and gets an alias if the short name is taken
      */
     public function addUsedClass(string $fqcn): self
     {
@@ -841,27 +841,14 @@ class Schema
         return $this;
     }
 
-    public function addNamespaceTransferDecorator(SchemaNamespaceTransferDecorator $decorator): self
-    {
-        $this->namespaceTransferDecorators[] = $decorator;
-
-        return $this;
-    }
-
     /**
-     * @param Schema[] $visitedSchema
+     * The classes a post processor registered, see addUsedClass()
      *
      * @return string[]
      */
-    public function getUsedClasses(array $visitedSchema = []): array
+    public function getUsedClasses(): array
     {
-        $usedClasses = $this->usedClasses;
-
-        foreach ($this->namespaceTransferDecorators as $decorator) {
-            $usedClasses = array_merge($usedClasses, $decorator->resolve(array_merge($visitedSchema, [$this])));
-        }
-
-        return $usedClasses;
+        return $this->usedClasses;
     }
 
     /**
@@ -974,8 +961,6 @@ class Schema
             $this->traits[] = $trait;
         }
 
-        $this->addUsedClass($trait);
-
         return $this;
     }
 
@@ -1008,7 +993,6 @@ class Schema
     public function addInterface(string $interface): self
     {
         $this->interfaces[] = $interface;
-        $this->addUsedClass($interface);
 
         return $this;
     }

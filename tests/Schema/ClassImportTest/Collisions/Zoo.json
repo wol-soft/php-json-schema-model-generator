@@ -1,0 +1,14 @@
+{
+  "type": "object",
+  "properties": {
+    "animal": {
+      "$ref": "Animal/Item.json"
+    },
+    "vehicles": {
+      "type": "array",
+      "items": {
+        "$ref": "Vehicle/Item.json"
+      }
+    }
+  }
+}

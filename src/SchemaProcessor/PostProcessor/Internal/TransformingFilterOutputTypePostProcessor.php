@@ -19,7 +19,6 @@ use PHPModelGenerator\PropertyProcessor\Decorator\TypeHint\TypeHintDecorator;
 use PHPModelGenerator\Utils\ArrayItemFilterScope;
 use PHPModelGenerator\Utils\BranchFilterOutputType;
 use PHPModelGenerator\Utils\FilterReflection;
-use PHPModelGenerator\Utils\RenderHelper;
 use ReflectionException;
 
 /**
@@ -56,7 +55,7 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
     public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
     {
         foreach ($schema->getProperties() as $property) {
-            $this->processProperty($property, $schema, $generatorConfiguration);
+            $this->processProperty($property, $schema);
         }
 
         // Also process validation properties for additional/pattern property validators.
@@ -66,7 +65,7 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
                 $validator instanceof AdditionalPropertiesValidator
                 || $validator instanceof PatternPropertiesValidator
             ) {
-                $this->processProperty($validator->getValidationProperty(), $schema, $generatorConfiguration);
+                $this->processProperty($validator->getValidationProperty(), $schema);
             }
         }
 
@@ -76,7 +75,7 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
         // type-check because the check would only accept the raw input type.
         foreach ($schema->getPostCompositionValidators() as $validator) {
             if ($validator instanceof UnevaluatedPropertiesValidator) {
-                $this->processProperty($validator->getValidationProperty(), $schema, $generatorConfiguration);
+                $this->processProperty($validator->getValidationProperty(), $schema);
             }
         }
     }
@@ -92,8 +91,6 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
     private function processBranchFilters(
         PropertyInterface $property,
         array $branchFilters,
-        Schema $schema,
-        GeneratorConfiguration $generatorConfiguration,
     ): void {
         $returnTypeNames = [];
         $returnNullable = false;
@@ -112,12 +109,6 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
             TypeCheck::extendTypeCheckValidatorToAllowTransformedValue($property, $returnTypeNames);
         }
 
-        foreach ($returnTypeNames as $typeName) {
-            if (!TypeCheck::isPrimitive($typeName)) {
-                $schema->addUsedClass($typeName);
-            }
-        }
-
         $baseType = $property->getType();
 
         // Without a base type the property accepts every value, there is no type to extend.
@@ -132,12 +123,11 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
                 $property->getType(true),
                 $returnTypeNames,
                 $returnNullable,
-                $generatorConfiguration,
             ),
         );
 
         // The docblock type hint only renders the first name of a type, it has to list the raw type and every type
-        // the filters return (the builder class also derives its imports from it).
+        // the filters return (the builder class also derives the types it accepts from it).
         $property->addTypeHintDecorator(new TypeHintDecorator($property->getType(true)->getNames()));
     }
 
@@ -151,7 +141,6 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
     private function processProperty(
         PropertyInterface $property,
         Schema $schema,
-        GeneratorConfiguration $generatorConfiguration,
         array &$seenPropertyIds = [],
     ): void {
         // A `$ref` cycle (e.g. `{type: array, items: {$ref: "#"}}`) resolves to the identical
@@ -174,7 +163,7 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
 
         foreach (ArrayItemFilterScope::declarationsOf($property) as $declaration) {
             foreach ($declaration->getItemProperties() as $itemProperty) {
-                $this->processProperty($itemProperty, $schema, $generatorConfiguration, $seenPropertyIds);
+                $this->processProperty($itemProperty, $schema, $seenPropertyIds);
             }
         }
 
@@ -203,7 +192,7 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
         }
 
         if ($branchFilters !== []) {
-            $this->processBranchFilters($property, $branchFilters, $schema, $generatorConfiguration);
+            $this->processBranchFilters($property, $branchFilters);
 
             return;
         }
@@ -250,32 +239,15 @@ class TransformingFilterOutputTypePostProcessor extends PostProcessor
         $outputNames = array_values(array_unique(array_merge($bypassNames, $returnTypeNames)));
         $outputNullable = $bypassNullable || $returnNullable;
 
-        // Register used classes for non-primitive return types. This must happen unconditionally
-        // because FilterProcessor may have already set the output type eagerly (when base type was
-        // known at filter-processing time), in which case $newReturnTypeNames would be empty and
-        // setType is correctly skipped — but addUsedClass must still be called.
-        foreach ($returnTypeNames as $typeName) {
-            if (!TypeCheck::isPrimitive($typeName)) {
-                $schema->addUsedClass($typeName);
-            }
-        }
-
         // Only update the property type when there are return type names that are new relative
         // to the base type. Without a base type there is nothing to extend.
         $baseNames = $baseType !== null ? $baseType->getNames() : [];
         $newReturnTypeNames = array_values(array_diff($returnTypeNames, $baseNames));
 
         if (!empty($newReturnTypeNames) && $baseType !== null) {
-            $renderHelper = new RenderHelper($generatorConfiguration);
-
-            $outputTypeNames = array_map(
-                static fn(string $name): string => $renderHelper->getSimpleClassName($name),
-                $outputNames,
-            );
-
             $property->setType(
                 $property->getType(),
-                new PropertyType($outputTypeNames, $outputNullable),
+                new PropertyType($outputNames, $outputNullable),
             );
         }
     }
