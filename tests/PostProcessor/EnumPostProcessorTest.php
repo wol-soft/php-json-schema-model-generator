@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PHPModelGenerator\Tests\PostProcessor;
 
 use BackedEnum;
+use PHPModelGenerator\Exception\ComposedValue\AnyOfException;
 use PHPModelGenerator\Exception\Generic\EnumException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\Object\RequiredValueException;
@@ -998,6 +999,81 @@ class EnumPostProcessorTest extends AbstractPHPModelGeneratorTestCase
         foreach (['active', 'inactive', 'pending'] as $state) {
             $this->assertNotNull((new $className(['state' => $state]))->getState());
         }
+    }
+
+    /**
+     * A definition which references itself through the items of an array leads back to a property which is converted
+     * already. The conversion has to end there, with and without an enum inside the recursion, and an enum inside the
+     * recursion is converted once for every level.
+     */
+    public function testEnumInRecursiveDefinitionsIsMappedOnEveryLevel(): void
+    {
+        $this->addPostProcessor();
+
+        $className = $this->generateClassFromFile(
+            'EnumInRecursiveDefinitions.json',
+            (new GeneratorConfiguration())->setImmutable(false)->setCollectErrors(false),
+        );
+
+        $this->assertGeneratedEnums(1);
+
+        // a recursive array without an enum isn't changed
+        $this->assertSame([[], [[]]], (new $className(['listWithoutEnum' => [[], [[]]]]))->getListWithoutEnum());
+
+        // the value itself and the items of each level are mapped to the same enum
+        $object = new $className(['tree' => 'oak', 'forest' => ['birch', ['oak', ['birch']]]]);
+        $oak = $object->getTree();
+        $this->assertInstanceOf(UnitEnum::class, $oak);
+        $this->assertSame('oak', $oak->value);
+        $birch = $oak::from('birch');
+        $this->assertSame([$birch, [$oak, [$birch]]], $object->getForest());
+
+        // the setter accepts the raw values and the enum on each level
+        $object->setTree([$birch, ['oak']]);
+        $this->assertSame([$birch, [$oak]], $object->getTree());
+
+        // the property the recursion leads back to has the type hint of the same composition without a recursion
+        $this->assertEqualsCanonicalizing(
+            ['array', 'string', $oak::class, 'null'],
+            $this->getReturnTypeNames($object, 'getTree'),
+        );
+
+        // a value which is no value of the enum is rejected on each level
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tree' => 'elm'],
+            AnyOfException::class,
+            <<<'MSG'
+            Invalid value for 'tree' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid type for 'tree': requires 'array', got 'string'
+              - Composition element #2: Failed
+                * Value for 'tree' must be one of ["oak","birch",null], got "elm"
+            MSG,
+        );
+
+        $enumName = (new ReflectionEnum($oak))->getShortName();
+        $this->assertInstantiationFailsWithMessage(
+            $className,
+            ['tree' => ['oak', 'elm']],
+            AnyOfException::class,
+            <<<MSG
+            Invalid value for 'tree' declined by composition constraint
+              Requires to match at least one composition element
+              - Composition element #1: Failed
+                * Invalid items in array 'tree':
+                  - invalid item #1
+                    * Invalid value for 'tree' declined by composition constraint
+                      Requires to match at least one composition element
+                      - Composition element #1: Failed
+                        * Invalid type for 'tree': requires 'array', got 'string'
+                      - Composition element #2: Failed
+                        * Value for 'tree' must be one of ["oak","birch"], got "elm"
+              - Composition element #2: Failed
+                * Invalid type for 'tree': requires ['$enumName', 'string'], got 'array'
+            MSG,
+        );
     }
 
     private function draftAwareEnumConfig(): array
