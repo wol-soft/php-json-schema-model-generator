@@ -20,6 +20,7 @@ use PHPModelGenerator\Model\SchemaDefinition\JsonSchema;
 use PHPModelGenerator\Model\Validator;
 use PHPModelGenerator\Model\Validator\AbstractComposedPropertyValidator;
 use PHPModelGenerator\Model\Validator\ArrayItemValidator;
+use PHPModelGenerator\Model\Validator\ConditionalPropertyValidator;
 use PHPModelGenerator\Model\Validator\EnumValidator;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\NotValidatorFactory;
@@ -121,11 +122,7 @@ class EnumPostProcessor extends PostProcessor
                     $this->processProperty($branch, $schema, $generatorConfiguration);
                 }
 
-                (new CompositionTypeTransfer())->transfer(
-                    $property,
-                    $validator->getComposedProperties(),
-                    $validator->getCompositionProcessor() === AllOfValidatorFactory::class,
-                );
+                $this->recomputeComposedType($property, $validator);
 
                 continue;
             }
@@ -134,6 +131,31 @@ class EnumPostProcessor extends PostProcessor
                 $this->processProperty($validator->getNestedProperty(), $schema, $generatorConfiguration);
             }
         }
+    }
+
+    /**
+     * The `if` of a conditional only selects the branch, so its type is no part of the type of the property. An omitted
+     * `then` or `else` accepts every value: deriving the type from the existing branch alone was rejected, the getter
+     * threw a TypeError for a valid value of the omitted branch.
+     */
+    private function recomputeComposedType(
+        PropertyInterface $property,
+        AbstractComposedPropertyValidator $validator,
+    ): void {
+        $isConditional = $validator instanceof ConditionalPropertyValidator;
+        $branches = $isConditional ? $validator->getConditionBranches() : $validator->getComposedProperties();
+
+        // a conditional without then and else doesn't constrain the property
+        if ($branches === []) {
+            return;
+        }
+
+        (new CompositionTypeTransfer())->transfer(
+            $property,
+            $branches,
+            $validator->getCompositionProcessor() === AllOfValidatorFactory::class,
+            hasOmittedBranch: $isConditional && count($branches) === 1,
+        );
     }
 
     /**

@@ -1,0 +1,159 @@
+{
+  "type": "object",
+  "required": [
+    "nullOnlyInCondition",
+    "typeOnlyInCondition",
+    "enumInBranch",
+    "enumInDeclaredBranch",
+    "withoutElse",
+    "withoutThen",
+    "withoutBranches",
+    "enumWithoutElse",
+    "declaredWithoutElse",
+    "declaredWithoutThen",
+    "declaredEnumWithoutElse"
+  ],
+  "properties": {
+    "nullOnlyInCondition": {
+      "if": {
+        "type": [
+          "string",
+          "null"
+        ]
+      },
+      "then": {
+        "type": "string"
+      },
+      "else": {
+        "type": "string"
+      }
+    },
+    "typeOnlyInCondition": {
+      "if": {
+        "type": "integer"
+      },
+      "then": {
+        "type": "string"
+      },
+      "else": {
+        "type": "string"
+      }
+    },
+    "enumInBranch": {
+      "if": {
+        "type": "integer"
+      },
+      "then": {
+        "type": "integer"
+      },
+      "else": {
+        "type": "string",
+        "enum": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "enumInDeclaredBranch": {
+      "type": "string",
+      "if": {
+        "minLength": 2
+      },
+      "then": {
+        "pattern": "^c"
+      },
+      "else": {
+        "type": "string",
+        "enum": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "withoutElse": {
+      "if": {
+        "type": "integer"
+      },
+      "then": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "withoutThen": {
+      "if": {
+        "type": "integer"
+      },
+      "else": {
+        "type": "string"
+      }
+    },
+    "withoutBranches": {
+      "if": {
+        "type": "integer"
+      }
+    },
+    "enumWithoutElse": {
+      "if": {
+        "type": "string"
+      },
+      "then": {
+        "type": "string",
+        "enum": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "declaredWithoutElse": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "if": {
+        "type": "integer"
+      },
+      "then": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "declaredWithoutThen": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "if": {
+        "type": "integer"
+      },
+      "else": {
+        "type": "string"
+      }
+    },
+    "declaredEnumWithoutElse": {
+      "type": "string",
+      "if": {
+        "maxLength": 1
+      },
+      "then": {
+        "type": "string",
+        "enum": [
+          "a",
+          "b"
+        ]
+      }
+    },
+    "optionalDeclaredWithoutElse": {
+      "type": [
+        "string",
+        "integer"
+      ],
+      "if": {
+        "type": "integer"
+      },
+      "then": {
+        "type": "integer",
+        "minimum": 0
+      }
+    }
+  }
+}

@@ -285,6 +285,11 @@ The check follows these rules:
   ``null``, so a ``null`` branch overlaps its declared type. A required property is not widened, and a branch
   allowing ``null`` doesn't make its type hint nullable: ``{"type": "string", "anyOf": [{"type": "string"},
   {"type": "null"}]}`` on a required property generates a ``string`` getter, annotated ``string``.
+* A branch may accept ``null`` next to other values: with a type list (``["integer", "null"]``), with an ``enum``
+  containing ``null``, with a composition of its own or by inheriting a declared ``["string", "null"]``. Unless the
+  declared type excludes ``null``, an ``anyOf`` / ``oneOf`` with such a branch generates nullable accessors, also for a
+  required property: ``{"anyOf": [{"type": ["integer", "null"]}, {"type": "string"}]}`` is typed
+  ``int | string | null``.
 * A composition which leaves ``null`` as the only valid value types the property ``null``, like a
   `null <../types/null.html>`__ property: ``{"type": ["string", "null"], "allOf": [{"type": "null"}]}``, an
   ``anyOf`` / ``oneOf`` whose only branch overlapping the declared type is ``null``, an untyped property with an
