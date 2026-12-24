@@ -49,11 +49,14 @@ class CompositionTypeTransfer
      *
      * @param bool $isAllOf true for allOf, false for anyOf/oneOf.
      * @param CompositionPropertyDecorator[] $compositionProperties
+     * @param bool $hasOmittedBranch Whether the `then` or the `else` of a conditional is omitted, which accepts every
+     *                               value like a `true` branch.
      */
     public function transfer(
         PropertyInterface $property,
         array $compositionProperties,
         bool $isAllOf,
+        bool $hasOmittedBranch = false,
     ): void {
         foreach ($compositionProperties as $compositionProperty) {
             if ($compositionProperty->getNestedSchema() !== null) {
@@ -75,7 +78,7 @@ class CompositionTypeTransfer
         ));
         $alwaysTrueTypeNames = [];
 
-        if (!$isAllOf && count($activeBranches) < count($compositionProperties)) {
+        if ($hasOmittedBranch || (!$isAllOf && count($activeBranches) < count($compositionProperties))) {
             $alwaysTrueTypeNames = DeclaredTypeNames::ofProperty($property);
 
             if ($alwaysTrueTypeNames === null) {
