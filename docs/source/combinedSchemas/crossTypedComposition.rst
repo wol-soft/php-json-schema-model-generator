@@ -322,7 +322,8 @@ behaves like a composition on the property itself:
   ``if`` schema declares is not instantiated, the condition only selects the branch which applies.
 * **anyOf** and **allOf** — more than one branch may apply, so the property holds an instance of a
   `merged class <mergedProperty.html>`__ which provides the properties of all the objects. It is filled with the
-  values of every successful branch which declares the property. If only a branch which doesn't declare the property
+  values of every successful branch which declares the property, including the defaults of its object: the default of
+  an object of a failed branch doesn't apply. If only a branch which doesn't declare the property
   succeeds, the value stays as provided. A property of the objects which only some ``anyOf`` branches declare keeps
   its value as provided as well while only the other branches apply, so its accessors are ``mixed``.
 
