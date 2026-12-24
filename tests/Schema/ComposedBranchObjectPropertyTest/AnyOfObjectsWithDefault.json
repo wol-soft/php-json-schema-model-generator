@@ -1,0 +1,49 @@
+{
+  "type": "object",
+  "properties": {
+    "a": {
+      "type": "integer"
+    },
+    "b": {
+      "type": "integer"
+    }
+  },
+  "anyOf": [
+    {
+      "properties": {
+        "owner": {
+          "title": "Person",
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "a"
+      ]
+    },
+    {
+      "properties": {
+        "owner": {
+          "title": "Company",
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "verified": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        }
+      },
+      "required": [
+        "b"
+      ]
+    }
+  ]
+}

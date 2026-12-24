@@ -412,15 +412,11 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
      */
     protected function declaresMergedBranchProperty(CompositionPropertyDecorator $branch): bool
     {
-        $componentIndex = array_search($branch, $this->composedProperties, true);
-
-        if ($componentIndex === false) {
-            return false;
-        }
-
         foreach ($this->mergedBranchProperties as [, $branchProperties]) {
-            if (array_key_exists($componentIndex, $branchProperties)) {
-                return true;
+            foreach (array_keys($branchProperties) as $componentIndex) {
+                if ($this->composedProperties[$componentIndex] === $branch) {
+                    return true;
+                }
             }
         }
 
@@ -441,14 +437,14 @@ abstract class AbstractComposedPropertyValidator extends ExtractedMethodValidato
         $publishedKeys = array_replace([], ...array_values($filteredKeyMap));
         $mergedBranchProperties = [];
 
-        foreach ($this->mergedBranchProperties as $propertyKey => [$mergedProperty, $branchProperties, $method]) {
+        // Only a property whose value the branches hand over gets a helper. SchemaProcessor::mergeBranchObjects()
+        // registers a merged branch property for the published branch objects only, the intersection keeps the
+        // generated code from collecting values no branch hands over if the two ever diverge.
+        $publishedMergedProperties = array_intersect_key($this->mergedBranchProperties, $publishedKeys);
+
+        foreach ($publishedMergedProperties as $propertyKey => [$mergedProperty, $branchProperties, $method]) {
             // PHP stores a numeric property name ("1000") as an integer key of the map.
             $propertyName = (string) $propertyKey;
-
-            if (!array_key_exists($propertyName, $publishedKeys)) {
-                continue;
-            }
-
             $componentDefaultValueMap = [];
             $propertyAccessors = [];
 
