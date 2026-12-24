@@ -1,0 +1,46 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "shared": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "label",
+            "shared"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "label": {
+              "type": "string"
+            },
+            "shared": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "shared"
+          ]
+        }
+      ]
+    }
+  }
+}

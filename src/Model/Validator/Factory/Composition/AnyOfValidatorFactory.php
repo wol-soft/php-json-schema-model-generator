@@ -86,6 +86,7 @@ class AnyOfValidatorFactory
                                 $property,
                                 $compositionProperties,
                                 $wrappedSchema,
+                                false,
                                 $this->branchesAnnotateTheProperty($property),
                             )
                             : null;
