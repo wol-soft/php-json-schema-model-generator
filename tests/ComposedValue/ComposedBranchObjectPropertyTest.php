@@ -221,6 +221,11 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $both = new $className(['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'verified' => true]]);
         $this->assertSame('Ann', $both->getOwner()->getName());
         $this->assertTrue($both->getOwner()->getVerified());
+
+        // The second branch fails, its object applies no default
+        $person = new $className(['a' => 1, 'owner' => ['name' => 'Ann']]);
+        $this->assertNull($person->getOwner()->getVerified());
+        $this->assertSame(['a' => 1, 'owner' => ['name' => 'Ann']], $person->toArray());
     }
 
     #[DataProvider('validationMethodDataProvider')]
