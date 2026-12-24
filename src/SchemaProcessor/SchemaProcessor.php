@@ -28,6 +28,7 @@ use PHPModelGenerator\Model\Validator\Factory\Composition\AllOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\AnyOfValidatorFactory;
 use PHPModelGenerator\Model\Validator\Factory\Composition\ComposedPropertiesValidatorFactoryInterface;
 use PHPModelGenerator\Model\Validator\Factory\Composition\OneOfValidatorFactory;
+use PHPModelGenerator\Model\Validator\FilterValidator;
 use PHPModelGenerator\Model\Validator\NoUnevaluatedItemsValidator;
 use PHPModelGenerator\Model\Validator\PropertyTemplateValidator;
 use PHPModelGenerator\Model\Validator\UnevaluatedItemsValidator;
@@ -44,6 +45,7 @@ use PHPModelGenerator\SchemaProvider\SchemaProviderInterface;
 use PHPModelGenerator\Utils\BranchFilterScope;
 use PHPModelGenerator\Utils\JsonSchema as JsonSchemaUtil;
 use PHPModelGenerator\Utils\NumericLiteral;
+use PHPModelGenerator\Utils\PcrePattern;
 use PHPModelGenerator\Utils\PropertyAttributeSynthesizer;
 use PHPModelGenerator\Utils\PropertyMerger;
 use PHPModelGenerator\Utils\ReservedClassNames;
@@ -912,6 +914,7 @@ class SchemaProcessor
                 $mergedProperty = null;
                 $notRequiringSchemas = 0;
                 $notDeclaringSchemas = 0;
+                $declarationFilters = [];
 
                 foreach ($nestedSchemas as $nestedSchema) {
                     $nestedProperty = $nestedSchema->getProperty($propertyName);
@@ -921,7 +924,7 @@ class SchemaProcessor
                     }
 
                     if ($nestedProperty === null) {
-                        if (($nestedSchema->getJsonSchema()->getJson()['additionalProperties'] ?? true) !== false) {
+                        if (self::acceptsUndeclaredProperty($nestedSchema->getJsonSchema()->getJson(), $propertyName)) {
                             $notDeclaringSchemas++;
                         }
 
@@ -933,10 +936,14 @@ class SchemaProcessor
                     // A property referencing a definition delegates to the property shared by every reference to
                     // the definition: it is detached, changing a clone would change every property referencing
                     // the definition.
-                    $declaration = ($nestedProperty instanceof PropertyProxy
+                    $declaration = $nestedProperty instanceof PropertyProxy
                         ? $nestedProperty->detach()
-                        : clone $nestedProperty)
-                        ->filterValidators(static fn(): bool => false);
+                        : clone $nestedProperty;
+                    $declarationFilters[] = array_values(array_filter(
+                        $declaration->getValidators(),
+                        static fn(Validator $wrapper): bool => $wrapper->getValidator() instanceof FilterValidator,
+                    ));
+                    $declaration->filterValidators(static fn(): bool => false);
 
                     if ($mergedProperty === null) {
                         $mergedProperty = $declaration;
@@ -945,14 +952,24 @@ class SchemaProcessor
                     }
                 }
 
+                self::transferFilters(
+                    $mergedProperty,
+                    $declarationFilters,
+                    $notDeclaringSchemas < $minimumApplyingSchemas,
+                );
+
                 $mergedProperty->setRequired($notRequiringSchemas < $minimumApplyingSchemas);
 
-                if ($notDeclaringSchemas >= $minimumApplyingSchemas) {
-                    $mergedProperty
-                        ->setType(null, null, reset: true)
-                        ->filterDecorators(
-                            static fn($decorator): bool => !($decorator instanceof ObjectInstantiationDecorator),
-                        );
+                // A declaration without a type makes the united type unbounded as well: its type hints are dropped
+                // like the type hints of a property which isn't declared by every applying nested schema.
+                if ($notDeclaringSchemas >= $minimumApplyingSchemas || $mergedProperty->getType(true) === null) {
+                    $mergedProperty->setType(null, null, reset: true);
+                }
+
+                if (!self::holdsArraysOfObjectsOnly($mergedProperty)) {
+                    $mergedProperty->filterDecorators(
+                        static fn($decorator): bool => !($decorator instanceof ObjectInstantiationDecorator),
+                    );
                 }
 
                 $mergedPropertySchema->addProperty($mergedProperty);
@@ -962,6 +979,69 @@ class SchemaProcessor
         foreach ($nestedSchemas as $nestedSchema) {
             $nestedSchema->onAllPropertiesResolved($transferProperties);
         }
+    }
+
+    /**
+     * The merged class holds the value which the filters of a declaration transformed (a DateTime), the serializer
+     * of the value is derived from the filters. Dropping the filters was rejected: the transformed value was
+     * serialized as an empty array.
+     *
+     * If every applying nested schema declares the property with the same filters, every value the merged class
+     * receives is their output: the filters are executed like the filters of a regular class, they skip a value which
+     * is transformed already and transform the value provided to a setter. Otherwise the filters of every declaration
+     * only describe the value: executing them was rejected, they transformed (or rejected) the value of a declaration
+     * without the filter. The serializers of described filters tell the values apart by their type only, the merged
+     * class doesn't know which nested schema produced the value.
+     *
+     * @param array<int, Validator[]> $declarationFilters The filter validators of each declaration
+     * @param bool $declaredByEveryApplyingSchema Whether a declaring nested schema applies to every value
+     */
+    private static function transferFilters(
+        PropertyInterface $mergedProperty,
+        array $declarationFilters,
+        bool $declaredByEveryApplyingSchema,
+    ): void {
+        $filterChains = array_map(
+            static fn(array $filters): array => array_map(
+                static fn(Validator $wrapper): string => $wrapper->getValidator()->getIdentifier(),
+                $filters,
+            ),
+            $declarationFilters,
+        );
+        $executeFilters = $declaredByEveryApplyingSchema && count(array_unique($filterChains, SORT_REGULAR)) === 1;
+        $transferredFilters = [];
+
+        foreach ($executeFilters ? [$declarationFilters[0]] : $declarationFilters as $filters) {
+            foreach ($filters as $wrapper) {
+                $filterValidator = $wrapper->getValidator();
+
+                if (isset($transferredFilters[$filterValidator->getIdentifier()])) {
+                    continue;
+                }
+
+                $transferredFilters[$filterValidator->getIdentifier()] = true;
+                $mergedProperty->addValidator(
+                    $executeFilters ? clone $filterValidator : $filterValidator->withoutExecution(),
+                    $wrapper->getPriority(),
+                    $wrapper->getSourceKey(),
+                );
+            }
+        }
+    }
+
+    /**
+     * Whether every array a property of a merged class holds is an object of a declaration, which the composition
+     * hands over as the instance of its class: the instantiation of the class of the first declaration (which the
+     * united declarations keep) is applied only then. Not if a declaration keeps an array as provided (an untyped
+     * declaration, an array declaration): the value of such a declaration matching only its own nested schema was
+     * turned into an object of the class of the first declaration, which rejects it (an empty array missing a
+     * required property, an object invalid for the class).
+     */
+    private static function holdsArraysOfObjectsOnly(PropertyInterface $mergedProperty): bool
+    {
+        $type = $mergedProperty->getType(true);
+
+        return $type !== null && !in_array('array', $type->getNames(), true);
     }
 
     /**
@@ -1644,7 +1724,33 @@ class SchemaProcessor
                 continue;
             }
 
-            if (($branch->getBranchSchema()->getJson()['additionalProperties'] ?? true) !== false) {
+            if (self::acceptsUndeclaredProperty($branch->getBranchSchema()->getJson(), $propertyName)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Whether an object schema which doesn't declare the property holds a value for it: the schema allows additional
+     * properties, or one of its patternProperties accepts the name. Checking additionalProperties only was rejected:
+     * a schema with `"additionalProperties": false` holds the value of a matching pattern of any type, a getter typed
+     * by another schema threw a TypeError for it. A pattern with the schema `false` rejects every value.
+     *
+     * @param array<string, mixed> $json
+     */
+    private static function acceptsUndeclaredProperty(array $json, string $propertyName): bool
+    {
+        if (($json['additionalProperties'] ?? true) !== false) {
+            return true;
+        }
+
+        foreach ($json['patternProperties'] ?? [] as $pattern => $patternSchema) {
+            if (
+                $patternSchema !== false
+                && preg_match(PcrePattern::fromSchemaPattern((string) $pattern), $propertyName) === 1
+            ) {
                 return true;
             }
         }

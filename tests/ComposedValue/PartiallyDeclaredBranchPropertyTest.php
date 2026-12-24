@@ -163,4 +163,31 @@ class PartiallyDeclaredBranchPropertyTest extends AbstractPHPModelGeneratorTestC
             (string) $rejection?->getMessage(),
         );
     }
+
+    /**
+     * The branch which doesn't declare the property doesn't allow additional properties, but its patternProperties
+     * accept the name of the property with another type: while only that branch applies, the property holds the value
+     * of the pattern. Counting the branch as unable to hold the property was rejected: the getter typed by the
+     * declaring branch threw a TypeError for the valid value {"kind": "c", "owner": 5}. A property whose name only a
+     * pattern with the schema `false` matches stays typed: the pattern rejects every value.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testBranchWithoutAdditionalPropertiesHoldsThePropertyMatchingItsPatternProperties(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile('OneOfClosedBranchWithPatternProperties.json', $configuration);
+
+        $this->assertSame('mixed', $this->getReturnTypeAnnotation($className, 'getOwner'));
+        $this->assertSame('mixed', $this->getReturnType($className, 'getOwner')->getName());
+        $this->assertSame('string|null', $this->getReturnTypeAnnotation($className, 'getLabel'));
+
+        $declared = new $className(['kind' => 'a', 'owner' => 'Ann', 'label' => 'x']);
+        $this->assertSame('Ann', $declared->getOwner());
+        $this->assertSame('x', $declared->getLabel());
+
+        // Only the branch which doesn't declare the property applies: its pattern accepts the integer
+        $pattern = new $className(['kind' => 'c', 'owner' => 5]);
+        $this->assertSame(5, $pattern->getOwner());
+        $this->assertNull($pattern->getLabel());
+    }
 }

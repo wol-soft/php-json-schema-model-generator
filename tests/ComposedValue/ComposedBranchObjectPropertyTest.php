@@ -186,6 +186,11 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
             ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+00:00']],
         );
         $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+        // The merged object serializes the value which the filter of a branch object transformed
+        $this->assertSame(
+            ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+0000']],
+            $since->toArray(),
+        );
 
         $since->setA(3);
         $this->assertSame($mergedClassName, $since->getOwner()::class);
@@ -230,6 +235,10 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
             ['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+00:00']],
         );
         $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+        $this->assertSame(
+            ['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+0000']],
+            $since->toArray(),
+        );
 
         $since->setA(3);
         $this->assertSame('Ann', $since->getOwner()->getName());
