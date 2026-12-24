@@ -6,6 +6,10 @@ declare(strict_types=1);
     namespace {{ namespace }};
 {% endif %}
 
+{% foreach schema.getUsedClasses() as import %}
+    use {{ import }};
+{% endforeach %}
+
 /**
  * Builder class for {{ class }}
  */

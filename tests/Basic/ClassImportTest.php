@@ -246,6 +246,37 @@ class ClassImportTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
+     * The type of a property is part of the builder as well
+     */
+    public function testRegisteredClassIsImportedIntoTheBuilder(): void
+    {
+        $this->modifyModelGenerator = static function (ModelGenerator $generator): void {
+            $generator
+                ->addPostProcessor(new class extends PostProcessor {
+                    public function process(Schema $schema, GeneratorConfiguration $generatorConfiguration): void
+                    {
+                        $schema->addUsedClass(ClassReference::class);
+
+                        foreach ($schema->getProperties() as $property) {
+                            $property->setType(new PropertyType('ClassReference'), new PropertyType('ClassReference'));
+                        }
+                    }
+                })
+                ->addPostProcessor(new BuilderClassPostProcessor());
+        };
+
+        $className = $this->generateClass(
+            '{"type": "object", "properties": {"name": {}}}',
+            (new GeneratorConfiguration())->setNamespacePrefix('ClassImportBuilder')->setImmutable(false),
+        );
+
+        foreach (["ClassImportBuilder\\$className", "ClassImportBuilder\\{$className}Builder"] as $class) {
+            $this->assertSame([ClassReference::class, 'null'], $this->getReturnTypeNames($class, 'getName'));
+            $this->assertSame([ClassReference::class, 'null'], $this->getParameterTypeNames($class, 'setName'));
+        }
+    }
+
+    /**
      * A description is part of the annotations, a tag in its text may be followed by anything
      */
     public function testDescriptionWithTagsWhichNameNoClass(): void

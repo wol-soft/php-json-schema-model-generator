@@ -754,4 +754,63 @@ class ImporterTest extends TestCase
                 PHP),
         );
     }
+
+    public function testPlainNameIsFoundInEveryPositionOfAClass(): void
+    {
+        $this->assertSame(
+            <<<'PHP'
+            <?php
+
+            namespace App;
+
+            use Countable;
+            use Lib\Item;
+            use Vendor\Item as VendorItem;
+            use Vendor\Meta;
+
+            enum Kind
+            {
+                use Tool {
+                    meta as private item;
+                }
+
+                case Item;
+                case Meta;
+
+                const VendorItem FIRST = VendorItem::X;
+
+                public function get(Meta&Countable $first, Meta &$second, Meta|null ...$rest): Meta&Countable
+                {
+                    return $this->call(meta: $first, item: meta($second)) ?: fn(): ?Meta => new Meta();
+                }
+            }
+
+            PHP,
+            Importer::import(<<<'PHP'
+                <?php
+
+                namespace App;
+
+                use Lib\Item;
+
+                enum Kind
+                {
+                    use Tool {
+                        meta as private item;
+                    }
+
+                    case Item;
+                    case Meta;
+
+                    const \Vendor\Item FIRST = \Vendor\Item::X;
+
+                    public function get(Meta&Countable $first, Meta &$second, Meta|null ...$rest): Meta&Countable
+                    {
+                        return $this->call(meta: $first, item: meta($second)) ?: fn(): ?Meta => new \Vendor\Meta();
+                    }
+                }
+
+                PHP),
+        );
+    }
 }

@@ -78,7 +78,7 @@ final class Importer
     ];
 
     /** The tokens in front of a single name which make it the name of a class. A name behind a comma isn't covered */
-    private const array CLASS_AFTER = [T_NEW, T_INSTANCEOF];
+    private const array CLASS_AFTER = [T_NEW, T_INSTANCEOF, T_CONST];
 
     /** The tokens in front of a list of names which make them the names of classes */
     private const array CLASSES_AFTER = [T_EXTENDS, T_IMPLEMENTS, T_USE, T_INSTEADOF, T_ATTRIBUTE];
@@ -111,7 +111,7 @@ final class Importer
     /** @var array<int, string> The fully qualified names of the classes in the file, indexed by their position */
     private array $references = [];
 
-    /** @var array<int, string> The names of classes without any namespace, indexed by their position */
+    /** @var array<int, string> The names of classes which are referred to without a namespace, indexed by their position */
     private array $plainNames = [];
 
     /** @var array<int, string> The fully qualified names of functions and constants which lack the backslash */
@@ -323,6 +323,8 @@ final class Importer
             if (
                 !$token->is([T_STRING, T_NAME_QUALIFIED, T_NAME_FULLY_QUALIFIED])
                 || $this->tokens[$index - 1]->is(self::MEMBER_AFTER)
+                // the type of a constant stands between the keyword and the name
+                && !($this->tokens[$index - 1]->is(T_CONST) && !$this->tokens[$index + 1]->is('='))
             ) {
                 continue;
             }
@@ -336,15 +338,6 @@ final class Importer
                 $this->lengths[$token->pos] = strlen($token->text);
             } elseif ($token->is(T_STRING) && $this->isClass($index)) {
                 $this->plainNames[$token->pos] = $name;
-            } elseif (
-                !$token->is(T_NAME_FULLY_QUALIFIED)
-                && (
-                    !$this->tokens[$index + 1]->is('(')
-                    || $this->tokens[$index - 1]->is([...self::CLASS_AFTER, ...self::CLASSES_AFTER])
-                )
-            ) {
-                // a class, but also a named argument or the case of an enum: taken, no matter what it is
-                $this->takeName($token->text);
             } elseif (
                 $this->tokens[$index + 1]->is('(')
                 && isset(self::$internalFunctions[$token->text])
@@ -390,8 +383,6 @@ final class Importer
      */
     private function takeName(string $name): void
     {
-        $name = strtok($name, '\\');
-
         if (!isset($this->classes[strtolower($name)])) {
             $this->classes[strtolower($name)] = $this->qualify($name);
             $this->names[$this->qualify($name)] ??= $name;
@@ -427,9 +418,10 @@ final class Importer
     }
 
     /**
-     * A name may be the name of a function or a constant as well. A fully qualified name which can't be told to be the
-     * name of a class stays as it is. Looking up the class was rejected: it loads the class, and a model which isn't
-     * written yet is unknown.
+     * A name may be the name of a function or a constant as well. A plain name is expected to be a class unless its
+     * position rules it out: a constant doesn't share the name of a class. A fully qualified name stays as it is if it
+     * can't be told to be the name of a class. Looking up the class was rejected: it loads the class, and a model which
+     * isn't written yet is unknown.
      */
     private function isClass(int $index): bool
     {
@@ -438,6 +430,15 @@ final class Importer
             || $this->tokens[$index - 1]->is(self::CLASS_AFTER)
         ) {
             return true;
+        }
+
+        if ($this->tokens[$index]->is(T_STRING)) {
+            // the alias of a method of a trait: `_method as private _alias`
+            $isAlias = $this->tokens[$index - 1]->is(T_AS) || ($this->tokens[$index - 2] ?? null)?->is(T_AS);
+
+            return !$isAlias
+                && !$this->tokens[$index + 1]->is(['(', ':', T_AS])
+                && !($this->tokens[$index - 1]->is(T_CASE) && $this->tokens[$index + 1]->is(['=', ';']));
         }
 
         // the first name of a list or a union
