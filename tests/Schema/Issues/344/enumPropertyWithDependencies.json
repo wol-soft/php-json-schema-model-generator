@@ -1,0 +1,51 @@
+{
+  "type": "object",
+  "properties": {
+    "typed": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b"
+      ]
+    },
+    "untyped": {
+      "enum": [
+        "c"
+      ]
+    },
+    "withoutRequirement": {
+      "type": "string",
+      "enum": [
+        "d"
+      ]
+    },
+    "withSchema": {
+      "type": "string",
+      "enum": [
+        "e"
+      ]
+    },
+    "other": {
+      "type": "integer"
+    }
+  },
+  "dependencies": {
+    "typed": [
+      "other"
+    ],
+    "untyped": [
+      "other"
+    ],
+    "withoutRequirement": [],
+    "withSchema": {
+      "properties": {
+        "other": {
+          "minimum": 10
+        }
+      },
+      "required": [
+        "other"
+      ]
+    }
+  }
+}

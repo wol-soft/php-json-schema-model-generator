@@ -293,7 +293,7 @@ class FilterProcessor
      * - All other validators with a source key (input-space, mixed, ambiguous) that are
      *   currently scheduled to run after the filter → move to just before the filter (P-1),
      *   so they execute against the raw input value.
-     * - Validators without a source key (type-check, required, non-transforming filters)
+     * - Validators without a source key (type-check, required, dependencies, non-transforming filters)
      *   are untouched regardless of their priority.
      * - Composition validators (AbstractComposedPropertyValidator) are classified by their
      *   branch type-space and repositioned accordingly:
@@ -428,6 +428,13 @@ class FilterProcessor
             }
 
             $sourceKey = $validatorContainer->getSourceKey();
+
+            // A validator which results from no keyword has no type-space, e.g. the dependency of the property. It is
+            // added after the filters of the schema, so only a filter a post processor adds afterwards finds it here.
+            if ($sourceKey === null) {
+                continue;
+            }
+
             $typeSpace = $classifier->classifySchemaKey($sourceKey);
 
             if ($typeSpace === TypeSpace::Output) {
