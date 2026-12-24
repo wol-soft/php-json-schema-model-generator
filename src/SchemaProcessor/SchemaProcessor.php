@@ -949,6 +949,7 @@ class SchemaProcessor
                         $declaration->getValidators(),
                         static fn(Validator $wrapper): bool => $wrapper->getValidator() instanceof FilterValidator,
                     ));
+                    $convertingValidators = self::convertingValidatorsOf($declaration);
                     $declaration
                         ->filterValidators(static fn(): bool => false)
                         ->setDefaultValue(null);
@@ -957,6 +958,19 @@ class SchemaProcessor
                         $mergedProperty = $declaration;
                     } else {
                         $propertyMerger->mergeIntoUnion($mergedProperty, $declaration);
+                    }
+
+                    // The other validators which convert the value (the items of an array, a composition on the
+                    // property) only describe the value as well: the serializers of the filtered items and their
+                    // output types are derived from them. Executing them was rejected for the same reason as the
+                    // filters of different declarations: they validated and converted the value of another
+                    // declaration.
+                    foreach ($convertingValidators as $wrapper) {
+                        $mergedProperty->addValidator(
+                            $wrapper->getValidator()->withoutExecution(),
+                            $wrapper->getPriority(),
+                            $wrapper->getSourceKey(),
+                        );
                     }
                 }
 
@@ -1793,11 +1807,8 @@ class SchemaProcessor
     private function describeConvertingValidatorsOnly(PropertyInterface $transferredProperty): void
     {
         $convertingValidators = array_filter(
-            $transferredProperty->getValidators(),
-            static fn(Validator $wrapper): bool => $wrapper->getValidator() instanceof PropertyTemplateValidator
-                && !($wrapper->getValidator() instanceof FilterValidator)
-                && !($wrapper->getValidator() instanceof BranchFilteredValueValidator)
-                && $wrapper->getValidator()->isExecuted(),
+            self::convertingValidatorsOf($transferredProperty),
+            static fn(Validator $wrapper): bool => $wrapper->getValidator()->isExecuted(),
         );
 
         $transferredProperty->filterValidators(
@@ -1811,6 +1822,23 @@ class SchemaProcessor
                 $wrapper->getSourceKey(),
             );
         }
+    }
+
+    /**
+     * The validators of a property which convert the value besides its filters: every template validator (the items
+     * of an array, a composition or condition on the property) besides the takeover of the value a composition nested
+     * in the branch handed over.
+     *
+     * @return Validator[]
+     */
+    private static function convertingValidatorsOf(PropertyInterface $property): array
+    {
+        return array_values(array_filter(
+            $property->getValidators(),
+            static fn(Validator $wrapper): bool => $wrapper->getValidator() instanceof PropertyTemplateValidator
+                && !($wrapper->getValidator() instanceof FilterValidator)
+                && !($wrapper->getValidator() instanceof BranchFilteredValueValidator),
+        ));
     }
 
     /**

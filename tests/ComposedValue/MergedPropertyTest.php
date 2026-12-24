@@ -398,4 +398,71 @@ class MergedPropertyTest extends AbstractPHPModelGeneratorTestCase
         $second->getOwner()->setSince('2023-01-01');
         $this->assertSame('2023-01-01', $second->getOwner()->getSince());
     }
+
+    /**
+     * The merged class holds the items which the filters of the branches transformed and serializes them with the
+     * serializers of the filters: the schema-form items both branches filter alike (dates), the items only one branch
+     * filters (codes) and the unevaluatedItems of a branch (slots). The merged class only describes the items, it
+     * doesn't validate them: an item which no filter produced (an item of the branch without the filter, an item
+     * provided to a setter) is serialized as provided.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMergedClassSerializesTheItemsTransformedByTheFiltersOfTheBranches(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfFilteredItems.json',
+            $configuration->setImmutable(false)->setSerialization(true),
+            true,
+            false,
+        );
+
+        // Only the first branch applies
+        $first = new $className([
+            'owner' => [
+                'id' => 1,
+                'dates' => ['2020-01-01T00:00:00+00:00'],
+                'codes' => ['2021-01-01T00:00:00+00:00'],
+                'slots' => [1, '2022-01-01T00:00:00+00:00'],
+            ],
+        ]);
+        $this->assertSame("{$className}_Merged_Owner", $first->getOwner()::class);
+        $this->assertInstanceOf(DateTime::class, $first->getOwner()->getDates()[0]);
+        $this->assertInstanceOf(DateTime::class, $first->getOwner()->getSlots()[1]);
+        $this->assertSame(
+            [
+                'owner' => [
+                    'id' => 1,
+                    'dates' => ['2020-01-01T00:00:00+0000'],
+                    'codes' => ['2021-01-01T00:00:00+0000'],
+                    'slots' => [1, '2022-01-01T00:00:00+0000'],
+                ],
+            ],
+            $first->toArray(),
+        );
+
+        // Only the second branch applies: it doesn't filter the codes
+        $second = new $className(
+            ['owner' => ['name' => 'Ann', 'dates' => ['2020-01-01T00:00:00+00:00'], 'codes' => ['not a date']]],
+        );
+        $this->assertSame(['not a date'], $second->getOwner()->getCodes());
+        $this->assertSame(
+            ['owner' => ['dates' => ['2020-01-01T00:00:00+0000'], 'codes' => ['not a date'], 'name' => 'Ann']],
+            $second->toArray(),
+        );
+
+        // Both branches apply
+        $both = new $className(['owner' => ['id' => 1, 'name' => 'Ann', 'dates' => ['2020-01-01T00:00:00+00:00']]]);
+        $this->assertSame(
+            ['owner' => ['id' => 1, 'dates' => ['2020-01-01T00:00:00+0000'], 'name' => 'Ann']],
+            $both->toArray(),
+        );
+
+        // An item provided to the setter is kept as provided
+        $second->getOwner()->setDates(['not a date']);
+        $this->assertSame(
+            ['owner' => ['dates' => ['not a date'], 'codes' => ['not a date'], 'name' => 'Ann']],
+            $second->toArray(),
+        );
+    }
 }

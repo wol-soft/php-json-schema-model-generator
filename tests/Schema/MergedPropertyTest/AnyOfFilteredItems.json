@@ -1,0 +1,70 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            },
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "filter": "dateTime"
+              }
+            },
+            "codes": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "filter": "dateTime"
+              }
+            },
+            "slots": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer"
+                }
+              ],
+              "unevaluatedItems": {
+                "type": "string",
+                "filter": "dateTime"
+              }
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "dates": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "filter": "dateTime"
+              }
+            },
+            "codes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      ]
+    }
+  }
+}

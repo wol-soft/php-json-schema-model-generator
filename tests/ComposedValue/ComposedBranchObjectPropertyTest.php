@@ -674,8 +674,8 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * The merged object holds the items which the filter of a branch object transformed. The merged class drops the
-     * validators of the items, so it has no serializer for them: a transformed item is serialized as an empty array.
+     * The merged object holds the items which the filter of a branch object transformed and serializes them with the
+     * serializer of the filter.
      */
     #[DataProvider('validationMethodDataProvider')]
     public function testMergedObjectSerializesTheItemsTransformedByABranchObject(
@@ -693,19 +693,9 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         );
         $this->assertSame("{$className}_Merged_Owner", $object->getOwner()::class);
         $this->assertInstanceOf(DateTime::class, $object->getOwner()->getDates()[0]);
-
-        $serialized = $object->toArray();
-
-        if ($serialized['owner']['dates'] === [[]]) {
-            $this->markTestIncomplete(
-                'Known gap: the items a filter of a branch object transformed are serialized as an empty array by the'
-                    . ' merged class',
-            );
-        }
-
         $this->assertSame(
             ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'dates' => ['2020-01-01T00:00:00+0000'], 'id' => 5]],
-            $serialized,
+            $object->toArray(),
         );
     }
 }

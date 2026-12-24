@@ -45,7 +45,7 @@ class ArrayItemFilterScope
         bool $includeValidationOnlyBranches = false,
     ): array {
         $declarations = [];
-        self::collectDeclarations($property, false, $includeValidationOnlyBranches, $declarations);
+        self::collectDeclarations($property, false, false, $includeValidationOnlyBranches, $declarations);
 
         return $declarations;
     }
@@ -224,6 +224,11 @@ class ArrayItemFilterScope
      * Several declarations of a slot may reach the very same filter. That is the case if a branch of the array refers
      * to the array itself (a tree of arrays): the filter is declared once and applies to all of them.
      *
+     * Declarations the model only describes (see ArrayItemDeclaration::$described) may filter one slot together: the
+     * model executes none of them, it receives the items another schema converted (the declarations of a merged
+     * class). Their serializers tell the items apart by the output types of the filters, like the described filters
+     * of a property. Rejecting them was ruled out: every declaration is valid for the schema which executes it.
+     *
      * Schema-form items validate every index, so they overlap with each tuple index. A tuple index never overlaps
      * with unevaluatedItems, which only validate the indices no other keyword evaluated.
      *
@@ -231,16 +236,17 @@ class ArrayItemFilterScope
      */
     public static function assertItemSlotsAreFilteredOnce(PropertyInterface $property, Schema $schema): void
     {
-        /** @var array<int, array{int|string, array<string, FilterValidator>}> $filteredSlots */
+        /** @var array<int, array{int|string, array<string, FilterValidator>, bool}> $filteredSlots */
         $filteredSlots = [];
 
         foreach (self::declarationsOf($property) as $declaration) {
             foreach (self::getFilteredItemSlots($declaration) as $slot => $filteredSlot) {
                 $filters = $filteredSlot['filters'];
 
-                foreach ($filteredSlots as [$recordedSlot, $recordedFilters]) {
+                foreach ($filteredSlots as [$recordedSlot, $recordedFilters, $recordedDescribed]) {
                     if (
                         !self::slotsOverlap($recordedSlot, $slot)
+                        || ($recordedDescribed && $declaration->described)
                         || (
                             array_diff_key($recordedFilters, $filters) === []
                             && array_diff_key($filters, $recordedFilters) === []
@@ -262,7 +268,7 @@ class ArrayItemFilterScope
                     );
                 }
 
-                $filteredSlots[] = [$slot, $filters];
+                $filteredSlots[] = [$slot, $filters, $declaration->described];
             }
         }
     }
@@ -294,6 +300,7 @@ class ArrayItemFilterScope
     private static function collectDeclarations(
         PropertyInterface $property,
         bool $conditional,
+        bool $described,
         bool $includeValidationOnlyBranches,
         array &$declarations,
     ): void {
@@ -305,7 +312,11 @@ class ArrayItemFilterScope
                 || $validator instanceof ArrayTupleValidator
                 || $validator instanceof UnevaluatedItemsValidator
             ) {
-                $declarations[] = new ArrayItemDeclaration($validator, $conditional);
+                $declarations[] = new ArrayItemDeclaration(
+                    $validator,
+                    $conditional,
+                    $described || !$validator->isExecuted(),
+                );
 
                 continue;
             }
@@ -329,6 +340,7 @@ class ArrayItemFilterScope
                 self::collectDeclarations(
                     $branch,
                     $conditional || !$validator->isAllOf(),
+                    $described || !$validator->isExecuted(),
                     $includeValidationOnlyBranches,
                     $declarations,
                 );

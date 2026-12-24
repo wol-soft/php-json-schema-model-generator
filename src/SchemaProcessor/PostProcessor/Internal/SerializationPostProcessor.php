@@ -375,11 +375,12 @@ class SerializationPostProcessor extends PostProcessor
 
         foreach (ArrayItemFilterScope::declarationsOf($arrayProperty) as $declaration) {
             $validator = $declaration->validator;
-            // A declaration the model doesn't execute only describes the items a composition branch converted and
-            // handed over (see SchemaProcessor::describeConvertingValidatorsOnly()): while another branch applies the
-            // items stay as provided, so the filter serializes only an item of its output type. An unguarded
-            // serializer was rejected: it failed for the items another branch accepted as provided.
-            $declarationConditional = $conditional || $declaration->conditional || !$validator->isExecuted();
+            // A declaration the model doesn't execute only describes the items another schema converted and handed
+            // over (a composition branch, see SchemaProcessor::describeConvertingValidatorsOnly(), or a declaration of
+            // a merged class): while another schema applies the items stay as provided, so the filter serializes only
+            // an item of its output type. An unguarded serializer was rejected: it failed for the items another
+            // schema accepted as provided.
+            $declarationConditional = $conditional || $declaration->conditional || $declaration->described;
 
             if ($validator instanceof ArrayItemValidator) {
                 self::addToSlot(
@@ -410,8 +411,8 @@ class SerializationPostProcessor extends PostProcessor
                     );
                 }
             } elseif ($root) {
-                // Only the branch evaluates the indices of the unevaluatedItems it only describes
-                $evaluatedIndicesRecorded = $evaluatedIndicesRecorded && $validator->isExecuted();
+                // Only the schema which executes the unevaluatedItems evaluates their indices
+                $evaluatedIndicesRecorded = $evaluatedIndicesRecorded && !$declaration->described;
 
                 self::addToSlot(
                     $dynamicParts,
@@ -459,15 +460,15 @@ class SerializationPostProcessor extends PostProcessor
     }
 
     /**
-     * @return array{filter: array{call: string, guard: string}|null, levels: array<string, string>}
+     * @return array{filters: array<string, array{call: string, guard: string}>, levels: array<string, string>}
      */
     private static function emptySlot(): array
     {
-        return ['filter' => null, 'levels' => []];
+        return ['filters' => [], 'levels' => []];
     }
 
     /**
-     * @param array{filter: array{call: string, guard: string}|null, levels: array<string, string>} $slot
+     * @param array{filters: array<string, array{call: string, guard: string}>, levels: array<string, string>} $slot
      * @param array{kind: string, call: string, guard: string, method?: string}|null $contribution
      */
     private static function addToSlot(array &$slot, ?array $contribution): void
@@ -483,8 +484,12 @@ class SerializationPostProcessor extends PostProcessor
         }
 
         // The declarations of one slot reach the same filter (ArrayItemFilterScope::assertItemSlotsAreFilteredOnce()),
-        // the first stands for all of them.
-        $slot['filter'] ??= ['call' => $contribution['call'], 'guard' => $contribution['guard']];
+        // the first stands for all of them. Only the declarations the model describes may reach different filters,
+        // each serializes the items of its output type.
+        $slot['filters'][$contribution['call']] ??= [
+            'call' => $contribution['call'],
+            'guard' => $contribution['guard'],
+        ];
     }
 
     /**
@@ -499,14 +504,16 @@ class SerializationPostProcessor extends PostProcessor
      * Choosing the first contribution only was rejected: the nested level of an earlier branch would hide the filter
      * of a later one.
      *
-     * @param array{filter: array{call: string, guard: string}|null, levels: array<string, string>} $slot
+     * @param array{filters: array<string, array{call: string, guard: string}>, levels: array<string, string>} $slot
      *
      * @return array{call: string, guard: string}|null
      */
     private static function finishSlot(array $slot): ?array
     {
+        $filter = self::combineFilters($slot['filters']);
+
         if ($slot['levels'] === []) {
-            return $slot['filter'];
+            return $filter;
         }
 
         $levelCall = '$value';
@@ -514,15 +521,42 @@ class SerializationPostProcessor extends PostProcessor
             $levelCall = '$this->' . $methodName . '(' . $levelCall . ')';
         }
 
-        if ($slot['filter'] === null) {
+        if ($filter === null) {
             return ['call' => $levelCall, 'guard' => 'is_array($value)'];
         }
 
-        $filterCall = $slot['filter']['guard'] === ''
-            ? $slot['filter']['call']
-            : '(' . $slot['filter']['guard'] . ' ? ' . $slot['filter']['call'] . ' : $value)';
+        $filterCall = $filter['guard'] === ''
+            ? $filter['call']
+            : '(' . $filter['guard'] . ' ? ' . $filter['call'] . ' : $value)';
 
         return ['call' => 'is_array($value) ? ' . $levelCall . ' : ' . $filterCall, 'guard' => ''];
+    }
+
+    /**
+     * Combines the filters which serialize the value of a slot. Several filters reach a slot only through the
+     * declarations the model describes (see ArrayItemFilterScope::assertItemSlotsAreFilteredOnce()): each serializes
+     * the values of its output type. A filter which declares no return type can't be recognized by its output, it is
+     * tried last (only the first of several such filters is reachable), like the described filters of a property.
+     *
+     * @param array<string, array{call: string, guard: string}> $filters
+     *
+     * @return array{call: string, guard: string}|null
+     */
+    private static function combineFilters(array $filters): ?array
+    {
+        if (count($filters) < 2) {
+            return $filters === [] ? null : reset($filters);
+        }
+
+        $guardedFilters = array_filter($filters, static fn(array $filter): bool => $filter['guard'] !== '');
+        $unguardedFilter = array_values(array_diff_key($filters, $guardedFilters))[0] ?? null;
+
+        $call = $unguardedFilter['call'] ?? '$value';
+        foreach (array_reverse($guardedFilters) as $guardedFilter) {
+            $call = '(' . $guardedFilter['guard'] . ' ? ' . $guardedFilter['call'] . ' : ' . $call . ')';
+        }
+
+        return ['call' => $call, 'guard' => ''];
     }
 
     /**
