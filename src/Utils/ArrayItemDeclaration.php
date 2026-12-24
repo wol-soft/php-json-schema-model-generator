@@ -19,10 +19,15 @@ final readonly class ArrayItemDeclaration
      * @param bool $conditional Whether the declaration is part of a branch which may be inactive for a valid value
      *                          (anyOf, oneOf, then and else): the items then still hold the value as provided. The
      *                          branches of an allOf are always active.
+     * @param bool $described Whether the model only describes the declaration (see
+     *                        PropertyTemplateValidator::withoutExecution()), the validator itself or a composition on
+     *                        the way to it: the model receives the items another schema converted, an item may as
+     *                        well hold the value which another schema accepted as provided.
      */
     public function __construct(
         public ArrayItemValidator|ArrayTupleValidator|UnevaluatedItemsValidator $validator,
         public bool $conditional,
+        public bool $described,
     ) {}
 
     /**

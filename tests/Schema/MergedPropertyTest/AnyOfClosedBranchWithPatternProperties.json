@@ -1,0 +1,30 @@
+{
+  "type": "object",
+  "properties": {
+    "owner": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "patternProperties": {
+            "^na": {
+              "type": "integer"
+            },
+            "^lab": false
+          },
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
