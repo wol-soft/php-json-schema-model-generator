@@ -684,8 +684,8 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
 
     /**
      * Two branches declare different items for an array with `uniqueItems`, or for an array of such arrays: the data of
-     * each branch is valid. The class taking over a property of the first branch together with its items would reject
-     * the data of the second branch.
+     * each branch is valid. The class takes over the property, the branch validates its items: validating them on the
+     * class as well would reject the data of the second branch with the items of the first branch.
      */
     public function testUniqueItemsWithDifferentItemsPerBranch(): void
     {
@@ -700,7 +700,9 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
                 ['kind' => 'b', 'tags' => [1, 2]],
             ] as $value
         ) {
-            $this->assertSame($value, (new $className(['flat' => $value]))->getFlat()->meta()->rawInput());
+            $flat = (new $className(['flat' => $value]))->getFlat();
+            $this->assertSame($value, $flat->meta()->rawInput());
+            $this->assertSame($value['tags'], $flat->getTags());
         }
 
         foreach (
@@ -709,7 +711,9 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
                 ['kind' => 'b', 'rows' => [[1, 2], [1]]],
             ] as $value
         ) {
-            $this->assertSame($value, (new $className(['nested' => $value]))->getNested()->meta()->rawInput());
+            $nested = (new $className(['nested' => $value]))->getNested();
+            $this->assertSame($value, $nested->meta()->rawInput());
+            $this->assertSame($value['rows'], $nested->getRows());
         }
 
         $this->assertInstantiationFailsWithMessage(
@@ -745,9 +749,9 @@ class ComposedOneOfTest extends AbstractPHPModelGeneratorTestCase
     }
 
     /**
-     * A branch holding back its properties because of a `uniqueItems` (see
-     * testUniqueItemsWithDifferentItemsPerBranch()) must not hold back more than necessary: the class takes over the
-     * properties of a branch with a type list or with a further reference to an already used definition.
+     * The class takes over the properties of a branch with `uniqueItems` in a type list or in a further reference to an
+     * already used definition, like any other property with `uniqueItems` (see
+     * testUniqueItemsWithDifferentItemsPerBranch()).
      */
     #[DataProvider('validationMethodDataProvider')]
     public function testAccessorsOfABranchWithUniqueItemsInATypeListOrAReference(

@@ -54,6 +54,16 @@
           "not": {
             "type": "integer"
           }
+        },
+        "unique": {
+          "type": "array",
+          "uniqueItems": true
+        },
+        "containing": {
+          "type": "array",
+          "contains": {
+            "type": "integer"
+          }
         }
       },
       "required": [

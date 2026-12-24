@@ -1326,12 +1326,6 @@ class SchemaProcessor
                             &$resolvedPropertiesCallbacks,
                             &$seenBranchPropertyNames,
                         ): void {
-                            foreach ($composedProperty->getNestedSchema()->getProperties() as $branchProperty) {
-                                if ($this->declaresArrayWithUniqueItems($branchProperty)) {
-                                    return;
-                                }
-                            }
-
                             $branchLabel = $this->getCompositionBranchLabel(
                                 $validator,
                                 $composedProperty,
@@ -1402,39 +1396,6 @@ class SchemaProcessor
                 });
             }
         }
-    }
-
-    /**
-     * Known gap: the schema takes over no property of a branch which declares an array with `uniqueItems` itself, the
-     * accessors are missing. The schema validates the items of an array it takes over as well, also in the data of
-     * another branch. Taking over the properties was rejected until the branch alone validates them: two branches of a
-     * oneOf which declare different items for one array would reject each other's valid data.
-     *
-     * Type lists and references next to other keywords are taken over like an array without `uniqueItems`.
-     */
-    private function declaresArrayWithUniqueItems(PropertyInterface $property): bool
-    {
-        $json = $property->getJsonSchema()->getJson();
-
-        if ($property instanceof PropertyProxy || is_array($json['type'] ?? null)) {
-            return false;
-        }
-
-        foreach ($property->getValidators() as $validator) {
-            $validator = $validator->getValidator();
-
-            if (
-                ($validator instanceof UniqueItemsValidator && isset($json['uniqueItems']))
-                || (
-                    $validator instanceof ArrayItemValidator
-                    && $this->declaresArrayWithUniqueItems($validator->getNestedProperty())
-                )
-            ) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /**
