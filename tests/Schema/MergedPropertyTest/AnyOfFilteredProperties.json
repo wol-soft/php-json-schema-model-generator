@@ -16,6 +16,13 @@
             "until": {
               "type": "string",
               "filter": "dateTime"
+            },
+            "from": {
+              "type": "string",
+              "filter": [
+                "trim",
+                "dateTime"
+              ]
             }
           },
           "required": [
@@ -32,6 +39,10 @@
               "type": "string"
             },
             "until": {
+              "type": "string",
+              "filter": "dateTime"
+            },
+            "from": {
               "type": "string",
               "filter": "dateTime"
             }
