@@ -7,6 +7,7 @@ namespace PHPModelGenerator\Tests\PostProcessor;
 use Exception;
 use Override;
 use PHPModelGenerator\Exception\ComposedValue\OneOfException;
+use PHPModelGenerator\Exception\Dependency\InvalidPropertyDependencyException;
 use PHPModelGenerator\Exception\ErrorRegistryException;
 use PHPModelGenerator\Exception\Generic\InvalidTypeException;
 use PHPModelGenerator\Exception\Object\InvalidAdditionalPropertiesException;
@@ -112,6 +113,76 @@ class PopulatePostProcessorTest extends AbstractPHPModelGeneratorTestCase
 
         $object->populate(['age' => null]);
         $this->assertNull($object->getAge());
+    }
+
+    /**
+     * An optional property which isn't set holds null (or its default). Providing exactly this value adds the key to
+     * the model, so it is validated like in the constructor and in the setter instead of being skipped as unchanged.
+     */
+    #[DataProvider('implicitNullDataProvider')]
+    public function testCurrentValueOfAPropertyWhichIsNotSetIsValidated(bool $implicitNull): void
+    {
+        $className = $this->generateClassFromFile('OptionalProperties.json', null, false, $implicitNull);
+
+        // null is only accepted with implicit null, the property doesn't declare it
+        foreach (['name' => 'string', 'tags' => 'array', 'address' => 'object'] as $property => $type) {
+            $object = new $className([]);
+
+            if ($implicitNull) {
+                $object->populate([$property => null]);
+                $this->assertSame([$property => null], $object->meta()->rawInput());
+
+                continue;
+            }
+
+            foreach (
+                [
+                    static fn(): object => new $className([$property => null]),
+                    static fn(): object => $object->populate([$property => null]),
+                ] as $provideNull
+            ) {
+                try {
+                    $provideNull();
+                    $this->fail("Expected an InvalidTypeException for null as '$property'");
+                } catch (InvalidTypeException $exception) {
+                    $this->assertSame(
+                        "Invalid type for '$property': requires '$type', got 'NULL'",
+                        $exception->getMessage(),
+                    );
+                }
+            }
+
+            // the rejected value isn't part of the model, a valid value is still accepted
+            $this->assertSame([], $object->meta()->rawInput());
+            $this->assertSame(['country' => 'de'], $object->populate(['country' => 'de'])->meta()->rawInput());
+        }
+
+        // a declared null is accepted in both modes
+        $object = (new $className([]))->populate(['nullable' => null]);
+        $this->assertNull($object->getNullable());
+        $this->assertSame(['nullable' => null], $object->meta()->rawInput());
+
+        // providing the default of a property which isn't set triggers its dependency
+        $object = new $className([]);
+        $this->assertSame('en', $object->getLanguage());
+
+        try {
+            $object->populate(['language' => 'en']);
+            $this->fail('Expected an InvalidPropertyDependencyException for the missing dependant');
+        } catch (InvalidPropertyDependencyException $exception) {
+            $this->assertSame(
+                <<<'MSG'
+                Missing required attributes which are dependants of 'language':
+                  - 'country'
+                MSG,
+                $exception->getMessage(),
+            );
+        }
+
+        $this->assertSame([], $object->meta()->rawInput());
+
+        $object->populate(['language' => 'en', 'country' => 'gb']);
+        $this->assertSame(['language' => 'en', 'country' => 'gb'], $object->meta()->rawInput());
     }
 
     #[DataProvider('implicitNullDataProvider')]

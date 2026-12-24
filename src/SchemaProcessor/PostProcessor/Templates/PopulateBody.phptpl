@@ -8,9 +8,16 @@
 
 {% foreach schema.getProperties() as property %}
     {% if not property.isInternal() %}
+        {#
+            The current value is only skipped for a stored key: providing the current value of a property which isn't
+            stored yet (e.g. null or a default) adds the key to the model, which must be validated like in the setter.
+        #}
         if (
             array_key_exists({{ viewHelper.exportScalar(property.getName()) }}, $modelData) &&
-            $modelData[{{ viewHelper.exportScalar(property.getName()) }}] !== $this->{{ property.getAttribute(true) }}
+            (
+                $modelData[{{ viewHelper.exportScalar(property.getName()) }}] !== $this->{{ property.getAttribute(true) }} ||
+                !array_key_exists({{ viewHelper.exportScalar(property.getName()) }}, $this->_rawModelDataInput)
+            )
         ) {
             {{ schemaHookResolver.resolveSetterBeforeValidationHook(property, true) }}
 
@@ -42,8 +49,8 @@
 {% endif %}
 
 {% if schema.hasMethod('_prepareBranchFilteredValues') %}
-    // Only the properties which were processed count as processed: a value which equals the current attribute is
-    // skipped, such a property is validated again if the active branch switched.
+    // Only the properties which were processed count as processed: a stored value which equals the current attribute
+    // is skipped, such a property is validated again if the active branch switched.
     $preparedBranchFilteredValues = $this->_prepareBranchFilteredValues(
         array_keys($updatedProperties),
         array_replace($this->_rawModelDataInput, $modelData),
