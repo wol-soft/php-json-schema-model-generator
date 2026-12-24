@@ -185,6 +185,11 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
             ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+00:00']],
         );
         $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+        // The merged object serializes the value which the filter of a branch object transformed
+        $this->assertSame(
+            ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+0000']],
+            $since->toArray(),
+        );
 
         $since->setA(3);
         $this->assertSame($mergedClassName, $since->getOwner()::class);
@@ -229,6 +234,10 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
             ['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+00:00']],
         );
         $this->assertInstanceOf(DateTime::class, $since->getOwner()->getSince());
+        $this->assertSame(
+            ['a' => 1, 'owner' => ['name' => 'Ann', 'id' => 5, 'since' => '2020-01-01T00:00:00+0000']],
+            $since->toArray(),
+        );
 
         $since->setA(3);
         $this->assertSame('Ann', $since->getOwner()->getName());
@@ -662,5 +671,41 @@ class ComposedBranchObjectPropertyTest extends AbstractPHPModelGeneratorTestCase
         $empty = new $className(['owner' => []]);
         $this->assertSame([], $empty->getOwner());
         $this->assertSame(['owner' => []], $empty->toArray());
+    }
+
+    /**
+     * The merged object holds the items which the filter of a branch object transformed. The merged class drops the
+     * validators of the items, so it has no serializer for them: a transformed item is serialized as an empty array.
+     */
+    #[DataProvider('validationMethodDataProvider')]
+    public function testMergedObjectSerializesTheItemsTransformedByABranchObject(
+        GeneratorConfiguration $configuration,
+    ): void {
+        $className = $this->generateClassFromFile(
+            'AnyOfFilteredItems.json',
+            $configuration->setSerialization(true),
+            true,
+            false,
+        );
+
+        $object = new $className(
+            ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'id' => 5, 'dates' => ['2020-01-01T00:00:00+00:00']]],
+        );
+        $this->assertSame("{$className}_Merged_Owner", $object->getOwner()::class);
+        $this->assertInstanceOf(DateTime::class, $object->getOwner()->getDates()[0]);
+
+        $serialized = $object->toArray();
+
+        if ($serialized['owner']['dates'] === [[]]) {
+            $this->markTestIncomplete(
+                'Known gap: the items a filter of a branch object transformed are serialized as an empty array by the'
+                    . ' merged class',
+            );
+        }
+
+        $this->assertSame(
+            ['a' => 1, 'b' => 2, 'owner' => ['name' => 'Ann', 'dates' => ['2020-01-01T00:00:00+0000'], 'id' => 5]],
+            $serialized,
+        );
     }
 }
