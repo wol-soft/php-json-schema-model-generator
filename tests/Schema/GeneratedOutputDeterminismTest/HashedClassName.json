@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "definitions": {
+    "name": {
+      "type": "string"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "owner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/definitions/name"
+            },
+            "age": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "owner": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "$ref": "#/definitions/name"
+            },
+            "id": {
+              "type": "integer"
+            }
+          }
+        }
+      }
+    }
+  ]
+}
