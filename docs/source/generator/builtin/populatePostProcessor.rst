@@ -56,8 +56,10 @@ Now let's have a look at the behaviour of the generated model:
     // if the update of the model fails no values will be updated
     $example->meta()->rawInput(); // returns ['example' => 'Good night!', 'additionalValue' => 12]
 
+A provided value which is identical to the value the model already stores isn't validated again. A property which isn't part of the model yet is always validated, also if the provided value is the one its getter returns (``null`` or the default value of the property): ``populate(['example' => null])`` on an empty model is rejected if `implicit null <../../gettingStarted.html#implicit-null>`__ is disabled, like it is by the constructor.
+
 .. warning::
 
     If the **PopulatePostProcessor** is added to your model generator the populate method will be added to the model independently of the `immutable setting <../../gettingStarted.html#immutable-classes>`__.
 
-The **PopulatePostProcessor** will also resolve all hooks which are applied to setters. Added code will be executed for all properties changed by a populate call. Schema hooks which implement the **SetterAfterValidationHookInterface** will only be executed if all provided properties pass the validation.
+The **PopulatePostProcessor** will also resolve all hooks which are applied to setters. Added code will be executed for all properties changed or added by a populate call. Schema hooks which implement the **SetterAfterValidationHookInterface** will only be executed if all provided properties pass the validation.

@@ -1,0 +1,40 @@
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "nullable": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "address": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string"
+        }
+      }
+    },
+    "language": {
+      "type": "string",
+      "default": "en"
+    },
+    "country": {
+      "type": "string"
+    }
+  },
+  "dependencies": {
+    "language": [
+      "country"
+    ]
+  }
+}
