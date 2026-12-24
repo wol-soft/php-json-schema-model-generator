@@ -107,11 +107,12 @@ class SchemaProcessor
     /** @var string[] */
     protected array $generatedFiles = [];
     /**
-     * The target files of all classes created in this run, each with the schema the class was named after and the
-     * signature of the claiming schema, see claimClassName(). A class claims its file when it is created, not when it
-     * is rendered, as the nested classes of a class are completed before the class itself.
+     * The target files of all classes created in this run, each with the schema the class was named after, the
+     * signature of the claiming schema and whether the class is an initial class, see claimClassName(). A class claims
+     * its file when it is created, not when it is rendered, as the nested classes of a class are completed before the
+     * class itself.
      *
-     * @var array<string, array{schema: JsonSchema, signature: string}>
+     * @var array<string, array{schema: JsonSchema, signature: string, initialClass: bool}>
      */
     private array $claimedClassFiles = [];
     /**
@@ -544,12 +545,18 @@ class SchemaProcessor
      * of its parent class, which the author did not choose, so the collision is not the author's choice either.
      * Naming a definition class after its own file rather than after the referencing class was rejected because it
      * renames existing classes. Only two schemas which declare the same identifier are rejected, see
-     * rejectDuplicateIdentifier(). The name of an initial class is never changed: it is the public name of a schema
-     * file. Making ClassNameGenerator produce unique names was rejected: the generator is stateless and replaceable,
-     * so a custom generator would keep producing the colliding names. Appending the signature to every name derived
-     * inside a composition branch or a schema dependency was rejected as well: it would rename every such class,
-     * including all which never collide. Numbering the classes was rejected: a number depends on how many classes
-     * collided before, so adding a property could renumber the others.
+     * rejectDuplicateIdentifier(). Making ClassNameGenerator produce unique names was rejected: the generator is
+     * stateless and replaceable, so a custom generator would keep producing the colliding names. Appending the
+     * signature to every name derived inside a composition branch or a schema dependency was rejected as well: it would
+     * rename every such class, including all which never collide. Numbering the classes was rejected: a number depends
+     * on how many classes collided before, so adding a property could renumber the others.
+     *
+     * The name of an initial class is never changed: it is the public name of a schema file. Two initial classes with
+     * the same name (e.g. two files of one directory with the same title) are rejected, even if their schemas are
+     * identical: they are the classes of two files. Appending the signature to the initial class processed later was
+     * rejected: the public name of a file would depend on the order the provider yields the files in. An initial class
+     * whose name a nested class of another file claimed before still fails when the classes are rendered: the nested
+     * class is in use already and can't yield its name any more.
      *
      * @throws SchemaException
      */
@@ -568,12 +575,37 @@ class SchemaProcessor
             $className .= $signature;
         }
 
+        if ($claim !== null && $initialClass && $claim['initialClass']) {
+            throw new SchemaException(
+                sprintf(
+                    "Class name '%s' of %s is already used by the class of %s: set a different 'title' on one of the"
+                        . ' schemas or configure a custom class name generator',
+                    $className,
+                    $this->describeInitialSchema($namingSchema),
+                    $this->describeInitialSchema($claim['schema']),
+                ),
+                $namingSchema,
+            );
+        }
+
         $this->claimedClassFiles[$this->getTargetFileName($classPath, $className)] = [
             'schema' => $namingSchema,
             'signature' => $signature,
+            'initialClass' => $initialClass,
         ];
 
         return $className;
+    }
+
+    /**
+     * A schema file usually holds one initial class, so the file names it. A provider may yield several schemas of
+     * one file (e.g. the schemas of an Open API spec), which the pointer tells apart.
+     */
+    private function describeInitialSchema(JsonSchema $jsonSchema): string
+    {
+        return $jsonSchema->getPointer() === ''
+            ? "file {$jsonSchema->getFile()}"
+            : "the schema at '{$jsonSchema->getPointer()}' in file {$jsonSchema->getFile()}";
     }
 
     /**

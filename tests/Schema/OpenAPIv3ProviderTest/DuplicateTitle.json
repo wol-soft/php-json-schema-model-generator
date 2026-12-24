@@ -1,0 +1,24 @@
+{
+  "components": {
+    "schemas": {
+      "Person": {
+        "title": "OpenApiDuplicateTitle",
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Company": {
+        "title": "OpenApiDuplicateTitle",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}
