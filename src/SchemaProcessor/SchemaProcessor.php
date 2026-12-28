@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PHPModelGenerator\SchemaProcessor;
 
+use PHPModelGenerator\Draft\DraftFactoryInterface;
+use PHPModelGenerator\Draft\DraftInterface;
 use PHPModelGenerator\Exception\SchemaException;
 use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Model\Property\BaseProperty;
@@ -61,6 +63,12 @@ class SchemaProcessor
     protected array $processedSchema = [];
     /** @var PropertyInterface[] Collect processed schemas to avoid duplicated classes */
     protected array $processedMergedProperties = [];
+    /**
+     * The draft class which processed a content signature first, see getDraftSpecificSignature()
+     *
+     * @var array<string, class-string<DraftInterface>>
+     */
+    private array $signatureDrafts = [];
     /**
      * The merged classes of the keywords next to a reference by their target file, see
      * createObjectRefSiblingMergedSchema()
@@ -259,7 +267,7 @@ class SchemaProcessor
             );
         }
 
-        $schemaSignature = $jsonSchema->getSignature();
+        $schemaSignature = $this->getDraftSpecificSignature($jsonSchema);
 
         if (!$initialClass && isset($this->processedSchema[$schemaSignature])) {
             $processedJsonSchema = $this->processedSchema[$schemaSignature]->getJsonSchema();
@@ -589,6 +597,27 @@ class SchemaProcessor
     }
 
     /**
+     * The signature of a schema, different for each draft which processes it: equal JSON of documents with different
+     * drafts may have different meanings ('prefixItems' is an unknown keyword before Draft 2020-12), sharing a class
+     * would validate one of the documents by the rules of the other draft.
+     *
+     * The first draft keeps the plain content signature. Adding the draft to every signature would rename all classes
+     * which carry the signature in their name, also in projects which use only one draft.
+     */
+    private function getDraftSpecificSignature(JsonSchema $jsonSchema): string
+    {
+        $signature = $jsonSchema->getSignature();
+        $draft = $this->generatorConfiguration->getDraft();
+        $draftClass = $draft instanceof DraftFactoryInterface
+            ? $draft->getDraftForSchema($jsonSchema)::class
+            : $draft::class;
+
+        $this->signatureDrafts[$signature] ??= $draftClass;
+
+        return $this->signatureDrafts[$signature] === $draftClass ? $signature : md5("$signature $draftClass");
+    }
+
+    /**
      * The signature of a reference and the keywords next to it. Equal JSON isn't enough: the same reference leads to
      * another definition in another file or below another $id, sharing a class would validate the object against the
      * wrong definition. The file is relative to the directory of the schemas, the signature may become a part of the
@@ -602,7 +631,7 @@ class SchemaProcessor
             $this->normaliseFileKey($propertySchema->getFile()),
         );
 
-        return md5(join(' ', [$propertySchema->getSignature(), $propertySchema->getBaseId(), $file]));
+        return md5(join(' ', [$this->getDraftSpecificSignature($propertySchema), $propertySchema->getBaseId(), $file]));
     }
 
     /**
@@ -702,7 +731,7 @@ class SchemaProcessor
 
         /** @var JsonSchema $jsonSchema */
         $jsonSchema = $propertySchema->getJson()['propertySchema'];
-        $schemaSignature = $jsonSchema->getSignature();
+        $schemaSignature = $this->getDraftSpecificSignature($jsonSchema);
 
         if (!isset($this->processedMergedProperties[$schemaSignature])) {
             $mergedClassName = $this->getMergedClassName(

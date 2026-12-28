@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2019-09/schema",
+  "type": "object",
+  "properties": {
+    "nested": {
+      "type": "object",
+      "properties": {
+        "tuple": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "type": "string"
+            }
+          ]
+        },
+        "closed": {
+          "type": "array",
+          "prefixItems": [
+            true
+          ],
+          "unevaluatedItems": false
+        }
+      }
+    },
+    "merged": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "tuple": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "required": [
+            "tuple"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      ]
+    }
+  }
+}

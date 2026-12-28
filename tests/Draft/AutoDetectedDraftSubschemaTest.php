@@ -9,7 +9,9 @@ use PHPModelGenerator\Exception\Arrays\InvalidTupleException;
 use PHPModelGenerator\Exception\Arrays\UnevaluatedItemsException;
 use PHPModelGenerator\Exception\Object\NestedObjectException;
 use PHPModelGenerator\Exception\SchemaException;
+use PHPModelGenerator\Model\GeneratorConfiguration;
 use PHPModelGenerator\Tests\AbstractPHPModelGeneratorTestCase;
+use PHPUnit\Framework\Attributes\DataProvider;
 
 /**
  * Exercises the default AutoDetectionDraft against schema documents with and without a `$schema`
@@ -182,6 +184,86 @@ class AutoDetectedDraftSubschemaTest extends AbstractPHPModelGeneratorTestCase
                 "Provided JSON for '$property' contains not allowed unevaluated items [#0]",
             );
         }
+    }
+
+    /**
+     * Identical nested schemas of documents which declare different drafts must not share a class: `prefixItems` is an
+     * unknown keyword in Draft 2019-09 and a tuple in Draft 2020-12. The files are generated in name order, whichever
+     * draft comes first must not lend its class to the other one.
+     */
+    #[DataProvider('identicalSchemasOfDifferentDraftsDataProvider')]
+    public function testIdenticalSchemasOfDifferentDraftsAreDifferentClasses(
+        string $directory,
+        string $draft2019Class,
+        string $draft2020Class,
+    ): void {
+        $this->generateDirectory(
+            $directory,
+            (new GeneratorConfiguration())->setNamespacePrefix($directory)->setCollectErrors(false),
+        );
+
+        $draft2019Class = "\\{$this->lastGeneratedNamespacePrefix}\\$draft2019Class";
+        $draft2020Class = "\\{$this->lastGeneratedNamespacePrefix}\\$draft2020Class";
+
+        // Draft 2019-09 ignores `prefixItems`: any item is accepted, and the keyword doesn't evaluate an item.
+        $draft2019Object = new $draft2019Class(['nested' => ['tuple' => [1]], 'merged' => ['tuple' => [1]]]);
+        $this->assertSame([1], $draft2019Object->getNested()->getTuple());
+        $this->assertSame([1], $draft2019Object->getMerged()->getTuple());
+        $this->assertInstantiationFailsWithMessage(
+            $draft2019Class,
+            ['nested' => ['closed' => ['a']]],
+            NestedObjectException::class,
+            <<<MSG
+            Invalid nested object for property 'nested':
+              - Provided JSON for 'closed' contains not allowed unevaluated items [#0]
+            MSG,
+        );
+
+        // Draft 2020-12 validates the first item and counts it as evaluated.
+        $draft2020Object = new $draft2020Class([
+            'nested' => ['tuple' => ['a'], 'closed' => ['a']],
+            'merged' => ['tuple' => ['a']],
+        ]);
+        $this->assertSame(['a'], $draft2020Object->getNested()->getClosed());
+        $this->assertInstantiationFailsWithMessage(
+            $draft2020Class,
+            ['nested' => ['tuple' => [1]]],
+            NestedObjectException::class,
+            <<<MSG
+            Invalid nested object for property 'nested':
+              - Invalid tuple item in array 'tuple':
+                  - invalid tuple #0
+                    * Invalid type for 'tuple item #0 of array tuple': requires 'string', got 'integer'
+            MSG,
+        );
+
+        $this->assertNotSame($draft2019Object->getNested()::class, $draft2020Object->getNested()::class);
+        $this->assertNotSame($draft2019Object->getMerged()::class, $draft2020Object->getMerged()::class);
+    }
+
+    public static function identicalSchemasOfDifferentDraftsDataProvider(): array
+    {
+        return [
+            'older draft first' => ['IdenticalSchemasOlderDraftFirst', 'ADraft2019', 'BDraft2020'],
+            'newer draft first' => ['IdenticalSchemasNewerDraftFirst', 'BDraft2019', 'ADraft2020'],
+        ];
+    }
+
+    /**
+     * Documents of one draft keep sharing the class of an identical nested schema, also if a document of another draft
+     * was generated before them.
+     */
+    public function testIdenticalSchemasOfTheSameDraftShareAClassNextToAnotherDraft(): void
+    {
+        $directory = 'IdenticalSchemasOlderDraftFirst';
+        $this->generateDirectory($directory, (new GeneratorConfiguration())->setNamespacePrefix("{$directory}Shared"));
+
+        $input = ['nested' => ['tuple' => ['a']], 'merged' => ['tuple' => ['a']]];
+        $first = new ("\\{$this->lastGeneratedNamespacePrefix}\\BDraft2020")($input);
+        $second = new ("\\{$this->lastGeneratedNamespacePrefix}\\CDraft2020")($input);
+
+        $this->assertSame($first->getNested()::class, $second->getNested()::class);
+        $this->assertSame($first->getMerged()::class, $second->getMerged()::class);
     }
 
     private function assertOnlyTheFirstItemIsEvaluated(string $className, string $property): void
